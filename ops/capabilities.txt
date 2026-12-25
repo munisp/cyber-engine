@@ -1,16 +1,16 @@
-Scoped asset register and ingress discrepancies|NetBox-shaped fixture and local package metadata|Continuous customer inventory reconciliation
+Scoped asset register and ingress discrepancies|Read-only NetBox API with two synthetic sites and one scoped result, plus local inventory checks|Continuous customer inventory reconciliation
 Threat context and priority|CISA KEV ID snapshot and expiring STIX match envelopes|Authenticated intelligence updates and feed governance
-Event management|Searchable, tenant-specific SQLite timeline and cases|Durable high-volume ingestion, search and alerting
-Endpoint protection|Device posture and runtime signals, local file change detection|Live endpoint agent management and containment
-Network monitoring|Suricata and Zeek profiles, approved-path comparisons|Live sensors and flow-loss measurements
-Web and API protection|Coraza envelope, local temporary decision, expiry and rollback|Real gateway and WAF policy rollout
-Identity and access|JWT claims, role separation, expiry, revocation and identity events|Trusted issuer integration and verified MFA
-Credential protection|Gitleaks profile and identity correlations using opaque references|Managed secret rotation and downstream verification
-Supply chain|SBOM, signed package test, release findings and scoped replacements|Trusted build provenance and actual deployment inventory
-Container defense|Kubernetes audit and Falco profiles|Cluster runtime and admission enforcement
-Database controls|Scheduled export policy and row-count checks|Real database and audit pipeline
+Event management|Tenant SQLite timeline, Kafka receipt delivery and OpenSearch readback|High-volume ingestion, broker failover, index permissions and retention
+Endpoint protection|osquery file permission checks, local change detection and endpoint report adapters|Live endpoint agent management and containment
+Network monitoring|Suricata EVE alert and Zeek flow derived from one offline packet|Live sensors and flow-loss measurements
+Web and API protection|Coraza HTTPS marker rule, OPA decision, temporary local receipt and rollback|Managed policy deployment, false-positive measurement and rollback
+Identity and access|Keycloak client credentials, pinned key, tenant and source binding, revocation and RBAC|Federation, signing-key rotation and verified human MFA
+Credential protection|OpenBao versioned secret, scoped token revocation and inert Gitleaks marker|Managed key custody and downstream credential turnover
+Supply chain|Syft CycloneDX inventory, local signatures, release findings and scoped replacements|Trusted build provenance and actual deployment inventory
+Container defense|Kubernetes API server with etcd, Falco audit processing and Kyverno CLI policy|Live workload runtime and admission enforcement
+Database controls|PostgreSQL row security, pgAudit read and write evidence and export policy checks|Managed database change control and verified audit coverage
 Behavior analytics|Four time-bounded cross-source rules, late event handling|Workload baselines and measured detection quality
 Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
-Workflow orchestration|Transactional local approval, work receipts, replay and escalation|Remote execution, external idempotency and resilient delivery
-Investigation and recovery|Keyed audit verification, encrypted snapshot and isolated restore drills|Managed recovery provider, immutable custody and independent drills
+Workflow orchestration|OPA approval path, local escalation and Temporal retry after a PostgreSQL commit|Worker restart, failover and approved remote effects
+Investigation and recovery|Keyed audit verification, encrypted snapshots, restic recovery and row policy verification|Managed recovery provider, immutable custody and independent drills
 Governance|Service register, gap tracker, pricing and readiness evidence|Signed review and organizational acceptance

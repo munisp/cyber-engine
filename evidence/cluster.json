@@ -1,0 +1,14 @@
+{
+  "audit": "metadata",
+  "cases": 1,
+  "components": [
+    "etcd",
+    "kube-apiserver",
+    "Falco k8saudit"
+  ],
+  "cross_tenant": 403,
+  "duplicate": 409,
+  "falco_alerts": 1,
+  "rbac_denial": 403,
+  "workloads": 0
+}

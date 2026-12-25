@@ -2,6 +2,12 @@
 
 An Apache-2.0 defensive security service for isolated local staging. The project connects inventory, identity, runtime, storage and network events to scoped investigations, approval decisions and recovery evidence. All data used in the included exercise is synthetic or derived from local test files and package metadata. Production and customer acceptance are pending.
 
+## Real services in isolated staging
+
+[Reproduction guide and integration limits](ops/services.md) · [Service evidence](evidence/services.json) · [Kubernetes evidence](evidence/cluster.json)
+
+Run `make full` on a provisioned disposable host for the base suite and two real-service drills. The main drill connects a scoped NetBox site and Keycloak client to the API, exercises Coraza and OPA, sends a minimized receipt through Kafka and Temporal, and checks delivery, search, row security, monitoring and restore. The second drill ingests a real Kubernetes audit denial from a local API server through Falco. Nothing contacts customer systems. A passing exercise keeps the release hold in place.
+
 ## Autonomous customer assessments
 
 [Assessment guide and enrollment workflow](ops/assessments.md) · [Policy catalog](ops/policies.yaml) · [Regression results](evidence/regression.txt)
@@ -50,7 +56,7 @@ The human token lasts ten minutes and includes a simulated authentication claim.
 - [16 capabilities](ops/capabilities.txt) distinguish implemented paths from vendor integrations. [Regression evidence](evidence/regression.txt) and [HTTPS drill](evidence/loopback.json) describe a measured run. Regenerate the offline report with `python3 -m scripts.scorecard /tmp/scorecard.html`.
 - [Security limitations](SECURITY.md), [component provenance](ops/provenance.md), [CycloneDX dependency inventory](ops/sbom.json) and [license](LICENSE).
 - The [original offline report](legacy/examples/clinic.html) is a standalone exercise. Its checklist does not write to the service. The service retains individual event cases when it also records a paired hypothesis, so counts differ.
-- The application uses FastAPI, local SQLite and a Python policy implementation. The separate HTTPS policy endpoint in the drill is a test double. No dedicated Wazuh, OpenCTI, Kafka, Temporal, OpenSearch, PostgreSQL, OPA or Keycloak server is installed by this package. No container deployment, billable runner or public service is created.
+- The application uses FastAPI, local SQLite and a Python policy implementation. The default HTTPS exercise uses a policy test double. The separate service suite launches real OPA and other upstream processes. Wazuh and OpenCTI servers remain unverified. No container deployment, billable runner or public service is created.
 
 ## Contributing
 

@@ -87,7 +87,10 @@ def project(check, asset, raw, observed_at, enrollment):
         observed_at = min(observed_at, timestamp(raw['timestamp']))
         status = {'passed': 'pass', 'failed': 'fail'}.get(sca['check']['result'], 'unknown')
     elif profile == 'kyverno':
-        if raw['kind'] not in ('PolicyReport', 'ClusterPolicyReport'):
+        if raw['kind'] in ('Report','ClusterReport'):
+            if raw.get('apiVersion') != 'openreports.io/v1alpha1':
+                raise ValueError('Unexpected OpenReports version')
+        elif raw['kind'] not in ('PolicyReport', 'ClusterPolicyReport'):
             raise ValueError('Expected a policy report')
         values = []
         for r in raw['results']:
@@ -119,6 +122,8 @@ def project(check, asset, raw, observed_at, enrollment):
         components = raw['components']
         if type(components) is not list:
             raise ValueError('Expected component array')
+        # File references such as Syft's lockfile entry do not carry package versions.
+        components = [r for r in components if r.get('type') != 'file']
         complete = all(all(isinstance(r.get(k), str) and r[k].strip() for k in ('name','version'))
                        for r in components)
         status = 'pass' if components and complete else 'fail'

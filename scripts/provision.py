@@ -1,0 +1,86 @@
+"""Fetch verified staging dependencies into a new, private directory outside the repository."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import file_digest
+import bz2
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlsplit
+
+BASE = Path(__file__).resolve().parents[1]
+
+
+def fetch(item, downloads):
+    url = item['url']
+    if urlsplit(url).scheme != 'https':
+        raise ValueError('invalid source')
+    path = downloads/item['sha256']
+    config = b''
+    if item['tool']=='libk8saudit.so':
+        repo = 'falcosecurity/plugins/plugin/k8saudit'
+        if url!='https://ghcr.io/v2/'+repo+'/blobs/sha256:'+item['sha256']:
+            raise ValueError('registry binding')
+        auth = 'https://ghcr.io/token?service=ghcr.io&scope=repository:'+repo+':pull'
+        token = json.loads(subprocess.check_output(['curl','-fsS','--max-time','60',auth]))['token']
+        if not token.isascii() or not token.isprintable() or '"' in token or chr(92) in token:
+            raise ValueError('unexpected registry response')
+        config = ('header = "Authorization: Bearer '+token+'"\n').encode()
+    subprocess.run(['curl','--config','-','--proto','=https','--proto-redir','=https','-fsSL','--retry','2',
+                    '--max-time','300','--output',path,url],input=config,check=True)
+    with path.open('rb') as f:
+        if file_digest(f,'sha256').hexdigest()!=item['sha256']:
+            raise ValueError('distribution checksum mismatch')
+    return path
+
+
+def extract(root,item,path):
+    url,tool = item['url'],item['tool']
+    if url.endswith('.deb'):
+        subprocess.run(['dpkg-deb','-x',path,root/'debs'],check=True)
+    elif url.endswith('.zip'):
+        subprocess.run(['unzip','-q',path,'-d',root],check=True)
+    elif tool:
+        dest = root/'bin'/tool
+        with dest.open('xb') as f:
+            if tool in ('opa','kube-apiserver'):
+                with path.open('rb') as src:
+                    shutil.copyfileobj(src,f)
+            elif tool=='restic':
+                with bz2.open(path,'rb') as src:
+                    shutil.copyfileobj(src,f)
+            else:
+                names = subprocess.check_output(['tar','tf',path],text=True).splitlines()
+                member, = [n for n in names if not n.endswith('/') and Path(n).name==tool]
+                subprocess.run(['tar','xOf',path,member],check=True,stdout=f)
+        dest.chmod(0o700)
+    else:
+        subprocess.run(['tar','xf',path,'--no-same-owner','-C',root],check=True)
+
+
+def provision(root):
+    if root==BASE or BASE in root.parents or os.geteuid()==0:
+        raise ValueError('use a non-root account and a new directory outside the repository')
+    root.mkdir(mode=0o700)
+    (root/'bin').mkdir()
+    items = json.loads((BASE/'ops/services.lock.json').read_text())
+    with tempfile.TemporaryDirectory(dir=root) as tmp, ThreadPoolExecutor(4) as pool:
+        tasks = [pool.submit(fetch,item,Path(tmp)) for item in items]
+        for item,task in zip(items,tasks):
+            path = task.result()
+            extract(root,item,path)
+            path.unlink()
+    (root/'bin/osqueryi').symlink_to(root/'debs/opt/osquery/bin/osqueryd')
+    subprocess.run([sys.executable,'-m','pip','install','--no-cache-dir','--target',root/'netlibs',
+                    '-r',BASE/'ops/netbox.txt'],check=True)
+    subprocess.run(['go','build','-mod=readonly','-o',root/'bin/engine-waf','.'],
+                   check=True,cwd=BASE/'gateway')
+    (root/'complete').touch()
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    provision(Path(sys.argv[1]).resolve())

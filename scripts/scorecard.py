@@ -29,12 +29,26 @@ def main(target):
 <title>Cyber Engine · Staging report</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f4f7f9;color:#123143;font:16px/1.5 system-ui,sans-serif}main,.wrap{max-width:1120px;margin:auto;padding:24px}header{background:#102e40;color:white}header a{color:#8de1d5}header span{color:#94ead7;font-weight:700;letter-spacing:1.4px;font-size:13px}h1{font-size:clamp(27px,4vw,44px);line-height:1.1;letter-spacing:-1px;margin:16px 0}h2{margin:32px 0 8px}h3{margin:8px 0}p{max-width:84ch}article,details{border:1px solid #d4dfe4;background:white;border-radius:10px;padding:15px 18px;margin:8px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px}strong{display:block;font-size:27px;color:#006359}summary{cursor:pointer;font-weight:650}b{color:#066e64}.hold{color:#854510;background:#fff1d7;border:1px solid #f6d198;padding:14px 18px;border-radius:10px}small{color:#405e6d;overflow-wrap:anywhere}table{background:white;text-align:left;border-collapse:collapse;width:100%;font-size:14px}td,th{vertical-align:top;border-bottom:1px solid #d8e0e4;padding:11px}th{background:#193f52;color:white}td:first-child{font-weight:650}a{color:#006359}nav{display:flex;gap:16px;flex-wrap:wrap}li{margin:6px 0}details p{margin:6px 0} @media(max-width:640px){table,tbody,td,tr{display:block}th,thead{display:none}td{border:none}tr{border-bottom:2px solid #d8e0e4}td:last-child:before{content:'Pending · ';color:#8e4c16}} @media print{details{break-inside:avoid}tr{break-inside:avoid}header{color:#14344b}}</style>
 <header><div class="wrap"><span>NEWWAVE &nbsp; / &nbsp; CYBER ENGINE &nbsp; / &nbsp; 25 DEC 2026</span><h1>Isolated staging results</h1>
-<nav><a href="#assess">Autonomous checks</a><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
+<nav><a href="#services">Service tests</a><a href="#assess">Fixture tests</a><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
 <div class="hold"><b>Production release on hold.</b> Customer approval and vendor acceptance remain pending. These results apply only to synthetic data and isolated local services.</div><section class="grid">"""
+    native = json.loads(p('evidence/services.json').read_text())
+    cluster = json.loads(p('evidence/cluster.json').read_text())
+    live = data('service-checks')
+    components = sum(len(names.split(', ')) for _,names,_ in live)
+    if ('outage blocked dispatch' not in native['opa'] or native['delivery']['temporal_attempts'] != [2,1] or native['production']!='held' or
+            native['prometheus'] != {'current':1,'failed_controls':2} or cluster['cases']!=1 or cluster['falco_alerts']!=1 or
+            cluster['duplicate']!=409 or cluster['cross_tenant']!=403):
+        raise ValueError('review native service evidence')
     scan = r['assessments']
     for value,title in [(count,'Python tests passed'),(scan['checks'],'scheduled checks exercised'),(r['sampled_reads']['completed'],'successful HTTPS reads'),(r['business_recovery']['lost_committed_rows'],'lost synthetic settlement rows')]:
         html_out += f'<article><strong>{value}</strong>{title}</article>'
-    html_out += '</section><h2 id="assess">Autonomous checks</h2>'
+    html_out += f'''</section><h2 id="services">{components} components exercised locally</h2>
+    <p>The service drills used upstream servers, command-line tools and libraries. Four of the six scheduled observations passed. Two deliberately failed and opened review cases. No customer systems participated.</p>
+    <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''
+    for row in live:
+        html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in row)+'</tr>'
+    html_out += '''</tbody></table><p><b>Still pending</b> &nbsp; Wazuh, MISP, OpenCTI and Velero service integration, Falco runtime monitoring, managed identity, high availability and independent review. <a href="https://github.com/munisp/cyber-engine/blob/main/ops/services.md">Service test guide</a></p>
+    <h2 id="assess">Separate fixture regression</h2>'''
     summary = scan['first']
     totals = {k:list(summary.values()).count(k) for k in ['pass','fail','unknown','deferred']}
     html_out += f"""<p>Of the {len(summary)} deliberately mixed test inputs, {totals['pass']} passed, {totals['fail']} failed and {totals['unknown']} were unknown. The failed controls test whether the service can identify issues. All results apply to synthetic tenants.</p>
@@ -53,8 +67,8 @@ def main(target):
         html_out += f'<tr><td>{escape(control.replace("-"," ").capitalize())}</td><td style="color:{color}"><strong style="color:inherit;font-size:14px">{outcome.upper()}</strong></td><td>{explanation}</td></tr>'
     html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. Revoking the plan blocked new collection. The second tenant stayed disabled. Eight report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/assessments.md">Enrollment and workflow guide</a></p>
-    <h2>What ran</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
-<p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. No vendor service was contacted in the drill.</p>
+    <h2>Fixture and recovery test details</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
+<p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. The separate fixture run used local test responses for provider endpoints.</p>
 <h2 id="limits">Release conditions</h2><ul>"""
     for reason in r['readiness']['pending'].values():
         html_out += '<li>' + escape(reason) + '</li>'

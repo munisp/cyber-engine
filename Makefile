@@ -13,3 +13,16 @@ contracts:
 	$(PYTHON) -m scripts.inventory
 
 verify: test exercise
+
+.PHONY: services full
+services:
+	@test -n "$(SVC)" || (echo "Set SVC as described in ops/services.md"; exit 1)
+	PATH="$(SVC)/bin:$(SVC)/debs/usr/lib/postgresql/17/bin:$(SVC)/debs/usr/bin:$$PATH" \
+	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.services
+
+full: verify services cluster
+
+.PHONY: cluster
+cluster:
+	@test -n "$(SVC)"
+	PATH="$(SVC)/bin:$$PATH" $(PYTHON) -m scripts.cluster

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo
+  namespace: default
+  labels:
+    owner: apps
+spec:
+  containers:
+  - name: job
+    image: example.invalid/demo:v1

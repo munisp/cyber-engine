@@ -1,0 +1,59 @@
+{
+  "assessments": {
+    "access-policy": "fail",
+    "backup-current": "pass",
+    "build-policy": "fail",
+    "endpoint-baseline": "pass",
+    "sbom-inventory": "pass",
+    "workload-policy": "pass"
+  },
+  "coraza": "normal 204, marker 403, audit event ingested",
+  "customer_acceptance": "pending",
+  "delivery": {
+    "audit": [
+      "INSERT",
+      "SELECT"
+    ],
+    "cross_tenant_read_rows": 0,
+    "cross_tenant_write": "denied",
+    "indexed_receipts": 1,
+    "kafka_messages": 2,
+    "postgres_rows": 1,
+    "redis": "expiring marker",
+    "temporal_attempts": [
+      2,
+      1
+    ]
+  },
+  "keycloak": [
+    "scoped collector",
+    "cross-tenant denial",
+    "read denial",
+    "revocation"
+  ],
+  "netbox": "1 of 2 sites visible, writes denied",
+  "offline_sensors": [
+    "Suricata EVE",
+    "Zeek JSON"
+  ],
+  "opa": [
+    "dispatch",
+    "reconciliation",
+    "rollback",
+    "self-approval denied",
+    "outage blocked dispatch"
+  ],
+  "openbao": [
+    "version rotation",
+    "stale write denial",
+    "cross-tenant denial",
+    "revocation"
+  ],
+  "production": "held",
+  "prometheus": {
+    "current": 1,
+    "failed_controls": 2
+  },
+  "recovery": "verified dump, rows and RLS",
+  "scope": "isolated synthetic staging"
+}

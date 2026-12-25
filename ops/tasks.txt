@@ -3,29 +3,29 @@ Data minimization|Strict schemas, fixed asset aliases, opaque event IDs and rest
 Provenance|CycloneDX inventory and component pins, KEV source reference and local signature verification.|Review licenses, transitive artifacts, images and feed usage. Pin trusted build inputs.
 Service map|Two independent service registers include dependencies, priority, owners and recovery order.|Reconcile the registers with a customer inventory.
 Recovery objectives|Synthetic RTO, data-loss goal and continuity procedure drive the recovery exercise.|Collect business sign-off and service-specific tolerances.
-Tenant isolation|Signed and source-bound sessions, per-tenant databases and keys, cross-scope denial, atomic replay tests.|Independently verify resource, cache, backup and operator isolation under realistic load.
+Tenant isolation|Signed source identities, tenant stores, PostgreSQL row security, NetBox site permissions and negative cross-tenant tests.|Independently verify resource, cache, backup and operator isolation under realistic load.
 Access boundaries|Reviewer, owner, worker, custodian, administrator, analyst and collector permissions tested with expiry.|Federate with the client identity service and review privileged operations.
 Unapproved public service|An ingress discrepancy opens a case with an owner and deadline.|Reconcile actual DNS and cloud routes from read-only feeds and prove correction.
-Three source feeds|Inventory, identity and runtime records retain timestamps, version and event references.|Certify real provider pipelines and sustained delivery.
-Source health|Heartbeat, backlog delay, cumulative drop counts and expiring maintenance are observable.|Prove paging on source failure, reset procedures and monitoring of the monitoring service.
+Three source feeds|Real NetBox inventory, Coraza marker alert and offline Suricata and Zeek telemetry reach the API.|Certify real provider pipelines and sustained delivery.
+Source health|Prometheus scrapes authenticated assessment metrics. Heartbeats, delays, drops and maintenance are tracked.|Prove paging on source failure, reset procedures and monitoring of the monitoring service.
 Local redaction|Provider adapters drop raw fields. Rejected input is absent from returned errors and the sampled case store.|Check customer telemetry, intermediaries, backup stores and retention controls.
 Secure releases|Temporary signing key, signed archive rollback drill, local-only source URLs and restricted key files.|Use managed secrets, release attestations, supply-chain checks and enforced host egress policy.
 Software exposure|Version-specific advisory evidence and a KEV match influence priority. A replacement affects only the relevant asset.|Verify real software inventories, feed refresh and approved versions.
-Emergency web policy|Separate review and worker roles, TTL, allowed normal traffic, restricted test traffic and rollback.|Test a real WAF in monitor mode with baseline and rollback measurements.
-Human and machine access|Test MFA claims, audience, scope, revocation, access inventory and service account separation.|Verify genuine MFA, issuer rotation, grant lifecycle and inactive-account handling.
+Emergency web policy|Coraza accepts a normal request and rejects a marker. A separate temporary policy receipt expires or rolls back.|Deploy reviewed rules to a managed staging gateway and measure impact.
+Human and machine access|Keycloak service identity and OpenBao versioned secret tested alongside simulation of human MFA.|Verify genuine MFA, issuer rotation, grant lifecycle and inactive-account handling.
 Correlated review|Four time-bounded rules, late arrival, mismatched identities and health gaps tested.|Tune suppression and deduplication against customer-approved activity.
 Storage origin|Actual local file modification produces an opaque event, independently of a mapped drive.|Verify actual storage-server audit and file-system coverage.
-Trusted paths|Allowed application-to-database path and unexpected connection are distinguished.|Reconcile live network and database policy separately.
+Trusted paths|Suricata and Zeek analyze a generated packet offline. Logical path checks flag unapproved peers.|Reconcile live network and database policy separately.
 Database exports|Compare row counts, service identity, batch approval, asset and time window.|Test approved job telemetry and data-owner notification.
 Message and SaaS intake|Opaque mail reports and grant-change evidence enter the review queue.|Connect client mail and SaaS audit feeds with approved privacy policy.
 Device posture|Unsupported synthetic desktop and mobile assets create owned risk items.|Connect actual endpoint and mobile inventory and verify coverage.
 Supplier lifecycle|Supplier expiry changes an otherwise successful signal to an identity review case.|Review contracts and prove disablement with the real provider.
-Approvals|Tenant, scope revision, time, policy decision and separate actors gate local actions.|Verify actual policy service, delegated authority, change window and rollback permissions.
-Worker retry|A durable receipt reconciles a simulated lost acknowledgement. Concurrent retries share the receipt.|Prove remote idempotency, timeouts and restart behavior with actual integrations.
+Approvals|Live OPA approval and denial, role separation, TTL, replay and local rollback.|Verify delegated authority, production change windows and rollback permissions.
+Worker retry|Temporal retries a committed insert. Two Kafka deliveries yield one database row and one search document.|Demonstrate independent worker restart, broker failover and external reconciliation.
 Analyst assistance|Bounded synthetic classifier, evidence-linked observations, corrections and no tool path.|Assess accuracy, privacy, biases and user acceptance on authorized data.
 Evidence custody|Audited retrieval, keyed event integrity, hold protection, unreferenced event pruning and encrypted backup.|Validate independent immutable storage, external audit anchoring and legal retention.
 Escalation|Four local inbox receipts represent duty, alternate, owner and counsel roles.|Approve contact routes and confirm real delivery in a scheduled exercise.
-Platform restore|Encrypted case-store and scope recovery checks policy, event integrity and pending work in a separate directory.|Prove controlled failover, restoration of managed keys and reconciliation with remote systems.
+Platform restore|Encrypted case-store recovery plus restic and PostgreSQL restore with matching data and row security.|Prove controlled failover, restoration of managed keys and reconciliation with remote systems.
 Application restore|Synthetic settlement replay and totals, scheduling recovery and denied read tested.|Measure live RTO and RPO against independently reconciled records with owner approval.
 Pricing|Measured normalized volume drives an estimate with staffing, standby, support, storage and margin inputs.|Collect operating costs, load and staffing assumptions and obtain commercial approval.
 Independent review|A read-only readiness view exposes eight unmet release conditions. Release remains blocked.|Obtain independent review and acceptance of remaining risk.

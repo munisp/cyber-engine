@@ -31,6 +31,16 @@ test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_a
 test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
 test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
+test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
+test_service_only (tests.test_integrations.Issuer.test_service_only) ... ok
+test_authentication (tests.test_integrations.Receipts.test_authentication) ... ok
+test_local_search_only (tests.test_integrations.Receipts.test_local_search_only) ... ok
+test_manifest (tests.test_integrations.Receipts.test_manifest) ... ok
+test_minimal_schema (tests.test_integrations.Receipts.test_minimal_schema) ... ok
+test_openreports (tests.test_integrations.Receipts.test_openreports) ... ok
+test_packet_marker (tests.test_integrations.Receipts.test_packet_marker) ... ok
+test_projection (tests.test_integrations.Receipts.test_projection) ... ok
+test_sbom_file_is_not_a_versioned_dependency (tests.test_integrations.Receipts.test_sbom_file_is_not_a_versioned_dependency) ... ok
 test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
@@ -80,6 +90,6 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 
 ----------------------------------------------------------------------
-Ran 80 tests in 9.824s
+Ran 90 tests in 10.861s
 
 OK

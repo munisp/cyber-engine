@@ -2,9 +2,9 @@
 
 ## Boundaries
 
-Use the README setup on a disposable local account. The two built-in organizations share no tenant database or collector credentials. The test issuer and data services otherwise share one trust boundary. Separate them before any live use. Only loopback HTTPS and static local test files are permitted in this stage.
+Use the README setup on a disposable local account. The two built-in organizations share no tenant database or collector credentials. The test issuer and data services otherwise share one trust boundary. Separate them before any live use. API calls use loopback HTTPS. The optional [service regression](services.md) also uses private loopback service protocols in a dedicated disposable environment.
 
-The API requires an RS256 bearer token with the configured issuer, exact audience cyber-engine, sub, tenant, jti, iat, exp and nbf. A trusted local configuration supplies role and organization membership. A tenant mismatch fails before database access. A collector role is valid only for its assigned source. Customer federation, a managed JWKS lifecycle and real MFA are outstanding.
+The API requires an RS256 bearer token with the configured issuer, exact audience cyber-engine, sub, tenant, jti, iat, exp and nbf. A trusted local configuration supplies role and organization membership. A tenant mismatch fails before database access. A collector role is valid only for its assigned source. The optional Keycloak service binding pins a separate RSA verification key, subject, tenant, client, source and collector role. It accepts a five-minute bearer with iat and optional nbf, verifies nbf when present and never grants a human role. Customer federation, a managed JWKS lifecycle and real MFA are outstanding.
 
 Use the local CLI from README for requests. For POST operations pass one JSON document on standard input. For a GET with a case ID add --id with the ID of the case. The schema in ops/openapi.json records role gates and required parameters. All endpoints use /v1/{tenant}/{operation} except /healthz. Access and event times are integer Unix seconds, UTC.
 

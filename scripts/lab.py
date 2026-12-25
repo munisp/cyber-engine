@@ -1,0 +1,234 @@
+"""Isolated Linux service lifecycle. No external addresses, reused data or customer input."""
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import uuid
+
+import httpx
+from cyberengine.stage import bootstrap
+from cyberengine.store import canonical
+
+HOST = '127.0.0.1'
+BASE = Path(__file__).resolve().parents[1]
+
+
+def require(condition, check):
+    if not condition:
+        raise RuntimeError(check)
+
+
+def port():
+    with socket.socket() as s:
+        s.bind((HOST, 0))
+        return s.getsockname()[1]
+
+
+def address():
+    return f'{HOST}:{port()}'
+
+
+def wait(test, name, seconds=90):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        try:
+            if test():
+                return
+        except (OSError, httpx.TransportError):
+            pass
+        time.sleep(.25)
+    raise RuntimeError('Timed out waiting for ' + name)
+
+
+class Lab:
+    def __init__(self, root):
+        self.root = root
+        self.home = Path(os.environ['SVC']).resolve()
+        self.jobs = {}
+        self.env = {k: os.environ[k] for k in ('PATH','LD_LIBRARY_PATH','PYTHONPATH','JAVA_HOME') if k in os.environ}
+        self.env.update(HOME=str(root), TMPDIR=str(root), LANG='C.UTF-8', GOMAXPROCS='3')
+        self.path = bootstrap(root/'engine')
+        self.ca = self.path.parent/'tls.pem'
+        self.key = self.path.parent/'tls.key'
+        self.client = httpx.Client(verify=ssl.create_default_context(cafile=str(self.ca)),
+                                   trust_env=False, timeout=10)
+        self.cfg = json.loads(self.path.read_text())
+
+    def run(self, args, extra=None, cwd=None, timeout=60):
+        result = subprocess.run(args, cwd=cwd or self.root, env=self.env | (extra or {}),
+                                capture_output=True, timeout=timeout)
+        require(result.returncode == 0, Path(args[0]).name + ' exited ' + str(result.returncode))
+        return result.stdout
+
+    def start(self, name, args, **env):
+        with (self.root/(name+'.log')).open('wb') as log:
+            self.jobs[name] = subprocess.Popen(args, cwd=self.root, env=self.env | env,
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+    def ready(self, name, test):
+        def probe():
+            require(self.jobs[name].poll() is None, name+' exited during startup')
+            return test()
+        wait(probe, name)
+        print(name+' ready', file=sys.stderr, flush=True)
+
+    def stop(self, name):
+        proc = self.jobs.pop(name)
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(15)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(5)
+
+    def close(self):
+        self.client.close()
+        for name in reversed(list(self.jobs)):
+            self.stop(name)
+
+    def infrastructure(self):
+        root = self.root
+        self.opa = 'https://' + address()
+        self.start('opa', ['opa','run','--server','--addr',self.opa[8:],
+            '--tls-cert-file', self.ca, '--tls-private-key-file', self.key, BASE/'ops/allow.rego'])
+        self.cfg.update(policy='external', opa_url=self.opa+'/v1/data/cyberengine/allow')
+        self.bao = 'https://' + address()
+        (root/'vault').mkdir()
+        config = root/'bao.json'
+        config.write_text(canonical(dict(cluster_addr='https://'+address(), api_addr=self.bao,
+            storage={'raft':{'path':str(root/'vault'),'node_id':'lab'}},
+            listener={'tcp':dict(address=self.bao[8:],tls_cert_file=str(self.ca),tls_key_file=str(self.key))})))
+        self.start('bao', ['bao','server','-config',config])
+        self.redis_port = port()
+        self.redis_key = secrets.token_hex(32)
+        rc = root/'redis.conf'
+        rc.write_text(f'bind {HOST}\nport {self.redis_port}\nrequirepass {self.redis_key}\nsave ""\n')
+        self.start('redis', ['redis-server',rc])
+        self.temporal = address()
+        self.start('temporal', ['temporal','server','start-dev','--ip',HOST,'--headless',
+            '--port',self.temporal.split(':')[1],'--db-filename',root/'temporal.db'])
+        self.search = 'http://' + address()
+        self.start('opensearch', [self.home/'opensearch-3.3.0/bin/opensearch',
+            '-Ediscovery.type=single-node','-Enetwork.host='+HOST, '-Etransport.port='+str(port()),
+            '-Ehttp.port='+self.search.split(':')[-1],'-Epath.data='+str(root/'index'),
+            '-Epath.logs='+str(root/'oslog'),'-Enode.store.allow_mmap=false'],
+            OPENSEARCH_JAVA_OPTS='-Xms384m -Xmx384m -XX:ActiveProcessorCount=3')
+        self.broker = address()
+        control = address()
+        settings = root/'broker.properties'
+        settings.write_text(f"""process.roles=broker,controller
+node.id=1
+controller.quorum.bootstrap.servers={control}
+listeners=PLAINTEXT://{self.broker},CONTROLLER://{control}
+advertised.listeners=PLAINTEXT://{self.broker},CONTROLLER://{control}
+controller.listener.names=CONTROLLER
+controller.quorum.election.timeout.ms=3000
+log.dirs={root}/kafka
+offsets.topic.replication.factor=1
+offsets.topic.num.partitions=1
+transaction.state.log.replication.factor=1
+transaction.state.log.min.isr=1
+auto.create.topics.enable=false
+group.initial.rebalance.delay.ms=0
+""")
+        kafka = self.home/'kafka_2.13-4.0.0/bin'
+        jvm = dict(KAFKA_HEAP_OPTS='-Xms256m -Xmx384m -XX:ActiveProcessorCount=3',LOG_DIR=str(root/'klogs'))
+        self.run([kafka/'kafka-storage.sh','format','--standalone','-t',
+                  self.run([kafka/'kafka-storage.sh','random-uuid'],jvm).decode().strip(),'-c',settings],jvm)
+        self.start('kafka',[kafka/'kafka-server-start.sh',settings],**jvm)
+        self.pg = dict(host=HOST,port=port(),user='engine_owner',dbname='postgres',
+                       password=secrets.token_hex(32),connect_timeout=5)
+        (root/'pgpw').write_text(self.pg['password'])
+        self.run(['initdb','-D','pg','-U','engine_owner','--no-locale','-E','UTF8',
+                  '--pwfile=pgpw','--auth-local=reject','--auth-host=scram-sha-256'])
+        self.start('postgres',['postgres','-D','pg','-p',str(self.pg['port']),'-c','unix_socket_directories=','-h',HOST,
+            '-c','shared_preload_libraries=pgaudit','-c','pgaudit.log=write,read',
+            '-c','pgaudit.log_statement=off','-c','jit=off'])
+        address_pg = HOST+':'+str(self.pg['port'])
+        self.ready('postgres',lambda: self.connected(address_pg))
+        self.ready('redis',lambda: self.connected(HOST+':'+str(self.redis_port)))
+        self.ready('opa',lambda: self.client.get(self.opa+'/health').is_success)
+        self.ready('bao',lambda: self.client.get(self.bao+'/v1/sys/init').is_success)
+
+    def secrets(self):
+        def request(method, path, payload=None, token=None, status=200):
+            headers = {'X-Vault-Token':token} if token else {}
+            r = self.client.request(method,self.bao+'/v1/'+path,json=payload,headers=headers)
+            require(r.status_code == status, f'OpenBao {path} {r.status_code}')
+            return r.json() if status == 200 else None
+        init = request('PUT','sys/init',dict(secret_shares=1,secret_threshold=1))
+        root = init['root_token']
+        require(not request('PUT','sys/unseal',dict(key=init['keys'][0]))['sealed'],'unseal')
+        request('POST','sys/mounts/engine',dict(type='kv',options={'version':'2'}),root,204)
+        path = 'engine/data/harbor'
+        request('PUT','sys/policies/acl/collector',dict(policy='path "'+path+'" { capabilities = ["read"] }'),root,204)
+        reader = request('POST','auth/token/create',dict(policies=['collector'],ttl='10m'),root)['auth']['client_token']
+        request('GET','engine/data/summit',token=reader,status=403)
+        for version in (0,1):
+            secret = secrets.token_urlsafe(36)
+            payload = dict(data=dict(value=secret),options=dict(cas=version))
+            request('POST',path,payload,root)
+            request('POST',path,payload,root,400)
+            require(request('GET',path,token=reader)['data']['data']['value']==secret,'KV rotation')
+        request('POST','auth/token/revoke-self',{},reader,204)
+        request('GET',path,token=reader,status=403)
+        return secret
+
+    def keycloak(self, secret):
+        self.kc = 'https://'+address()
+        self.issuer = self.kc+'/realms/engine'
+        self.subject = str(uuid.uuid4())
+        install = self.root/'kc'
+        shutil.copytree(self.home/'keycloak-26.4.7',install)
+        folder = install/'data/import'
+        folder.mkdir(parents=True,exist_ok=True)
+        def mapper(kind,config):
+            return dict(name=kind,protocol='openid-connect',protocolMapper='oidc-'+kind+'-mapper',
+                config={'access.token.claim':'true',**config})
+        client = dict(clientId='gateway',enabled=True,publicClient=False,secret=secret,
+            serviceAccountsEnabled=True,standardFlowEnabled=False,directAccessGrantsEnabled=False,
+            fullScopeAllowed=False,defaultClientScopes=['basic'],optionalClientScopes=[],
+            protocolMappers=[mapper('audience',{'included.custom.audience':'cyber-engine'}),
+                mapper('hardcoded-claim',{'claim.name':'tenant','claim.value':'harbor','jsonType.label':'String'})])
+        user = dict(id=self.subject,username='service-account-gateway',serviceAccountClientId='gateway',enabled=True)
+        (folder/'engine-realm.json').write_text(canonical(dict(realm='engine',enabled=True,
+            accessTokenLifespan=300,clients=[client],users=[user])))
+        self.start('keycloak',[install/'bin/kc.sh','start-dev','--import-realm','--http-enabled=false',
+            '--http-host='+HOST,'--https-port='+self.kc.split(':')[-1],'--hostname='+self.kc,
+            '--https-certificate-file='+str(self.ca),'--https-certificate-key-file='+str(self.key),
+            '--cache=local'],JAVA_OPTS_KC_HEAP='-Xms128m -Xmx512m -XX:ActiveProcessorCount=3')
+        self.ready('opensearch',lambda:self.client.get(self.search).is_success)
+        self.ready('kafka',lambda: self.connected(self.broker))
+        self.ready('temporal',lambda: self.connected(self.temporal))
+        self.ready('keycloak',lambda:self.client.get(self.issuer+'/.well-known/openid-configuration').is_success)
+        base = self.issuer+'/protocol/openid-connect'
+        keys = self.client.get(base+'/certs').raise_for_status().json()['keys']
+        signing, = [k for k in keys if k['alg']=='RS256' and k['use']=='sig']
+        self.cfg['collector_issuer'] = dict(issuer=self.issuer, key=signing, client='gateway',
+            subject=self.subject, tenant='harbor', identity='harbor-gateway')
+        def token(value):
+            return self.client.post(base+'/token',data=dict(grant_type='client_credentials',
+                client_id='gateway',client_secret=value))
+        require(token(secrets.token_hex(24)).status_code==401,'invalid client')
+        return token(secret).raise_for_status().json()['access_token']
+
+    @staticmethod
+    def connected(endpoint):
+        host, p = endpoint.split(':')
+        with socket.create_connection((host,int(p)),timeout=1):
+            return True
+
+    def engine(self):
+        self.path.write_text(canonical(self.cfg))
+        self.api = 'https://'+address()
+        self.start('engine',[sys.executable,'-m','cyberengine.stage','serve',self.path.parent,
+                   '--port',self.api.split(':')[-1]],PYTHONPATH=str(BASE)+os.pathsep+self.env.get('PYTHONPATH',''))
+        self.ready('engine',lambda:self.client.get(self.api+'/healthz').is_success)

@@ -43,16 +43,30 @@ ACCESS={
 def authenticate(cfg, t, header):
     check(t in cfg['tenants'] and header.startswith('Bearer ') and (len(header) < 8192), 401)
     try:
-        token = jwt.decode(header[7:], cfg['_pub'], algorithms=['RS256'], issuer=cfg['issuer'],
-            audience='cyber-engine', options={'require': ['exp', 'iat', 'nbf', 'iss', 'aud', 'sub', 'jti', 'tenant'], 'strict_aud': True})
-        check(all((type(token[k]) is int for k in ('exp', 'iat', 'nbf'))) and 0 < token['exp'] - token['iat'] <= 900,
-            401)
+        raw = header[7:]
+        binding = cfg.get('collector_issuer')
+        external = False
+        # An untrusted header may only select the locally pinned verification key.
+        if binding and jwt.get_unverified_header(raw).get('kid') == binding['key']['kid']:
+            external = True
+        required = ['exp', 'iat', 'iss', 'aud', 'sub', 'jti', 'tenant']
+        token = jwt.decode(raw, jwt.PyJWK.from_dict(binding['key']).key if external else cfg['_pub'],
+            algorithms=['RS256'], issuer=binding['issuer'] if external else cfg['issuer'],
+            audience='cyber-engine', options={'require': required + (['azp'] if external else ['nbf']),
+                                              'strict_aud': True})
+        check(all(type(token.get(k, 0)) is int for k in ('exp','iat','nbf')) and
+              0 < token['exp'] - token['iat'] <= (300 if external else 900), 401)
+        if external:
+            check(token['sub'] == binding['subject'] and token['azp'] == binding['client']
+                  and t == binding['tenant'] and token.get('typ') == 'Bearer', 403)
         check(token['tenant'] == t, 403)
         check(type(token['jti']) is str and 1 <= len(token['jti']) <= 128, 401)
-        who = token['sub']
+        who = binding['identity'] if external else token['sub']
         profile = cfg['tenants'][t]['access'].get(who)
         check(profile and profile['until'] > now(), 403)
         role = profile['role']
+        if external:
+            check(role == 'collector' and profile.get('source') == binding['client'], 403)
         if role not in ('worker','collector'):
             check(type(token.get('amr')) is list and 'mfa' in token['amr'], 403)
         return (who, role, profile.get('source'), token)
