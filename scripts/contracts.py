@@ -20,10 +20,13 @@ def contract():
         action={'operationId':name,'parameters':parameters,'x-allowed-roles':sorted(roles),
                 'responses':{'200':{'description':'Scoped envelope with tenant, data, audit_tag'},
                              'default':{'description':'Rejected request or unavailable service'}}}
+        if name=='assessment-metrics':
+            action['responses']['200']['content']={'text/plain':{'schema':{'type':'string'}},
+                                                   'application/json':{'schema':{'type':'object'}}}
         if model:
             action['requestBody']={'required':True,'content':{'application/json':{'schema':{'$ref':'#/components/schemas/'+model.__name__}}}}
         index['/v1/{tenant}/'+name]={method.lower():action}
-    return {'openapi':'3.1.0','info':{'title':'Cyber Engine isolated staging','version':'0.2.0'},
+    return {'openapi':'3.1.0','info':{'title':'Cyber Engine isolated staging','version':'0.3.0'},
             'servers':[{'url':'https://127.0.0.1:8443'}],
             'security':[{'bearer':[]}],'components':{'securitySchemes':{'bearer':{'type':'http','scheme':'bearer','bearerFormat':'JWT'}},
             'schemas':models},'paths':index}

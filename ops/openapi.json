@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Cyber Engine isolated staging",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "servers": [
     {
@@ -23,6 +23,130 @@
       }
     },
     "schemas": {
+      "ScanCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "command": {
+            "enum": [
+              "pause",
+              "resume",
+              "run",
+              "revoke"
+            ],
+            "title": "Command",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment",
+          "command"
+        ],
+        "title": "ScanCommand",
+        "type": "object"
+      },
+      "Binding": {
+        "additionalProperties": false,
+        "properties": {
+          "control": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Control",
+            "type": "string"
+          },
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control",
+          "asset"
+        ],
+        "title": "Binding",
+        "type": "object"
+      },
+      "Enrollment": {
+        "additionalProperties": false,
+        "properties": {
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/Binding"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Bindings",
+            "type": "array"
+          },
+          "interval_seconds": {
+            "maximum": 86400,
+            "minimum": 60,
+            "title": "Interval Seconds",
+            "type": "integer"
+          },
+          "expires": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Expires",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bindings",
+          "interval_seconds",
+          "expires"
+        ],
+        "title": "Enrollment",
+        "type": "object"
+      },
+      "Observation": {
+        "additionalProperties": false,
+        "properties": {
+          "control": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Control",
+            "type": "string"
+          },
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "observed_at": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Observed At",
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control",
+          "asset",
+          "enrollment",
+          "observed_at",
+          "result"
+        ],
+        "title": "Observation",
+        "type": "object"
+      },
       "Decision": {
         "additionalProperties": false,
         "properties": {
@@ -500,6 +624,270 @@
         ],
         "x-allowed-roles": [
           "admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-command": {
+      "post": {
+        "operationId": "assessment-command",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanCommand"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-grant": {
+      "get": {
+        "operationId": "assessment-grant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "collector"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-history": {
+      "get": {
+        "operationId": "assessment-history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-metrics": {
+      "get": {
+        "operationId": "assessment-metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-plan": {
+      "post": {
+        "operationId": "assessment-plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Enrollment"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-policies": {
+      "get": {
+        "operationId": "assessment-policies",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-report": {
+      "post": {
+        "operationId": "assessment-report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "collector"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Observation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-status": {
+      "get": {
+        "operationId": "assessment-status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
         ],
         "responses": {
           "200": {

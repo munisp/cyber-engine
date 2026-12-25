@@ -1,0 +1,99 @@
+# Trusted, bundled policy data only. No code, queries, target addresses or commands.
+version: 1
+checks:
+  - id: endpoint-baseline
+    profile: osquery
+    source: device
+    assets: [branch, phone]
+    max_age: 3600
+    priority: 2
+    label: Endpoint baseline attestation
+    review: Compare the endpoint owner's approved baseline with the latest attestation.
+  - id: host-configuration
+    profile: wazuh-sca
+    source: runtime
+    assets: [app, db]
+    max_age: 3600
+    priority: 2
+    label: Server configuration policy
+    review: Request the server team's signed configuration assessment and exception record.
+  - id: workload-policy
+    profile: kyverno
+    source: kube
+    assets: [node]
+    max_age: 1800
+    priority: 2
+    label: Kubernetes policy report
+    review: Check admission policy exceptions and request a fresh controller report.
+  - id: access-policy
+    profile: opa
+    source: identity
+    assets: [app]
+    max_age: 900
+    priority: 1
+    label: Access policy decision
+    review: Have the identity owner verify the policy decision and authorized scope.
+  - id: backup-current
+    profile: restic
+    source: backup
+    assets: [backup]
+    max_age: 86400
+    priority: 1
+    label: Fresh backup snapshot
+    review: Confirm backup completion separately from an isolated restore test.
+  - id: sbom-inventory
+    profile: cyclonedx
+    source: release
+    assets: [repo]
+    max_age: 604800
+    priority: 2
+    label: Software inventory metadata
+    review: Check for an inventory containing named and versioned components for the release.
+  - id: cloud-compliance
+    profile: asff
+    source: inventory
+    assets: [web]
+    max_age: 3600
+    priority: 2
+    label: Cloud control attestation
+    review: Confirm the registered control result with the cloud service owner.
+  - id: build-policy
+    profile: sarif
+    source: repository
+    assets: [repo]
+    max_age: 86400
+    priority: 2
+    label: Existing build policy report
+    review: Compare the producer's completed policy report with approved build exceptions.
+  - id: network-reporting
+    profile: heartbeat
+    source: network
+    assets: [app]
+    max_age: 600
+    priority: 2
+    label: Network telemetry continuity
+    review: Check source delivery and timestamps. This control measures visibility only.
+  - id: database-reporting
+    profile: heartbeat
+    source: database
+    assets: [db]
+    max_age: 600
+    priority: 2
+    label: Database audit continuity
+    review: Check database audit delivery before drawing conclusions from the event count.
+  - id: gateway-reporting
+    profile: heartbeat
+    source: gateway
+    assets: [web]
+    max_age: 600
+    priority: 2
+    label: Application gateway telemetry continuity
+    review: Check gateway audit delivery and approved maintenance.
+  - id: storage-reporting
+    profile: heartbeat
+    source: storage
+    assets: [backup]
+    max_age: 3600
+    priority: 2
+    label: Storage evidence continuity
+    review: Confirm collection at the storage origin.

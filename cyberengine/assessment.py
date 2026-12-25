@@ -1,0 +1,268 @@
+"""Time-limited, opt-in assessment of local records. No network clients or command execution."""
+import asyncio
+import json
+import logging
+import secrets
+from collections import Counter
+
+from .engine import check, open_case
+from .reports import POLICIES
+from .store import audit, canonical, digest, now, rows, txn
+from .types import Event
+
+LOG = logging.getLogger(__name__)
+DDL = """
+CREATE TABLE IF NOT EXISTS plan(
+  id TEXT PRIMARY KEY, actor TEXT, scope_hash TEXT, started INTEGER, expires INTEGER,
+  cadence INTEGER, due INTEGER, state TEXT, targets TEXT, generation INTEGER DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS one_plan ON plan((1)) WHERE state IN ('active','paused');
+CREATE TABLE IF NOT EXISTS report(
+  plan TEXT, control TEXT, asset TEXT, at INTEGER, verdict TEXT, witness TEXT, pending_failure INTEGER,
+  PRIMARY KEY(plan,control,asset));
+CREATE TABLE IF NOT EXISTS assessment(
+  id TEXT PRIMARY KEY, plan TEXT, started INTEGER, generation INTEGER, results TEXT,
+  UNIQUE(plan,generation));
+CREATE TABLE IF NOT EXISTS control_case(
+  control TEXT, asset TEXT, incident TEXT, verdict TEXT, last_evidence TEXT,
+  PRIMARY KEY(control,asset));
+CREATE INDEX IF NOT EXISTS scan_timeline ON assessment(plan, generation DESC);
+CREATE INDEX IF NOT EXISTS feed_timeline ON event(source, asset, at);
+"""
+
+def current(db):
+    result = rows(db, "SELECT * FROM plan WHERE state IN ('active','paused')")
+    return result[0] if result else None
+
+def targets(plan):
+    return json.loads(plan['targets'])
+
+def policy_key(scope):
+    return digest([scope, POLICIES])
+
+def invalid(plan, scope, at):
+    if plan['expires'] <= at:
+        return 'expired'
+    account = scope['access'].get(plan['actor'], {})
+    if account.get('role') != 'owner' or account.get('until', 0) <= at:
+        return 'authorization_lost'
+    if plan['scope_hash'] != digest([policy_key(scope),plan['actor'],plan['id'],plan['targets'],plan['started'],plan['expires'],plan['cadence']]):
+        return 'scope_changed'
+    return None
+
+def enroll(db, scope, actor, x, at):
+    check(not current(db), 409)
+    check(at + x.interval_seconds < x.expires <= min(at + 86400 * 30, scope['access'][actor]['until']))
+    pairs = sorted((item.control, item.asset) for item in x.bindings)
+    check(len(set(pairs)) == len(pairs))
+    for control, asset in pairs:
+        policy = POLICIES.get(control)
+        check(policy and asset in policy['assets'] and asset in scope['assets'], 403)
+        check(policy['source'] in scope['sources'], 403)
+        check(x.interval_seconds <= policy['max_age'])
+    identifier = secrets.token_hex(32)
+    binding_hash = digest([policy_key(scope),actor,identifier,canonical(pairs),at,x.expires,x.interval_seconds])
+    db.execute("""INSERT INTO plan(id,actor,scope_hash,started,expires,cadence,due,state,targets)
+                  VALUES(?,?,?,?,?,?,?,'active',?)""",
+               (identifier, actor, binding_hash, at, x.expires, x.interval_seconds,
+                at + x.interval_seconds, canonical(pairs)))
+    return {'enrollment': identifier, 'next': at+x.interval_seconds, 'pairs': len(pairs)}
+
+def command(db, scope, x, at):
+    plan = current(db)
+    check(plan and plan['id'] == x.enrollment, 404)
+    if x.command == 'revoke':
+        db.execute("UPDATE plan SET state='revoked' WHERE id=?", (plan['id'],))
+        return {'state': 'revoked'}
+    check(not invalid(plan, scope, at), 409)
+    if x.command == 'pause':
+        check(plan['state'] == 'active', 409)
+        db.execute("UPDATE plan SET state='paused' WHERE id=?", (plan['id'],))
+        return {'state': 'paused'}
+    check((x.command == 'resume') == (plan['state'] == 'paused'), 409)
+    db.execute("UPDATE plan SET state='active',due=? WHERE id=?", (at, plan['id']))
+    return {'state': 'active', 'next': at}
+
+def observe(db, scope, source, x, at):
+    plan = current(db)
+    check(plan and plan['id'] == x.enrollment, 404)
+    check(plan['state'] == 'active' and not invalid(plan, scope, at), 409)
+    check([x.control, x.asset] in targets(plan), 403)
+    rule = POLICIES[x.control]
+    check(rule['source'] == source and rule['profile'] != 'heartbeat', 403)
+    check(at-604800 <= x.observed_at <= at)
+    binding = (plan['id'], x.control, x.asset)
+    old = db.execute('SELECT at,verdict FROM report WHERE plan=? AND control=? AND asset=?',
+                     binding).fetchone()
+    if old and old[0] == x.observed_at and old[1] == x.result:
+        return {'accepted': False, 'duplicate': True}
+    check(not old or old[0] < x.observed_at, 409)
+    # Preserve transient failures until a worker consumes them, even if a pass arrives first.
+    failed = x.observed_at if x.result == 'fail' else None
+    db.execute("""INSERT INTO report VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(plan,control,asset) DO UPDATE SET
+        at=excluded.at, verdict=excluded.verdict, witness=excluded.witness,
+        pending_failure=COALESCE(excluded.pending_failure,report.pending_failure)""",
+        (*binding, x.observed_at, x.result, digest(x.model_dump()), failed))
+    db.execute('UPDATE plan SET due=min(due,?) WHERE id=?', (at+2,plan['id']))
+    return {'accepted': True, 'duplicate': False}
+
+def read_signal(db, plan, control, asset, at, consume=True):
+    rule = POLICIES[control]
+    source = rule['source']
+    state = db.execute('SELECT until FROM health WHERE source=?', (source,)).fetchone()
+    if state and state[0] > at:
+        return 'deferred', None, 'maintenance'
+    if rule['profile'] == 'heartbeat':
+        row = db.execute('SELECT max(at) FROM event WHERE source=? AND asset=? AND at<=?',
+                         (source, asset, at)).fetchone()
+        seen = row[0]
+        result = 'pass'
+    else:
+        row = db.execute('SELECT at,verdict,pending_failure FROM report WHERE plan=? AND control=? AND asset=?',
+                         (plan['id'],control,asset)).fetchone()
+        if not row:
+            return 'unknown', None, 'missing'
+        seen, result, failed_at = row
+        if failed_at is not None:
+            if consume:
+                db.execute('UPDATE report SET pending_failure=NULL WHERE plan=? AND asset=? AND control=?',
+                           (plan['id'], asset, control))
+            result, seen = 'fail', failed_at
+    if seen is None:
+        return 'unknown', None, 'missing'
+    if seen > at or at-seen > rule['max_age']:
+        return 'unknown', seen, 'stale'
+    return result, seen, 'recent_event' if rule['profile']=='heartbeat' else 'reported'
+
+def record(db, cfg, t, plan, run_id, asset, control, at):
+    rule = POLICIES[control]
+    verdict, observed, reason = read_signal(db, plan, control, asset, at)
+    item = dict(asset=asset, control=control, result=verdict, observed_at=observed,
+                reason=reason, incident=None, evidence=None)
+    previous = db.execute("""SELECT c.verdict,c.incident,i.state,c.last_evidence FROM control_case c
+        JOIN incident i ON i.id=c.incident WHERE c.asset=? AND c.control=?""",
+        (asset,control)).fetchone()
+    live = previous and previous[2] != 'closed'
+    if live:
+        item.update(incident=previous[1],evidence=previous[3])
+    if verdict == 'deferred' or (not live and verdict=='pass'):
+        return item
+    if live and previous[0]==verdict:
+        if verdict!='pass' or db.execute(
+            'SELECT 1 FROM assessment a JOIN event e ON a.id=json_extract(e.body,?) WHERE a.plan=? AND e.uid=?',
+            ('$.run',plan['id'],previous[3])).fetchone():
+            return item
+    kind = {'unknown':'assessment_gap','fail':'assessment_failed','pass':'assessment_passed'}[verdict]
+    uid = digest([t,run_id,control,asset,verdict,observed])
+    event = Event(schema_version='1.0', uid=uid, at=at, asset=asset, kind=kind).model_dump()
+    event.update(control=control, observed_at=observed, reason=reason, run=run_id)
+    db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)',
+               (uid,at,asset,None,kind,'assessment',at,canonical(event),digest(event)))
+    audit(db,cfg,t,'scheduler','ingest',digest(['assessment',kind,event,at]))
+    priority = rule['priority'] if verdict == 'fail' else 2
+    if not live:
+        case = open_case(db,cfg['tenants'][t],event,[uid],priority,'Assessment / '+control)
+    else:
+        case = previous[1]
+        db.execute("INSERT INTO review(incident,actor,body,at) VALUES(?,'scheduler',?,?)",
+                   (case,canonical({'action':'assessment','result':verdict,'evidence':uid}),at))
+        if verdict != 'pass':
+            # New adverse evidence invalidates previous verification, even during owner review.
+            db.execute("""UPDATE incident SET p=min(p,?), due=min(due,?), updated=?,
+                state=CASE WHEN state='verified' THEN 'acknowledged' ELSE state END, verifier=NULL
+                WHERE id=?""", (priority,at+(900 if priority==1 else 86400),at,case))
+            if priority==1:
+                from .engine import notice
+                notice(db,cfg['tenants'][t],case,['duty'])
+    db.execute('INSERT OR REPLACE INTO control_case VALUES(?,?,?,?,?)',
+               (control,asset,case,verdict,uid))
+    item.update(incident=case,evidence=uid)
+    return item
+
+def cycle(cfg, t, clock=now):
+    """Exactly one transaction per due generation. A crash rolls back the claim and all effects."""
+    if cfg.get('mode') != 'isolated':
+        raise PermissionError('isolated only')
+    scope = cfg['tenants'][t]
+    with txn(cfg,t,False) as db:
+        p = current(db)
+        if not p or (not invalid(p,scope,clock()) and
+                     (p['state']!='active' or p['due']>clock())):
+            return
+    with txn(cfg,t) as db:
+        plan = current(db)
+        at = clock()
+        if not plan:
+            return
+        reason = invalid(plan,scope,at)
+        if reason:
+            db.execute('UPDATE plan SET state=? WHERE id=?',(reason,plan['id']))
+            audit(db,cfg,t,'scheduler',reason,plan['id'])
+            return
+        if plan['state']!='active' or plan['due']>at:
+            return
+        generation = plan['generation']+1
+        run_id = digest([t,plan['id'],generation])
+        results = [record(db,cfg,t,plan,run_id,asset,control,at)
+                   for control,asset in targets(plan)]
+        check(clock() < plan['expires'],409)
+        db.execute('INSERT INTO assessment VALUES(?,?,?,?,?)',
+                   (run_id,plan['id'],at,generation,canonical(results)))
+        db.execute('UPDATE plan SET generation=?,due=? WHERE id=?',
+                   (generation,at+plan['cadence'],plan['id']))
+        audit(db,cfg,t,'scheduler','assess',digest([run_id,at,results]))
+        return results
+
+async def scheduler(cfg, status, stop):
+    """Back off on a failed tenant independently. No provider or remote network access."""
+    failures = Counter()
+    retries = {}
+    while not stop.is_set():
+        for t in cfg['tenants']:
+            if stop.is_set() or retries.get(t,0)>now():
+                continue
+            try:
+                await asyncio.to_thread(cycle, cfg, t)
+                failures[t] = 0
+                status[t] = {'checked':now(), 'retry_after':None}
+            except Exception:
+                failures[t]+=1
+                retries[t]=now()+min(60,2**min(failures[t],6))
+                status[t]={'checked':now(),'retry_after':retries[t]}
+                LOG.warning('Local assessment deferred. Check the scoped scheduler health.')
+        try:
+            await asyncio.wait_for(stop.wait(),timeout=1)
+        except asyncio.TimeoutError:
+            pass
+
+def view(db, scope, at, worker):
+    plans=rows(db,'SELECT * FROM plan ORDER BY rowid DESC LIMIT 1')
+    if not plans:
+        return {'state':'disabled','worker':worker,'results':[]}
+    p=plans[0]
+    state=p['state']
+    if state in ('active','paused'):
+        state=invalid(p,scope,at) or state
+    latest=rows(db,'SELECT * FROM assessment WHERE plan=? ORDER BY generation DESC LIMIT 1',p['id'])
+    results = json.loads(latest[0]['results']) if latest else []
+    for item in results:
+        if item['result']=='pass' and item['observed_at'] is not None:
+            if at-item['observed_at']>POLICIES[item['control']]['max_age']:
+                item.update(result='unknown', reason='stale')
+    return {'enrollment':p['id'],'state':state,'worker':worker,'generation':p['generation'],
+            'expires':p['expires'],'due':p['due'] if state=='active' else None,
+            'last_run':latest[0]['started'] if latest else None,'bindings':targets(p),
+            'results':results}
+
+def exposition(status):
+    # No tenant names, raw event labels, endpoint identifiers or evidence references.
+    counts = Counter(r['result'] for r in status['results'])
+    worker = status.get('worker') or {}
+    fresh = (status['state']=='active' and status['last_run'] and status['due']>=now()
+             and not worker.get('retry_after') and worker.get('checked',0)>=now()-10)
+    lines = ['# TYPE cyberengine_assessment_current gauge',
+             'cyberengine_assessment_current '+str(int(bool(fresh))),
+             '# TYPE cyberengine_assessment_checks gauge']
+    for result in ('pass','fail','unknown','deferred'):
+        lines.append('cyberengine_assessment_checks{result="'+result+'"} '+str(counts[result]))
+    return '\n'.join(lines)+'\n'

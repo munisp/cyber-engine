@@ -104,6 +104,7 @@ def verify(db, cfg, t):
     prev = 'genesis'
     secret = key(cfg, t, 'audit')
     signed_events = set()
+    signed_runs = set()
     for i,row in enumerate(db.execute('SELECT * FROM audit ORDER BY seq'),1):
         values = list(row)
         tag = hmac.digest(secret, canonical([t, values[:-1]]).encode(), 'sha256').hex()
@@ -111,7 +112,17 @@ def verify(db, cfg, t):
             raise ValueError('audit integrity')
         if values[3] == 'ingest':
             signed_events.add(values[4])
+        if values[3] == 'assess':
+            signed_runs.add(values[4])
         prev = tag
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessment'").fetchone():
+        for identifier,plan,stamp,generation,results in db.execute('SELECT * FROM assessment'):
+            receipt = digest([identifier,stamp,json.loads(results)])
+            if digest([t,plan,generation])!=identifier or receipt not in signed_runs:
+                raise ValueError('assessment history integrity')
+            signed_runs.remove(receipt)
+    if signed_runs:
+        raise ValueError('missing assessment history')
     for row in db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event'):
         uid, at, asset, principal, kind, source, received, body, tag = row
         e = json.loads(body)

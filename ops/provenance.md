@@ -6,3 +6,5 @@
 - The ATT&CK and D3FEND context in control-map.csv is an engineering interpretation. See [ATT&CK](https://attack.mitre.org/) and [D3FEND](https://d3fend.mitre.org/). No MITRE endorsement is implied.
 - The optional Rego policy is local sample source. A contract double provides the policy response in the TLS drill. An OPA binary and third-party services were not packaged or run.
 - The test signer uses an ephemeral Ed25519 key and performs a signed artifact rollback drill. A key attached to an archive does not establish publisher identity. Establish a separately trusted release key, provenance policy, patch process, dependency and image checks before deployment.
+
+- The assessment engine loads the bundled policy set with PyYAML, jsonschema and its validation dependencies. Report inputs are mapped using the published contracts linked in [assessments.md](assessments.md). Format support does not install or redistribute any of those producers. Provider integration tests use invented data except for the local generated SBOM.

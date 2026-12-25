@@ -1,0 +1,59 @@
+# Customer assessment workflows
+
+The assessment worker runs inside the isolated Cyber Engine service. It evaluates approved event records and existing reports. It has no network-target field, discovery plugin, device login, shell command, remote change hook or vendor credentials. No tenant is enrolled by default. All bindings in this release reference the two synthetic test organizations. Do not use customer data in the public examples.
+
+## Exercise the complete path
+
+Run `make verify` using the environment described in the README. The HTTPS exercise enrolls one tenant, relays eight locally produced report examples and checks four telemetry streams. It waits for the scheduler to evaluate the inputs, replaces one failing decision with a new passing decision, verifies that a human still needs to close the case and revokes the plan. It checks the other tenant remains disabled. Both listeners stop when the test ends. The controlled exercise is repeatable with `python3 -m scripts.exercise`.
+
+## Operating model
+
+1. A tenant owner chooses explicit pairs from `assessment-policies`. The owner sets one interval and an expiry. A plan cannot outlive the owner's configured access or exceed 30 days. Test identities expire after one day. The minimum interval is 60 seconds. Any change to scope or the policy bundle requires a new plan. One active or paused plan is allowed per tenant.
+2. A local agent receives an already produced report for one asset and control. It checks its current source-specific grant before opening its one configured input. It forwards the enrollment, control ID, asset alias, original observation time and a constrained result. Raw reports stay local. Report producers must bind one authoritative source per pair. There is no device identity attestation in this staging release.
+3. The service rechecks the enrollment and registered source during ingestion. A repeated result at the same time is idempotent. A conflicting or older record is rejected. A new report advances the next evaluation to within two seconds plus worker polling time. A retained failure is processed before any newer pass. Under a race, intermediate reports can be coalesced. Full raw history belongs in the source system.
+4. The worker wakes every second. A due run, findings, alerts and audit receipt commit together. A competing worker rechecks the generation under a tenant-local write lock. An interrupted run remains due. Errors use per-tenant backoff up to one minute. Recovery resumes overdue work without replaying every missed interval.
+5. A first failure or unknown result opens an owned case. Further changes attach evidence to that case. Priority-one failures create a local duty inbox receipt. A fresh passing result is eligible for review. A reviewer verifies the bound evidence and a separate owner closes the case. Recurrent adverse evidence invalidates prior verification. No remediation is executed from a report.
+6. An owner can pause, resume, request a run or revoke the enrollment. Pause blocks the relay, so restart the relay after resuming. Expiry and revocation stop new collection and assessment. Prior history remains visible to authorized reviewers. A new enrollment cannot reuse the previous report records. A maintenance window defers evaluation for its source only.
+
+## Local CLI demonstration
+
+Use a fresh LAB and running loopback service from README, before stopping the server. Replace example report files atomically. Use only synthetic data. Never commit a LAB directory.
+
+```sh
+umask 077
+python3 -m cyberengine.stage token "$LAB" --subject owner --out "$LAB/owner.token"
+python3 -m cyberengine.stage token "$LAB" --subject identity --out "$LAB/identity.token"
+python3 -c 'import json,time; print(json.dumps(dict(bindings=[dict(control="access-policy",asset="app")],interval_seconds=300,expires=int(time.time())+3600)))' |
+  python3 -m scripts.client "$LAB" "$LAB/owner.token" assessment-plan > "$LAB/receipt.json"
+PLAN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["enrollment"])' "$LAB/receipt.json")
+python3 -c 'import time,json; print(json.dumps(dict(tenant="harbor",control="access-policy",asset="app",observed_at=int(time.time()),report=dict(result=False))))' > "$LAB/policy.json"
+python3 -m cyberengine.relay harbor "$PLAN" access-policy app "$LAB/identity.token" "$LAB/policy.json" --ca "$LAB/tls.pem" --once
+sleep 5
+python3 -m scripts.client "$LAB" "$LAB/view.token" assessment-status
+printf '{"command":"revoke","enrollment":"%s"}' "$PLAN" |
+  python3 -m scripts.client "$LAB" "$LAB/owner.token" assessment-command
+```
+
+Omit `--once` to run the relay every 60 seconds. Override with `--every` between 10 and 3600 seconds. The relay rereads the private token on every iteration. It stops on access loss or five consecutive delivery errors. It cannot mint its own credentials. Use dedicated private files, trusted parent directories and one input file per approved binding. A producer must preserve the original timestamp. Backdated or stale inputs cannot establish current coverage. Rotate the test token before ten minutes or restart after expiry. Permanent identity lifecycle management remains outstanding.
+
+## Evaluated formats
+
+These are bounded subsets of existing producer outputs. The mapping tests do not certify native services, demonstrate provider deployment or establish overall compliance. The source credential is authoritative for the origin and must be constrained to the selected report upstream.
+
+| Control | Source contract | Interpretation |
+|---|---|---|
+| endpoint-baseline | [osquery](https://osquery.readthedocs.io/en/stable/deployment/logging/) snapshot named approved_endpoint_baseline | An existing approved result exposes a compliant column with string values 1 or 0. Other values are unknown. |
+| host-configuration | [Wazuh SCA](https://documentation.wazuh.com/current/user-manual/capabilities/sec-config-assessment/how-it-works.html) | One preselected check result for a bound host. No detailed configuration text leaves the relay. |
+| workload-policy | [Kyverno](https://kyverno.io/docs/guides/reports/) | PolicyReport or ClusterPolicyReport results. Failure dominates. Empty, skipped, error and warning results cannot establish a pass. |
+| access-policy | [OPA](https://www.openpolicyagent.org/docs/rest-api) | A boolean policy result whose positive sense means approved. An undefined decision is unknown. |
+| backup-current | [restic](https://restic.readthedocs.io/en/stable/075_scripting.html) | Snapshot timestamps for an asset. Empty is a failure. Stale is unknown. Freshness alone does not establish recoverability. |
+| sbom-inventory | [CycloneDX](https://cyclonedx.org/docs/1.6/json/) | Presence of component names and versions only. The exercise uses this repository's generated inventory. |
+| cloud-compliance | [ASFF](https://docs.aws.amazon.com/securityhub/1.0/APIReference/API_Compliance.html) | One bound, active control result. A provider-neutral engine can accept this optional AWS export. |
+| build-policy | [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) | An existing, dedicated policy report must show completed invocations. Any result requires review, including informational entries. |
+| Four continuity checks | Network, database, gateway and storage event timestamps | A recent event confirms receipt only. Quiet services can appear unknown. |
+
+## Observability and limits
+
+The CLI exposes assessment-status and the latest 50 runs in assessment-history. GET assessment-metrics supports authenticated [Prometheus text exposition](https://prometheus.io/docs/instrumenting/exposition_formats/) with Accept text/plain. Require cyberengine_assessment_current equal to 1 before interpreting totals. The JSON client returns a scoped envelope. Counts contain no asset or tenant labels. A stale or revoked plan can still have earlier results. No dashboard should interpret those counts as active approval.
+
+The policy list is a reviewed local YAML artifact parsed with a SafeLoader subclass and validated with JSON Schema Draft 2020-12. Changes require a reviewed release and restart. The service uses durable SQLite state and the FastAPI application lifecycle. No vendor services or hosted workflow runners are activated. Data and key boundaries, permanent enrollment authority, report authenticity, external immutable audit storage, history retention, distributed scheduling, production monitoring and service-specific acceptance remain pending.

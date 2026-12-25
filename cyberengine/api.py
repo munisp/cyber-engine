@@ -1,8 +1,10 @@
 """Private API. Paths, signed claims and trusted subject registry must agree."""
-import json, math, time, os, threading
+import json, threading, asyncio
+from contextlib import asynccontextmanager
+from . import assessment as scans
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 import jwt
@@ -17,6 +19,14 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'assessment-policies':(READ,None),
+ 'assessment-grant':({'collector'},None),
+ 'assessment-plan':({'owner'},m.Enrollment),
+ 'assessment-command':({'owner'},m.ScanCommand),
+ 'assessment-report':({'collector'},m.Observation),
+ 'assessment-status':(READ|{'admin'},None),
+ 'assessment-history':(READ,None),
+ 'assessment-metrics':(READ|{'admin'},None),
  'readiness':(READ|{'admin'},None),
  'events':({'collector'},m.Batch),'cases':(READ,None),'timeline':(READ,None),'case':(READ,None),
  'assist':(READ,None),'decision':({'analyst','owner','reviewer'},m.Decision),
@@ -65,6 +75,31 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         db.execute('DELETE FROM revoked WHERE expires<=?', (now(),))
         db.execute('INSERT INTO revoked VALUES(?,?)', (token['jti'], token['exp']))
         return {'revoked': True}
+    if op == 'assessment-policies':
+        return [dict(c, assets=sorted(set(c['assets']) & set(scope['assets'])))
+                for c in scans.POLICIES.values() if c['source'] in scope['sources']]
+    if op == 'assessment-grant':
+        plan=scans.current(db)
+        check(plan and plan['state']=='active' and not scans.invalid(plan,scope,now()),403)
+        pairs=[pair for pair in scans.targets(plan)
+               if scans.POLICIES[pair[0]]['source']==source and
+               scans.POLICIES[pair[0]]['profile']!='heartbeat']
+        check(pairs,403)
+        return dict(enrollment=plan['id'],bindings=pairs,expires=plan['expires'])
+    if op == 'assessment-plan':
+        return scans.enroll(db,scope,who,x,now())
+    if op == 'assessment-command':
+        return scans.command(db,scope,x,now())
+    if op == 'assessment-report':
+        return scans.observe(db,scope,source,x,now())
+    if op in ('assessment-status','assessment-metrics'):
+        status=scans.view(db,scope,now(),cfg['_scheduler'].get(t))
+        return status if op=='assessment-status' else scans.exposition(status)
+    if op == 'assessment-history':
+        items=rows(db,'SELECT * FROM assessment ORDER BY rowid DESC LIMIT 50')
+        for item in items:
+            item['results']=json.loads(item['results'])
+        return items
     if op == 'readiness':
         return readiness(scope)
     if op == 'access':
@@ -153,7 +188,21 @@ def create(path):
     for t in cfg['tenants']:
         with txn(cfg,t) as db:
             seed_gaps(db)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        with txn(cfg,t) as db:
+            db.executescript(scans.DDL)
+    cfg['_scheduler'] = {}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        stop=asyncio.Event()
+        task=asyncio.create_task(scans.scheduler(cfg,cfg['_scheduler'],stop))
+        try:
+            yield
+        finally:
+            stop.set()
+            await task
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg = cfg
     rates = {}
     lock = threading.Lock()
@@ -206,6 +255,10 @@ def create(path):
             async for chunk in request.stream():
                 check(len(raw) + len(chunk) <= 131072, 413)
                 raw.extend(chunk)
-        return await run_in_threadpool(run, tenant, op, request.headers['authorization'],
+        envelope = await run_in_threadpool(run, tenant, op, request.headers['authorization'],
             bytes(raw), dict(request.query_params))
+        if op == 'assessment-metrics' and 'text/plain' in request.headers.get('accept', ''):
+            return Response(envelope['data'], media_type='text/plain; version=0.0.4',
+                            headers={'X-Audit-Tag':envelope['audit_tag']})
+        return envelope
     return app

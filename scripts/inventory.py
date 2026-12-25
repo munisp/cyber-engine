@@ -7,7 +7,7 @@ from packaging.utils import canonicalize_name
 
 def generate(root):
     parts = {}
-    queue = ['cryptography', 'fastapi', 'pydantic', 'PyJWT', 'uvicorn', 'httpx', 'packaging']
+    queue = ['cryptography', 'fastapi', 'pydantic', 'PyJWT', 'uvicorn', 'httpx', 'packaging', 'jsonschema', 'pyyaml']
     while queue:
         name = canonicalize_name(queue.pop())
         if name in parts:

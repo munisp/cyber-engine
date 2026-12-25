@@ -1,4 +1,36 @@
 {
+  "assessments": {
+    "profiles": [
+      "access-policy",
+      "backup-current",
+      "build-policy",
+      "cloud-compliance",
+      "endpoint-baseline",
+      "host-configuration",
+      "sbom-inventory",
+      "workload-policy"
+    ],
+    "checks": 12,
+    "first": {
+      "access-policy": "fail",
+      "backup-current": "unknown",
+      "build-policy": "fail",
+      "cloud-compliance": "pass",
+      "database-reporting": "unknown",
+      "endpoint-baseline": "pass",
+      "gateway-reporting": "unknown",
+      "host-configuration": "pass",
+      "network-reporting": "pass",
+      "sbom-inventory": "pass",
+      "storage-reporting": "pass",
+      "workload-policy": "unknown"
+    },
+    "runs": 2,
+    "retest": "pass",
+    "human_review_required": true,
+    "revoked": true,
+    "other_tenant": "disabled"
+  },
   "environment": "isolated TLS loopback",
   "tenants": 2,
   "local_integrations": [
@@ -26,12 +58,12 @@
   "live_vendor_services": [],
   "paired_rules": 4,
   "metrics": {
-    "events": 19,
-    "event_bytes": 4818,
-    "p95_seconds": 32,
+    "events": 26,
+    "event_bytes": 7618,
+    "p95_seconds": 22,
     "by_state": {
       "closed": 1,
-      "open": 20
+      "open": 26
     },
     "p1_ack_missed": 0,
     "pending": 0
@@ -49,7 +81,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000253,
+    "restore_seconds": 0.000228,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -80,7 +112,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "27d8dd88ad1aa849dee9a2a2d38e125758db38035216663f11a47fa3f014e852",
+    "scope_version": "1dd87941564142bdfc0ac0eab07d3453a13af05e3c2fc54404e8bffe82c800cc",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -89,7 +121,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 62.32,
+    "p95_ms": 83.89,
     "errors": 0
   }
 }

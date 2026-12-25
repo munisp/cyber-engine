@@ -70,3 +70,23 @@ class Cost(Strict):
     ingest_cents_million: Small
     monthly_multiplier: int = Field(ge=1, le=100000)
     margin_percent: int = Field(ge=0, le=90)
+
+HashId = Annotated[str,Field(pattern='^[0-9a-f]{64}$')]
+
+class Binding(Strict):
+    control: Id
+    asset: Id
+
+class Enrollment(Strict):
+    bindings: list[Binding] = Field(min_length=1, max_length=64)
+    interval_seconds: int = Field(ge=60, le=86400)
+    expires: Small
+
+class ScanCommand(Strict):
+    enrollment: HashId
+    command: Literal['pause','resume','run','revoke']
+
+class Observation(Binding):
+    enrollment: HashId
+    observed_at: Small
+    result: Literal['pass','fail','unknown']

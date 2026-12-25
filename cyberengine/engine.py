@@ -135,6 +135,19 @@ def get_case(db, cid):
 def decide(db, scope, who, role, x):
     c = get_case(db, x.case)
     check(x.evidence in json.loads(c['ids']) or db.execute('SELECT 1 FROM event WHERE asset=? AND uid=? AND at>=?', (c['asset'], x.evidence, c['created'])).fetchone() or db.execute("SELECT 1 FROM review WHERE incident=? AND json_extract(body,'$.evidence')=?", (x.case, x.evidence)).fetchone())
+    if c['title'].startswith('Assessment / ') and x.action in ('verify','close'):
+        from .assessment import current, invalid, read_signal, targets
+        record = db.execute('SELECT * FROM control_case WHERE incident=?',(x.case,)).fetchone()
+        plan = current(db)
+        check(plan and plan['state']=='active' and not invalid(plan,scope,now()),409)
+        check(record and record['verdict']=='pass' and record['last_evidence']==x.evidence,409)
+        check([record['control'],c['asset']] in targets(plan),409)
+        event = db.execute('SELECT body FROM event WHERE uid=?',(x.evidence,)).fetchone()
+        details = json.loads(event[0])
+        check(db.execute('SELECT 1 FROM assessment WHERE id=? AND plan=?',
+                         (details['run'],plan['id'])).fetchone(),409)
+        verdict,seen,_ = read_signal(db,plan,record['control'],c['asset'],now(),consume=False)
+        check(verdict=='pass' and seen>=details['observed_at'],409)
     action = x.action
     state = c['state']
     verifier = c['verifier']
@@ -149,7 +162,7 @@ def decide(db, scope, who, role, x):
         check(role == 'reviewer' and state in ('acknowledged', 'replacement_seen'), 403)
         if action=='verify':
             proof = db.execute('SELECT kind FROM event WHERE uid=?', (x.evidence,)).fetchone()[0]
-            check(proof in ('restore_ok', 'replacement', 'process_ok', 'device_ok', 'identity_ok', 'flow_ok', 'container_ok', 'export_ok', 'route_ok') and x.evidence not in json.loads(c['ids']))
+            check(proof in ('restore_ok', 'replacement', 'process_ok', 'device_ok', 'identity_ok', 'flow_ok', 'container_ok', 'export_ok', 'route_ok', 'assessment_passed') and x.evidence not in json.loads(c['ids']))
             allowed = {'restore_failed': ['restore_ok'], 'affected': ['replacement'],
                 'unsupported': ['device_ok'], 'patch_gap': ['device_ok'], 'trust_alert': ['flow_ok'],
                 'bulk_export': ['export_ok'], 'container_alert': ['container_ok']}
@@ -159,6 +172,8 @@ def decide(db, scope, who, role, x):
                 'message_report':['identity_ok'],'intel_match':['restore_ok'],
                 PAIRS[0][4]:['identity_ok'],PAIRS[1][4]:['process_ok','restore_ok'],
                 PAIRS[2][4]:['flow_ok'],PAIRS[3][4]:['restore_ok']})
+            if c['title'].startswith('Assessment / '):
+                allowed[c['title']]=['assessment_passed']
             check(proof in allowed.get(c['title'], []))
             if proof=='identity_ok':
                 current = db.execute('SELECT principal FROM event WHERE uid=?', (x.evidence,)).fetchone()[0]
@@ -167,7 +182,7 @@ def decide(db, scope, who, role, x):
             if c['title']=='affected':
                 check(db.execute("SELECT 1 FROM review WHERE incident=? AND json_extract(body,'$.action')='replacement_seen' AND json_extract(body,'$.evidence')=?", (x.case, x.evidence)).fetchone())
         else:
-            check(x.basis == 'approved_change')
+            check(not c['title'].startswith('Assessment / ') and x.basis == 'approved_change')
         state = 'verified'
         verifier = who
     elif action=='close':

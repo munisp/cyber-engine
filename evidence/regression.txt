@@ -12,6 +12,25 @@ test_render (legacy.test_defense.DefenseTests.test_render) ... ok
 test_reversed_time (legacy.test_defense.DefenseTests.test_reversed_time) ... ok
 test_tenant (legacy.test_defense.DefenseTests.test_tenant) ... ok
 test_times (legacy.test_defense.DefenseTests.test_times) ... ok
+test_audit_rejects_edited_history (tests.test_assessment.ScanSuite.test_audit_rejects_edited_history) ... ok
+test_concurrent_ticks_and_restart (tests.test_assessment.ScanSuite.test_concurrent_ticks_and_restart) ... ok
+test_config_drift_freezes_plan (tests.test_assessment.ScanSuite.test_config_drift_freezes_plan) ... ok
+test_disabled_and_scope_bounds (tests.test_assessment.ScanSuite.test_disabled_and_scope_bounds) ... ok
+test_grants_stop_before_file_access (tests.test_assessment.ScanSuite.test_grants_stop_before_file_access) ... ok
+test_incomplete_never_passes (tests.test_assessment.ScanSuite.test_incomplete_never_passes) ... ok
+test_maintenance_suppression (tests.test_assessment.ScanSuite.test_maintenance_suppression) ... ok
+test_metrics_content_negotiation (tests.test_assessment.ScanSuite.test_metrics_content_negotiation) ... ok
+test_pass_requires_verifier_and_owner (tests.test_assessment.ScanSuite.test_pass_requires_verifier_and_owner) ... ok
+test_pause_resume_revoke_expiry (tests.test_assessment.ScanSuite.test_pause_resume_revoke_expiry) ... ok
+test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_change_disables_collection) ... ok
+test_profiles_and_metrics (tests.test_assessment.ScanSuite.test_profiles_and_metrics) ... ok
+test_relay_rejects_mixed_scope_and_links (tests.test_assessment.ScanSuite.test_relay_rejects_mixed_scope_and_links) ... ok
+test_replay_and_bad_source (tests.test_assessment.ScanSuite.test_replay_and_bad_source) ... ok
+test_source_freshness (tests.test_assessment.ScanSuite.test_source_freshness) ... ok
+test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_and_missing_are_unknown) ... ok
+test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
+test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
+test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
 test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
@@ -61,6 +80,6 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 
 ----------------------------------------------------------------------
-Ran 61 tests in 5.261s
+Ran 80 tests in 9.824s
 
 OK

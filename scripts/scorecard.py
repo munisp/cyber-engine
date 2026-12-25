@@ -29,11 +29,31 @@ def main(target):
 <title>Cyber Engine · Staging report</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f4f7f9;color:#123143;font:16px/1.5 system-ui,sans-serif}main,.wrap{max-width:1120px;margin:auto;padding:24px}header{background:#102e40;color:white}header a{color:#8de1d5}header span{color:#94ead7;font-weight:700;letter-spacing:1.4px;font-size:13px}h1{font-size:clamp(27px,4vw,44px);line-height:1.1;letter-spacing:-1px;margin:16px 0}h2{margin:32px 0 8px}h3{margin:8px 0}p{max-width:84ch}article,details{border:1px solid #d4dfe4;background:white;border-radius:10px;padding:15px 18px;margin:8px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px}strong{display:block;font-size:27px;color:#006359}summary{cursor:pointer;font-weight:650}b{color:#066e64}.hold{color:#854510;background:#fff1d7;border:1px solid #f6d198;padding:14px 18px;border-radius:10px}small{color:#405e6d;overflow-wrap:anywhere}table{background:white;text-align:left;border-collapse:collapse;width:100%;font-size:14px}td,th{vertical-align:top;border-bottom:1px solid #d8e0e4;padding:11px}th{background:#193f52;color:white}td:first-child{font-weight:650}a{color:#006359}nav{display:flex;gap:16px;flex-wrap:wrap}li{margin:6px 0}details p{margin:6px 0} @media(max-width:640px){table,tbody,td,tr{display:block}th,thead{display:none}td{border:none}tr{border-bottom:2px solid #d8e0e4}td:last-child:before{content:'Pending · ';color:#8e4c16}} @media print{details{break-inside:avoid}tr{break-inside:avoid}header{color:#14344b}}</style>
 <header><div class="wrap"><span>NEWWAVE &nbsp; / &nbsp; CYBER ENGINE &nbsp; / &nbsp; 25 DEC 2026</span><h1>Isolated staging results</h1>
-<nav><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
+<nav><a href="#assess">Autonomous checks</a><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
 <div class="hold"><b>Production release on hold.</b> Customer approval and vendor acceptance remain pending. These results apply only to synthetic data and isolated local services.</div><section class="grid">"""
-    for value,title in [(count,'Python tests passed'),(len(r['synthetic_profiles']),'fixture formats exercised'),(r['sampled_reads']['completed'],'successful HTTPS reads'),(r['business_recovery']['lost_committed_rows'],'lost synthetic settlement rows')]:
+    scan = r['assessments']
+    for value,title in [(count,'Python tests passed'),(scan['checks'],'scheduled checks exercised'),(r['sampled_reads']['completed'],'successful HTTPS reads'),(r['business_recovery']['lost_committed_rows'],'lost synthetic settlement rows')]:
         html_out += f'<article><strong>{value}</strong>{title}</article>'
-    html_out+=f"""</section><h2>What ran</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
+    html_out += '</section><h2 id="assess">Autonomous checks</h2>'
+    summary = scan['first']
+    totals = {k:list(summary.values()).count(k) for k in ['pass','fail','unknown','deferred']}
+    html_out += f"""<p>Of the {len(summary)} deliberately mixed test inputs, {totals['pass']} passed, {totals['fail']} failed and {totals['unknown']} were unknown. The failed controls test whether the service can identify issues. All results apply to synthetic tenants.</p>
+    <table><thead><tr><th>Check</th><th>Initial result</th><th>Interpretation</th></tr></thead><tbody>"""
+    notes = {
+        'access-policy':'A new passing OPA decision triggered a recheck. The case remained open for a reviewer.',
+        'backup-current':'The snapshot exceeded the freshness limit.',
+        'workload-policy':'A warning in the sample policy report cannot establish a pass.',
+        'gateway-reporting':'No recent event for the enrolled gateway asset.',
+        'database-reporting':'No recent event for the enrolled database asset.',
+        'build-policy':'An existing SARIF report contained a policy result for review.',
+        'sbom-inventory':'The local CycloneDX inventory included names and versions.'}
+    for control, outcome in sorted(summary.items(),key=lambda e:(['fail','unknown','deferred','pass'].index(e[1]),e[0])):
+        color = {'pass':'#006359','fail':'#962a38','unknown':'#8a4800','deferred':'#345568'}[outcome]
+        explanation = notes.get(control,'An event was received within the coverage window.' if control.endswith('reporting') else 'The test attestation met this policy.')
+        html_out += f'<tr><td>{escape(control.replace("-"," ").capitalize())}</td><td style="color:{color}"><strong style="color:inherit;font-size:14px">{outcome.upper()}</strong></td><td>{explanation}</td></tr>'
+    html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. Revoking the plan blocked new collection. The second tenant stayed disabled. Eight report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
+    <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/assessments.md">Enrollment and workflow guide</a></p>
+    <h2>What ran</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
 <p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. No vendor service was contacted in the drill.</p>
 <h2 id="limits">Release conditions</h2><ul>"""
     for reason in r['readiness']['pending'].values():

@@ -2,6 +2,12 @@
 
 An Apache-2.0 defensive security service for isolated local staging. The project connects inventory, identity, runtime, storage and network events to scoped investigations, approval decisions and recovery evidence. All data used in the included exercise is synthetic or derived from local test files and package metadata. Production and customer acceptance are pending.
 
+## Autonomous customer assessments
+
+[Assessment guide and enrollment workflow](ops/assessments.md) · [Policy catalog](ops/policies.yaml) · [Regression results](evidence/regression.txt)
+
+Owners can enroll specific assets for 12 recurring checks. Eight use existing security or inventory reports and four monitor evidence freshness. The service opens review cases, records follow-up evidence and pauses on scope changes. No customer network is contacted. The scheduler runs with the service and defaults to disabled until enrollment.
+
 ## Start with a reproducible exercise
 
 Use Linux, CPython 3.12 and Node.js 20 or later for the retained offline report test. Install the dependencies from a trusted index or an approved offline wheelhouse. Versions reflect the measured build environment. Run from the repository root.

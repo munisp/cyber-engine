@@ -34,6 +34,12 @@ RULES = {
 "patch_logged": ("inventory",1,0,"Do not close on a patch receipt."),
 }
 SOURCES = sorted({x[0] for x in RULES.values()})
+# Internal events can never be submitted through a collector role.
+RULES.update({
+    'assessment_gap': ('assessment', 16, 2, 'Restore the enrolled evidence stream.'),
+    'assessment_failed': ('assessment', 16, 2, 'Review the assessment control and owner.'),
+    'assessment_passed': ('assessment', 16, 0, 'Review fresh evidence before closure.'),
+})
 NAMES = ['Inventory and exposure', 'Threat intelligence', 'SIEM', 'Endpoint monitoring',
     'Network detection', 'Web and API', 'Identity and access', 'Secrets',
     'Software supply chain', 'Containers', 'Database', 'Behavior analytics',

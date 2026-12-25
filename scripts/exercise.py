@@ -10,6 +10,9 @@ from cyberengine.continuity import reconcile
 from cyberengine.collect import local_files, changes, poll, local_inventory, deliver
 from cyberengine.catalog import RULES, NAMES, PAIRS
 from tests.test_providers import samples
+from tests.test_assessment import fixtures
+from cyberengine.reports import POLICIES
+from cyberengine.relay import relay
 from tests.test_service import ev
 
 def require(condition, label):
@@ -143,6 +146,62 @@ def run(root):
             api(role, 'decision', dict(case=cid, action=action, basis='telemetry', evidence=good['uid']))
         require(api('custodian', 'evidence?id=' + cid)['case']['state'] == 'closed', 'case closure')
         require(len(api('reviewer', 'gaps')) == 32, 'tracking')
+        # Use the background timer. The exercise never calls the run-now command.
+        observations = fixtures(now()-10)
+        pairs = [(name, sample[0]) for name, sample in observations.items()]
+        pairs += [('network-reporting','app'),('database-reporting','db'),
+                  ('gateway-reporting','web'),('storage-reporting','backup')]
+        binding = api('owner','assessment-plan',dict(
+            bindings=[dict(control=c,asset=a) for c,a in pairs],
+            interval_seconds=60,expires=now()+900))['enrollment']
+
+        def publish_input(check_id,data,observed):
+            asset=observations[check_id][0]
+            source_id=POLICIES[check_id]['source']
+            path=root/(check_id+'.json')
+            path.write_text(canonical(dict(tenant='harbor',control=check_id,asset=asset,
+                                           observed_at=observed,report=data)))
+            path.chmod(0o600)
+            credential=root/(source_id+'.token')
+            credential.write_text(token(source_id))
+            credential.chmod(0o600)
+            with httpx.Client(base_url=base,verify=context,trust_env=False,timeout=5) as local:
+                return relay(local,'harbor',binding,check_id,asset,credential,path)
+
+        def await_result(predicate):
+            deadline=time.monotonic()+20
+            while time.monotonic()<deadline:
+                state=api('analyst','assessment-status')
+                results={r['control']:r for r in state['results']}
+                if results and predicate(results):
+                    return state, results
+                time.sleep(.25)
+            raise RuntimeError('Autonomous assessment timed out')
+
+        collected=now()-8
+        for name,(_,data) in observations.items():
+            require(publish_input(name,data,collected)['accepted'],'report delivery')
+        first_status, initial = await_result(lambda x: all(x[k]['reason']!='missing' for k in observations))
+        require(initial['access-policy']['result']=='fail','fail result')
+        require(initial['backup-current']['reason']=='stale','backup freshness')
+        require(initial['database-reporting']['reason']=='missing','missing telemetry')
+        require(initial['network-reporting']['result']=='pass','network continuity')
+        require(api('analyst','assessment-status',t='summit')['state']=='disabled','wrong tenant activated')
+        require(publish_input('access-policy',{'result':True},now())['accepted'],'policy recheck')
+        after, latest = await_result(lambda x:x['access-policy']['result']=='pass')
+        record=api('analyst','case?id='+latest['access-policy']['incident'])
+        require(record['case']['state']!='closed','unexpected auto-closure')
+        api('custodian','audit')
+        scrape=client.get(base+'/v1/harbor/assessment-metrics',
+                          headers={'Authorization':'Bearer '+token('reviewer'),'Accept':'text/plain'})
+        require(scrape.status_code==200 and 'cyberengine_assessment_current 1' in scrape.text
+                and 'harbor' not in scrape.text,'Prometheus text endpoint')
+        api('owner','assessment-command',dict(enrollment=binding,command='revoke'))
+        api('identity','assessment-grant',expect=403)
+        summary=dict(profiles=sorted(observations),checks=len(initial),
+                     first={k:v['result'] for k,v in initial.items()},
+                     runs=after['generation'],retest=latest['access-policy']['result'],
+                     human_review_required=True,revoked=True,other_tenant='disabled')
         timings = []
 
         def call(i):
@@ -153,7 +212,7 @@ def run(root):
             return round((time.perf_counter() - start) * 1000, 2)
         with ThreadPoolExecutor(8) as pool:
             timings = list(pool.map(call, range(80)))
-        return dict(environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
+        return dict(assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
            synthetic_profiles=sorted(payloads),live_vendor_services=[],paired_rules=4,metrics=api('analyst','metrics'),capabilities=len(NAMES),
            policy='test decision, approved local effect, replay, rollback, verified close',
            recovery=recovered,business_recovery=reconcile(root/'business',scope),readiness=api('owner','readiness'),
