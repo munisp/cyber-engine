@@ -144,10 +144,21 @@
         "agent": false,
         "duplicate": 409,
         "engine": "2.19.8",
+        "isolation": {
+          "remaining_reader": 200,
+          "restarts": 1,
+          "revoked": 403,
+          "scoped_reads": 4,
+          "search_denials": 4,
+          "tenant_denials": 4,
+          "tls_denials": 2,
+          "unassigned_denials": 2
+        },
         "manager": false,
         "plugins": [
           "job-scheduler",
-          "index-management"
+          "index-management",
+          "security"
         ]
       },
       "relay_blocked_before_read": true,

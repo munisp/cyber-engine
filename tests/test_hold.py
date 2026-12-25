@@ -263,6 +263,7 @@ class PreflightTests(unittest.TestCase):
         original = self.data[name]
         changes = [('velero','result','pass'),('velero','controller',True),
                    ('velero','restored_data',True),('velero','other_resource',200),
+                   ('wazuh','plugins',['job-scheduler','index-management']),
                    ('wazuh','manager',True),('wazuh','agent',True),('wazuh','duplicate',201),
                    ('misp','core_server',False),('misp','imported',0),('misp','imported',True),
                    ('opencti','unauthenticated','allowed'),('opencti','review_cases',1),
@@ -276,6 +277,21 @@ class PreflightTests(unittest.TestCase):
                 self.assertIn(key,target)
                 target[key]=value
                 self.data[name] = json.dumps(report).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
+
+    def test_indexer_evidence_after_rehash(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        original=self.data[path]
+        for key,value in [('tls_denials',1),('unassigned_denials',0),('tenant_denials',3),
+                          ('search_denials',0),('scoped_reads',4.0),('restarts',True),
+                          ('revoked',200),('remaining_reader',403),('production_approved',True)]:
+            with self.subTest(key=key):
+                report=json.loads(original)
+                report['checks']['wazuh']['provider']['isolation'][key]=value
+                self.data[path]=json.dumps(report).encode()
                 self.seal()
                 with self.assertRaises(ValueError):
                     inspect(self.data)

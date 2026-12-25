@@ -76,7 +76,12 @@ def check_providers(report):
     require(intel['version']=='7.261224.0' and intel['indicator_readback'] is True and
             intel['unauthenticated']=='denied')
     indexer = checks['wazuh']['provider']
-    require(indexer['plugins']==['job-scheduler','index-management'])
+    require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation'})
+    require(indexer['plugins']==['job-scheduler','index-management','security'])
+    isolation=indexer['isolation']
+    expected=dict(tls_denials=2,unassigned_denials=2,tenant_denials=4,search_denials=4,
+                  scoped_reads=4,restarts=1,revoked=403,remaining_reader=200)
+    require(isolation==expected and integers(isolation.values()))
     require(indexer['agent'] is False and indexer['manager'] is False and
             indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']

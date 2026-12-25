@@ -26,11 +26,14 @@ def unpack(root,item,archive):
         dest = root/'wz'
         dest.mkdir()
         with subprocess.Popen(['dpkg-deb','--fsys-tarfile',archive],stdout=subprocess.PIPE) as data:
-            pieces = ['bin','lib','modules','plugins/opensearch-index-management','plugins/opensearch-job-scheduler']
+            pieces = ['bin','lib','modules','plugins/opensearch-index-management','plugins/opensearch-job-scheduler',
+                      'plugins/opensearch-security']
             subprocess.run(['tar','xf','-','--no-same-owner','-C',dest,'./etc/wazuh-indexer',
                             *('./usr/share/wazuh-indexer/'+x for x in pieces)],stdin=data.stdout,check=True)
             if data.wait():
                 raise ValueError('invalid indexer package')
+        # Keep the secured drill separate from the minimal OpenCTI search backend.
+        (dest/'usr/share/wazuh-indexer/plugins/opensearch-security').rename(root/'indexer-security')
     elif tool=='opencti':
         subprocess.run(['tar','xf',archive,'--no-same-owner','-C',root,'--exclude=*.map',
                         '--exclude=*/public/static/*','--exclude=*/public/assets/*',
