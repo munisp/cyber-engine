@@ -96,3 +96,20 @@ class ExportTests(unittest.TestCase):
         for seq in (rows,rows[::-1]):
             value = project('workload-policy','node',dict(kind='PolicyReport',results=seq),self.at,digest('p'))
             self.assertEqual(value['observed_at'],self.at-20)
+
+    def test_pending_restore_keeps_creation_time(self):
+        raw = dict(kind='Restore',apiVersion='velero.io/v1',
+                   metadata=dict(creationTimestamp=utc(self.at-200),uid='REDACT'))
+        for fields in [{},dict(status={}),dict(status=dict(errors=0,warnings=0))]:
+            row = project('restore-report','backup',raw|fields,self.at,digest('plan'))
+            self.assertEqual((row['observed_at'],row['result']),(self.at-200,'unknown'))
+            self.assertNotIn('REDACT',json.dumps(row))
+        self.check('restore-report','fail',raw|dict(status=dict(validationErrors=['REDACT'])))
+
+    def test_pending_restore_rejects_invalid_status_and_time(self):
+        raw = dict(kind='Restore',apiVersion='velero.io/v1',
+                   metadata=dict(creationTimestamp=utc(self.at)))
+        for fields in [dict(status=None),dict(status=[]),dict(status='Completed'),
+                       dict(metadata=dict(creationTimestamp=utc(self.at+1)))]:
+            with self.assertRaises(ValueError):
+                project('restore-report','backup',raw|fields,self.at,digest('plan'))

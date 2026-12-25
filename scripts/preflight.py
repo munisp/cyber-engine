@@ -8,6 +8,7 @@ import re
 import subprocess
 
 from cyberengine.assurance import GATES
+from legacy.defense import unique_keys
 from scripts.checkpoint import verify
 from scripts.release import contents
 
@@ -17,11 +18,65 @@ def require(condition):
         raise ValueError('inconsistent staging evidence')
 
 
+def integers(values):
+    return all(type(value) is int for value in values)
+
+
+def check_delivery(routes):
+    require(set(routes)=={'harbor','summit'})
+    for route in routes.values():
+        require(integers([route['postgres_rows'],route['indexed_receipts'],route['cross_tenant_read_rows'],
+                          *route['restarted_consumer_offsets'],*route['temporal_attempts']]))
+        require(route['committed_before_exit'] is True and route['temporal_worker_replaced'] is True and
+                route['restarted_consumer_offsets']==[0,1] and route['temporal_attempts']==[2,1] and
+                route['kafka_messages']==2 and route['cross_tenant_read_rows']==0 and
+                route['cross_tenant_write']=='denied' and route['audit']==['INSERT','SELECT'] and
+                route['postgres_rows']==route['indexed_receipts']==1)
+
+
+def check_providers(report):
+    require(set(report)=={'scope','production','customer_acceptance','checks'})
+    require(report['scope']=='isolated synthetic staging' and report['production']=='held' and
+            report['customer_acceptance']=='pending')
+    checks = report['checks']
+    expected = {'misp':('misp-attribute','fail'), 'opencti':('indicator-lifetime','pass'),
+                'wazuh':('host-configuration','fail'), 'velero':('restore-report','unknown')}
+    require(set(checks)==set(expected))
+    for name,(control,verdict) in expected.items():
+        row = checks[name]
+        require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
+                           'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
+                           'revoked_grant','revoked_report'})
+        require(row['control']==control and row['result']==verdict and
+                row['scheduled'] is True and row['audit_verified'] is True and row['relay_blocked_before_read'] is True and
+                row['replay_after_restart']=='duplicate' and
+                row['before_opt_in']==row['cross_tenant']==row['revoked_grant']==403 and
+                row['revoked_report']==404 and type(row['review_cases']) is int and
+                row['review_cases']==int(verdict!='pass'))
+    misp = checks['misp']['provider']
+    require(misp['metadata_source']=='MISP Core' and integers([misp['imported'],misp['empty_results']]))
+    require(misp['core_server'] is True and misp['attribute_readback'] is True and
+            misp['version']=='3.0.2' and misp['unauthenticated']=='denied' and
+            misp['module']=='mispjson' and misp['imported']==1 and misp['empty_results']==0)
+    intel = checks['opencti']['provider']
+    require(intel['version']=='7.261224.0' and intel['indicator_readback'] is True and
+            intel['unauthenticated']=='denied')
+    indexer = checks['wazuh']['provider']
+    require(indexer['plugins']==['job-scheduler','index-management'])
+    require(indexer['agent'] is False and indexer['manager'] is False and
+            indexer['duplicate']==409 and indexer['engine']=='2.19.8')
+    restore = checks['velero']['provider']
+    require(integers([restore['crds'],restore['workloads']]))
+    require(restore['controller'] is False and restore['restored_data'] is False and
+            restore['phase']=='unreported' and restore['crds']==13 and restore['workloads']==0 and
+            restore['list_denied']==restore['other_resource']==403)
+
+
 def inspect(files):
     verify(files)
 
     def report(name):
-        return json.loads(files['evidence/'+name+'.json'])
+        return json.loads(files['evidence/'+name+'.json'],object_pairs_hook=unique_keys)
 
     loop = report('loopback')
     readiness = loop['readiness']
@@ -37,11 +92,8 @@ def inspect(files):
             assessments['human_review_required'] is True and len(assessments['first'])==assessments['checks'])
     services = report('services')
     require(services['production']=='held' and services['customer_acceptance']=='pending')
-    route = services['delivery']
-    require(route['committed_before_exit'] is True and route['temporal_worker_replaced'] is True and
-            route['restarted_consumer_offsets']==[0,1] and route['temporal_attempts']==[2,1] and
-            route['cross_tenant_read_rows']==0 and route['cross_tenant_write']=='denied' and
-            route['postgres_rows']==route['indexed_receipts']==1)
+    check_delivery(services['delivery'])
+    check_providers(report('providers'))
     cluster = report('cluster')
     require(cluster['workloads']==0 and cluster['rbac_denial']==cluster['cross_tenant']==403
             and cluster['duplicate']==409 and cluster['audit']=='metadata')

@@ -14,9 +14,9 @@ The crosswalk references 32 Enterprise, seven Mobile and 12 ICS ATT&CK IDs, ten 
 
 ## Real services in isolated staging
 
-[Reproduction guide and integration limits](ops/services.md) · [Service evidence](evidence/services.json) · [Kubernetes evidence](evidence/cluster.json)
+[Reproduction guide and integration limits](ops/services.md) · [Service evidence](evidence/services.json) · [Kubernetes evidence](evidence/cluster.json) · [Provider evidence](evidence/providers.json)
 
-Run `make full` on a provisioned disposable host for the base suite and two real-service drills. The main drill connects a scoped NetBox site and Keycloak client to the API, exercises Coraza and OPA, sends a minimized receipt through Kafka and Temporal, and checks delivery, search, row security, monitoring and restore. The second drill ingests a real Kubernetes audit denial from a local API server through Falco. Nothing contacts customer systems. A passing exercise keeps the release hold in place.
+Run `make full` on a provisioned disposable host for the base suite, detection tests and three real-service drills. The main drill connects a scoped NetBox site and Keycloak client to the API, exercises Coraza and OPA, sends a minimized receipt through Kafka and Temporal, and checks delivery, search, row security, monitoring and restore. The second drill ingests a real Kubernetes audit denial from a local API server through Falco. The provider drill reads synthetic records from Wazuh Indexer, MISP Core with MISP Modules, OpenCTI and the Velero CLI on a disposable Kubernetes API server. The restore remains unknown. Nothing contacts customer systems. A passing exercise keeps the release hold in place.
 
 ## Autonomous customer assessments
 
@@ -70,7 +70,7 @@ The human token lasts ten minutes and includes a simulated authentication claim.
 - [16 capabilities](ops/capabilities.txt) distinguish implemented paths from vendor integrations. [Regression evidence](evidence/regression.txt) and [HTTPS drill](evidence/loopback.json) describe a measured run. Regenerate the offline report with `python3 -m scripts.scorecard /tmp/scorecard.html`.
 - [Security limitations](SECURITY.md), [component provenance](ops/provenance.md), [CycloneDX dependency inventory](ops/sbom.json) and [license](LICENSE).
 - The [original offline report](legacy/examples/clinic.html) is a standalone exercise. Its checklist does not write to the service. The service retains individual event cases when it also records a paired hypothesis, so counts differ.
-- The application uses FastAPI, local SQLite and a Python policy implementation. The default HTTPS exercise uses a policy test double. The separate service suite launches real OPA and other upstream processes. Wazuh and OpenCTI servers remain unverified. No container deployment, billable runner or public service is created.
+- The application uses FastAPI, local SQLite and a Python policy implementation. The default HTTPS exercise uses a policy test double. The separate service suite launches real OPA and other upstream processes. Wazuh agent and manager delivery, feed governance and controller-driven Velero restores remain unverified. No container deployment, billable runner or public service is created.
 
 ## Contributing
 

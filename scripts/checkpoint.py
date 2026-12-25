@@ -4,11 +4,12 @@ import json
 from pathlib import Path
 import sys
 
+from legacy.defense import unique_keys
 from scripts.release import contents
 
 NAME = 'evidence/checkpoint.json'
 REPORTS = {'acceptance.csv','cluster.json','enterprise.layer.json','frameworks.json','ics.layer.json',
-           'loopback.json','mitre.json','mobile.layer.json','regression.txt','services.json','stream.json'}
+           'loopback.json','mitre.json','mobile.layer.json','regression.txt','providers.json','services.json','stream.json'}
 
 
 def inventory(files):
@@ -25,7 +26,7 @@ def inventory(files):
 
 
 def verify(files):
-    if not files.get(NAME) or json.loads(files[NAME])!=inventory(files):
+    if not files.get(NAME) or json.loads(files[NAME],object_pairs_hook=unique_keys)!=inventory(files):
         raise ValueError('staging files or evidence differ from checkpoint')
 
 

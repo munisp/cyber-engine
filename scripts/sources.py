@@ -5,6 +5,7 @@ import shutil
 import psycopg
 import yaml
 
+from cyberengine.bridge import TENANTS
 from cyberengine.reports import project, POLICIES
 from cyberengine.stage import issue
 from cyberengine.store import now
@@ -32,12 +33,15 @@ def recovery(lab):
     require(copy.read_bytes()==backup.read_bytes(),'recovery digest')
     with psycopg.connect(**lab.pg,autocommit=True) as db:
         db.execute('CREATE DATABASE recovered')
-        rows = db.execute('SELECT * FROM receipts').fetchall()
+        rows = db.execute('SELECT * FROM receipts ORDER BY tenant').fetchall()
     lab.run(['pg_restore','--exit-on-error','-d','recovered',copy],pg)
     with psycopg.connect(**dict(lab.pg,dbname='recovered')) as db:
-        require(len(rows)==1 and db.execute('SELECT * FROM receipts').fetchall()==rows,'restored contents')
-        db.execute('SET ROLE summit')
-        require(db.execute('SELECT count(*) FROM receipts').fetchone()==(0,),'restored isolation')
+        require([row[0] for row in rows]==list(TENANTS) and db.execute('SELECT * FROM receipts ORDER BY tenant').fetchall()==rows,'restored contents')
+        for role in TENANTS:
+            db.execute(psycopg.sql.SQL('SET ROLE {}').format(psycopg.sql.Identifier(role)))
+            visible = db.execute('SELECT * FROM receipts').fetchall()
+            require(visible==[row for row in rows if row[0]==role],'restored isolation')
+            db.execute('RESET ROLE')
     return snapshots
 
 

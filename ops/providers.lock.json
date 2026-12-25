@@ -1,0 +1,319 @@
+[
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-asn1_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "9e5db5c3b3c06e147c429774da810c18394e175b9b52b11ee9883a6e0cecc14b"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-base_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "4e7549befce957e9f52de97f32263eb74c12e7a782f3eb4c0f9099c416b6f355"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-crypto_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "73f0da9331a72320f89be3f16925e071c98272504212f6482f00ae698f47d585"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-diameter_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "ce54b077135da29a35be22f07d7d9f1e6370bd008b3c04feca6e6081b7f3a443"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-eldap_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "8f8d79e9247fdca2114823a7d7755d4d638f01e60e78f35b71fba44706467092"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-eunit_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "a93454960ff555185f95fadd9a5a6449454fe1c10f29b7aae866242a14f43900"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-ftp_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "b3e05508be7f0942c3bff4d8753d6e529e0d809466cfb8582d1504b31336d800"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-inets_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "3ca8773d140a0a96f64acf7c3dc1efe2682018d414f4dd1211c13ffa13a1e9bb"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-mnesia_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "2e8b9b899572604e6c442ef7f10bdd6b0d1f9a57d004fe94e73b9783c558b310"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-odbc_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "a8cbaf73f9e0bd1afd1c1f84625db3fdb2fcdfe8927c439ab7fb5a48d9e1a524"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-os-mon_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "bcce9405a2740a51b51e656a20879d63d125bf263c466479c2a89c27a8571996"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-parsetools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "7748a4591e27d9c3ebdcc1c150e4ff21bcd7b7b31a9d49e57b48dea8caa18f16"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-public-key_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "8ff4c8d6f391e93318701cc5d952cbebf5bedc1bcbd5e2608231784f7a067e45"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-runtime-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "d2e9a9d1afab50e132b6eba0f6ae806cfedf8d220759747ccdb9df303e69cb23"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-snmp_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "55da011febee6766286125157859cac64384864f0adf6a95b13f2339921aabcc"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-ssl_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "46e2157451987d62eea85dfca2190ea7054bef7861123c34b921aac06ca19fbb"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-syntax-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "9911e92239bf1b0ff77e1b39a07f2e57ee7cd716fc5d9024c196d6c7c72ed339"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-tftp_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "0698cf65506f4367b20ce98db21c55dc9b6e63c60960bc9f2bbc630f16fe20f2"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-tools_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "115645a446bd6e7531d0e6e156a96bb8860c1a8bfa5d79a488327321b71d6c14"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/e/erlang/erlang-xmerl_27.3.4.1+dfsg-1+deb13u4_amd64.deb",
+    "sha256": "cac70cd8eda4c46ef4440709399c7a6ffab843026867fad0299a75ce2239613d"
+  },
+  {
+    "tool": "deb",
+    "prefix": "",
+    "url": "https://deb.debian.org/debian/pool/main/r/rabbitmq-server/rabbitmq-server_4.0.5-6+deb13u2_all.deb",
+    "sha256": "2d77b12be64d480db03489825b96d241dbd38db59673adccf5b5feefacdf8e41"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/a/argon2/libargon2-1_0~20190702+dfsg-4+b2_amd64.deb",
+    "sha256": "a54a6640be69c29c1e43b14ee464484a6f20e33fe73200c02949cfeb03228547"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/liba/libaio/libaio1t64_0.3.113-8+b1_amd64.deb",
+    "sha256": "490c8a2d116001a5f3b0a6d7a7aabf6a7b629366590dc5c3f75b078e931dd129"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_amd64.deb",
+    "sha256": "b002ea172b9c1e34a67bc497c523c67bb74c3f0a4e98113cb083990a1f1d3bfe"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/libo/libonig/libonig5_6.9.9-1+b1_amd64.deb",
+    "sha256": "3abee130696244050500bcc7870e3b4cb82ddd87149ece3fd55010c3d4e1d18c"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/libs/libsodium/libsodium23_1.0.18-1+deb13u1_amd64.deb",
+    "sha256": "9ff9d97bb7ce3aee7f6e6ec3a785cdbe237454a7b9fd84728121bc4ef2bebebe"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/libu/liburing/liburing2_2.9-1_amd64.deb",
+    "sha256": "4b589c00c7a51172aace2cb2fb3d3ff32daf86c644023126dcfcaa840cc941ea"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/m/mariadb/mariadb-client-core_11.8.9+ds-0+deb13u1_amd64.deb",
+    "sha256": "33a191b771d7f0e85882dc2f4adabc57799fd7cec3b315ad4bd562e49cb0a11c"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/m/mariadb/mariadb-common_11.8.9+ds-0+deb13u1_all.deb",
+    "sha256": "6e7b81b9edd56b40830e04b7fbe9711c76d7d6657199486a1ee59938cf54a2a4"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/m/mariadb/mariadb-server_11.8.9+ds-0+deb13u1_amd64.deb",
+    "sha256": "0995f9607243a5ef203a95446ab86b9b6306c9fdee63b25c9645e75be5905f3b"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/m/mariadb/mariadb-server-core_11.8.9+ds-0+deb13u1_amd64.deb",
+    "sha256": "0d14ff7db4b97ba76ece9e1531f509ce9d82d7c8eba6c56bcb569d87d0481654"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/m/mysql-defaults/mysql-common_5.8+1.1.1_all.deb",
+    "sha256": "a4e36be39be45d6f5267ac71b92d7eecd40a15f25d52a0bfb9c5eaca1b90e534"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/n/numactl/libnuma1_2.0.19-1_amd64.deb",
+    "sha256": "e578583f73f8208564e5035b18aa729c441fc7ecb389c666923552e123f4d655"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php-igbinary/php8.4-igbinary_3.2.16-4_amd64.deb",
+    "sha256": "287c01340db8139831964c20948548a39fb7f893e7fb37337e658534c7e25548"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php-redis/php8.4-redis_6.2.0-1_amd64.deb",
+    "sha256": "214c5f868b2a06e23acea4fe23383fd3697beefad808f306043b21ee39471900"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-bcmath_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "e58e534ffd438a5b2d5daf9fd515c37e8f26f1dfc27ae270d7964f31fd5de372"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-cli_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "111191e9eec53db65198f9a38a15dcbd498935be88e2fa83336ba142fd5ae152"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-common_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "9372e2b0028228180445829467773058dc6f13b64e066ca00d9f4107bbceef7a"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-curl_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "dcc5e19d3b55a9fe11b1ac5c1b0744fba5fa8b2becf6265b1580d6faf5821777"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-intl_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "ed28a9e0b3e26a4fbb82975cc1201d63211b8433f9fa250cb5d613e805b8c9b2"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-mbstring_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "ebe36dbe6fece74c0adf3924a653d2b9da087c1af9380dfb5cd8309e7b405a4f"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-mysql_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "e10483a87c0aee7528b0f6d110bac52b48918e387fa67493887fffed84f4e314"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-opcache_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "c8fa3bd0c00371ed0e25d0e4a9a291b7dc77632e7c0d86d869d40f6f2ceb366c"
+  },
+  {
+    "tool": "deb",
+    "prefix": "ph",
+    "url": "https://deb.debian.org/debian/pool/main/p/php8.4/php8.4-xml_8.4.27-1~deb13u1_amd64.deb",
+    "sha256": "30881dae5aa248d173dcde04dfdc95fdb18ae0735fbcc76e2baef459df21eac6"
+  },
+  {
+    "tool": "deb",
+    "prefix": "bk",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11_3.11.2-6+deb12u8_amd64.deb",
+    "sha256": "63845d53d5f64d2362cfb6007ec175ad1c6044cebe60a1885eff76d2ce637c35"
+  },
+  {
+    "tool": "deb",
+    "prefix": "bk",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11-minimal_3.11.2-6+deb12u8_amd64.deb",
+    "sha256": "f3beaa03994ffedacf73c43a0843d53b062d347115d8af65bee2034552a4e6f9"
+  },
+  {
+    "tool": "deb",
+    "prefix": "bk",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11-stdlib_3.11.2-6+deb12u8_amd64.deb",
+    "sha256": "890b3540dad8a1ccc0deeca025db735bcc82629a76adacbe3b50fcc06ed528ca"
+  },
+  {
+    "tool": "velero",
+    "url": "https://github.com/velero-io/velero/releases/download/v1.19.0/velero-v1.19.0-linux-amd64.tar.gz",
+    "sha256": "048d6965f152e9fe3e39e290caa3e8297009eaaa071946ff414417de20281ffe"
+  },
+  {
+    "tool": "opencti",
+    "url": "https://github.com/OpenCTI-Platform/opencti/releases/download/7.261224.0/opencti-release-7.261224.0.tar.gz",
+    "sha256": "e9a4de41554fbb03317b929e15c0868e5949152e77e992bde4b18f46f1e7d637"
+  },
+  {
+    "tool": "wazuh",
+    "url": "https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-indexer/wazuh-indexer_4.14.12-1_amd64.deb",
+    "sha256": "5739b15fe818bb419335932c10559a962336761379bb2672a4d16326285111be"
+  },
+  {
+    "tool": "s3",
+    "url": "https://github.com/versity/versitygw/releases/download/v1.12.0/versitygw_1.12.0_linux_amd64.deb",
+    "sha256": "de6ed467d5e2014d517be50025cfe5510501b3d13002bffb39b6eaf7f608388e"
+  },
+  {
+    "tool": "misp-core",
+    "url": "https://ghcr.io/v2/misp/misp-docker/misp-core/blobs/sha256:45df5327d105c2e7eba439bdce5e41d5815f780ca8f14eb730781cbc2812e18e",
+    "sha256": "45df5327d105c2e7eba439bdce5e41d5815f780ca8f14eb730781cbc2812e18e"
+  },
+  {
+    "tool": "misp-core",
+    "url": "https://ghcr.io/v2/misp/misp-docker/misp-core/blobs/sha256:eb52ff405033ec00ca8ea49a4cb74245fca6939ba7e87f54e3871f8da33e198d",
+    "sha256": "eb52ff405033ec00ca8ea49a4cb74245fca6939ba7e87f54e3871f8da33e198d"
+  },
+  {
+    "tool": "misp-core",
+    "url": "https://ghcr.io/v2/misp/misp-docker/misp-core/blobs/sha256:04242b1d627b5d172834609cd0fed4d079e1098bf3c0311693bea2857d635fd8",
+    "sha256": "04242b1d627b5d172834609cd0fed4d079e1098bf3c0311693bea2857d635fd8"
+  }
+]

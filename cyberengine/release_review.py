@@ -8,11 +8,11 @@ from .store import audit,canonical,digest,now,verify
 
 ARTIFACTS = {
     'client_scope':('acceptance.csv',),
-    'real_sources':('services.json','cluster.json','mitre.json'),
+    'real_sources':('services.json','cluster.json','providers.json','mitre.json'),
     'security_review':('regression.txt','frameworks.json'),
     'availability':('stream.json','services.json'),
     'operations':('acceptance.csv','loopback.json'),
-    'continuity':('loopback.json','services.json'),
+    'continuity':('loopback.json','services.json','providers.json'),
     'identity':('services.json','regression.txt'),
     'distribution':('regression.txt',)
 }

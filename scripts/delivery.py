@@ -41,14 +41,22 @@ def setup(lab):
     return roles
 
 
-async def deliver(lab, case):
-    item = receipt('harbor', case)
+async def deliver(lab, cases):
+    require(set(cases)==set(TENANTS),'case coverage')
     roles = setup(lab)
+    results = {}
+    for tenant in TENANTS:
+        results[tenant] = await route(lab,roles,tenant,receipt(tenant,cases[tenant]))
+    return results
+
+
+async def route(lab,roles,tenant,item):
+    other, = [t for t in TENANTS if t!=tenant]
     audit_start = (lab.root/'postgres.log').stat().st_size
     cache = redis.Redis(host=HOST,port=lab.redis_port,password=lab.redis_key,
                         socket_timeout=3,socket_connect_timeout=3)
     key = secrets.token_bytes(32)
-    topic = 'receipts.harbor'
+    topic = 'receipts.'+tenant
     settings = {'bootstrap.servers':lab.broker, 'socket.timeout.ms':10000}
     admin = AdminClient(settings)
     admin.create_topics([NewTopic(topic,1,1)],request_timeout=15)[topic].result(20)
@@ -60,13 +68,13 @@ async def deliver(lab, case):
     require(producer.flush(20)==0 and delivered==[True,True],'durable publish')
     port = int(lab.broker.split(':')[1])
     crash = subprocess.run([sys.executable,'-m','scripts.interruption'],
-        input=json.dumps(dict(broker=port,port=lab.pg['port'],password=roles['harbor']['password'],
+        input=json.dumps(dict(tenant=tenant,broker=port,port=lab.pg['port'],password=roles[tenant]['password'],
                              key=key.hex(),ref=item['ref'])).encode(),
         env=lab.env,timeout=40,capture_output=True)
     require(crash.returncode==72,'consumer did not reach interruption point')
-    with psycopg.connect(**roles['harbor']) as db:
+    with psycopg.connect(**roles[tenant]) as db:
         require(db.execute('SELECT ref FROM receipts').fetchall()==[(item['ref'],)],'commit before crash')
-    consumer = Consumer(consumer_settings(port))
+    consumer = Consumer(consumer_settings(port,tenant))
     consumer.subscribe([topic])
     client = await Client.connect(lab.temporal)
     attempts = []
@@ -74,31 +82,32 @@ async def deliver(lab, case):
         for replay in range(2):
             message = consumer.poll(35)
             require(message is not None and not message.error(),'broker delivery')
-            require(message.offset()==replay,'checkpoint skipped or duplicated')
-            record = unpack(message.value(),key,'harbor')
+            require(message.topic()==topic and message.partition()==0 and message.offset()==replay,'checkpoint skipped or duplicated')
+            record = unpack(message.value(),key,tenant)
             require(message.key()==record['ref'].encode() and record==item,'broker receipt binding')
 
             # Commit the authenticated projection before scheduling. Workers only need the key.
-            with psycopg.connect(**roles['harbor']) as db:
+            with psycopg.connect(**roles[tenant]) as db:
                 persist(db,record)
-            queue = 'receipt-'+str(replay)
+            queue = 'receipt-'+tenant+'-'+str(replay)
             handle = await client.start_workflow(Deliver.run,record['ref'],
                 task_queue=queue,id=topic+'-'+str(message.offset()),
                 execution_timeout=timedelta(seconds=65))
             if not replay:
                 stopped = await asyncio.to_thread(subprocess.run,
                     [sys.executable,'-m','scripts.worker_loss'],
-                    input=json.dumps(dict(temporal=lab.temporal.split(':')[1],port=lab.pg['port'],
-                        password=roles['harbor']['password'],ref=record['ref'])).encode(),
+                    input=json.dumps(dict(tenant=tenant,temporal=lab.temporal.split(':')[1],port=lab.pg['port'],
+                        password=roles[tenant]['password'],ref=record['ref'])).encode(),
                     env=lab.env,timeout=35,capture_output=True)
                 require(stopped.returncode==73,'first Temporal worker did not reach read boundary')
 
             @activity.defn(name='save_receipt')
             def save(ref: str) -> int:
-                with psycopg.connect(**roles['harbor']) as db:
-                    projection = load_receipt(db,'harbor',ref)
+                require(ref==item['ref'],'worker reference')
+                with psycopg.connect(**roles[tenant]) as db:
+                    projection = load_receipt(db,tenant,ref)
                 index(lab.client,lab.search,projection)
-                cache.set('harbor:'+ref,b'indexed',ex=60,nx=True)
+                cache.set(tenant+':'+ref,b'indexed',ex=60,nx=True)
                 return activity.info().attempt
 
             with ThreadPoolExecutor(2) as executor:
@@ -110,20 +119,20 @@ async def deliver(lab, case):
     finally:
         consumer.close()
     require(attempts==[2,1],'Temporal retry and replay')
-    require(cache.get('harbor:'+item['ref'])==b'indexed' and
-            cache.ttl('harbor:'+item['ref'])>0 and not cache.exists('summit:'+item['ref']),'cache TTL')
+    require(cache.get(tenant+':'+item['ref'])==b'indexed' and
+            cache.ttl(tenant+':'+item['ref'])>0 and not cache.exists(other+':'+item['ref']),'cache TTL')
     cache.close()
-    with psycopg.connect(**roles['summit']) as db:
-        require(db.execute('SELECT count(*) FROM receipts').fetchone()==(0,),'RLS read')
+    with psycopg.connect(**roles[other]) as db:
+        require(db.execute('SELECT count(*) FROM receipts WHERE tenant=%s',(tenant,)).fetchone()==(0,),'RLS read')
         try:
             persist(db,item)
         except psycopg.errors.InsufficientPrivilege:
             pass
         else:
             raise RuntimeError('RLS write')
-    with psycopg.connect(**roles['harbor']) as db:
+    with psycopg.connect(**roles[tenant]) as db:
         require(db.execute('SELECT count(*) FROM receipts').fetchone()==(1,),'deduplication')
-    hits = lab.client.get(lab.search+'/receipts-harbor/_search').raise_for_status().json()['hits']
+    hits = lab.client.get(lab.search+'/receipts-'+tenant+'/_search').raise_for_status().json()['hits']
     require(hits['total']['value']==1 and hits['hits'][0]['_source']==item,'search projection')
     with (lab.root/'postgres.log').open('rb') as f:
         f.seek(audit_start)

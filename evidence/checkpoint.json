@@ -1,19 +1,20 @@
 {
   "evidence_sha256": {
-    "evidence/acceptance.csv": "be4b592bfd31be79d440762f44c1be1752fba2637a6dfc63389a12db2aac752c",
+    "evidence/acceptance.csv": "242f1305b19ae275d60eec577c10c958ae9456218a8a3dda4e5aec9a2620d4dd",
     "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
     "evidence/enterprise.layer.json": "d479c207c669e2db7ea5045eee3b3b3885ba212b28f01b0e8f74513fc3980181",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "c5ea4bd0b1ab4b176e65dd45f25714f0be1c0ef9953a31ea44aa88ac9e83041e",
+    "evidence/loopback.json": "878c97294b3acd2d432b1929fcc1570b8535a7da8db4a7f7323bc09f6fc8092f",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
-    "evidence/regression.txt": "be23a9c7a7a21f173b0f9adaa6fa38805e07b46a113b0bde01998937f2db4329",
-    "evidence/services.json": "8d228bf8cf10c92446ae6eacac3d3d75c87338fbceb0514cb601cd3f99b4178d",
-    "evidence/stream.json": "4c8a370aabad8c233c5bcc04d5cf0e6d7db1f59753fe41dc271ea9bf7afd1cad"
+    "evidence/providers.json": "62ccdfe49d45f97d3c3c02164616a7aee43e86fc0d86db94bc4ae205b99e1e06",
+    "evidence/regression.txt": "6da78d739db93877d47606e93ac784689b19097e379efb533fb937cbb79866b9",
+    "evidence/services.json": "a760e610ecf2cd713bfa5d88b7cd353527af965fc73a81293d4235a4322779fb",
+    "evidence/stream.json": "45f4213479ee80e0aeb6397779b002ce3bcb89d20fa149839e0471b654ee39c6"
   },
   "scope": "isolated staging",
-  "source_files": 108,
-  "source_sha256": "9d586c00c58492166494c35c97aae2ed318a797cb81c603d0a8cd7edcbd1d236",
+  "source_files": 120,
+  "source_sha256": "ee7f8e8e7c03f5dbc7ba09e81a6a4e231c16735a87f1ca8b52d5954829507a49",
   "version": 1
 }

@@ -20,7 +20,7 @@ services:
 	PATH="$(SVC)/bin:$(SVC)/debs/usr/lib/postgresql/17/bin:$(SVC)/debs/usr/bin:$$PATH" \
 	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.services
 
-full: verify services cluster detection
+full: verify services cluster detection providers
 
 .PHONY: cluster
 cluster:
@@ -46,3 +46,9 @@ release-review:
 
 production-check:
 	$(PYTHON) -m scripts.preflight --require-production
+
+.PHONY: providers
+providers:
+	@test -n "$(SVC)" && test -n "$(PROVIDERS)"
+	PATH="$(SVC)/bin:$(SVC)/debs/usr/bin:$$PATH" \
+	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.providers

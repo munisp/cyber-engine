@@ -86,6 +86,20 @@ class HoldTests(unittest.TestCase):
             self.request('reviewer','release-review',request,409)
             self.assertEqual(self.state()['gates']['identity']['local_review'],'superseded')
 
+    def test_provider_evidence_bound_to_release_and_continuity(self):
+        gates = self.state()['gates']
+        for gate in ('real_sources','continuity'):
+            self.assertIn('providers.json',gates[gate]['artifacts'])
+            self.assertEqual(gates[gate]['acceptance'],'pending')
+        from scripts.checkpoint import NAME,REPORTS
+        with tempfile.TemporaryDirectory() as d,patch('cyberengine.release_review.BASE',Path(d)):
+            (Path(d)/'evidence').mkdir()
+            for path in [Path(NAME),*(Path('evidence')/f for f in REPORTS)]:
+                (Path(d)/path).write_bytes(path.read_bytes())
+            self.assertEqual(self.state()['release'],'held')
+            (Path(d)/'evidence/providers.json').write_bytes(b'{}')
+            self.request('reviewer','release-status',code=503)
+
     def test_no_evidence_on_missing_files(self):
         with tempfile.TemporaryDirectory() as d,patch('cyberengine.release_review.BASE',Path(d)):
             self.request('reviewer','release-status',code=503)
@@ -192,4 +206,53 @@ class PreflightTests(unittest.TestCase):
             b'... ok',b'... FAIL',1)
         self.seal()
         with self.assertRaises(ValueError):
+            inspect(self.data)
+
+    def test_rehashed_provider_overclaims(self):
+        from scripts.preflight import inspect
+        name = 'evidence/providers.json'
+        original = self.data[name]
+        changes = [('velero','result','pass'),('velero','controller',True),
+                   ('velero','restored_data',True),('velero','other_resource',200),
+                   ('wazuh','manager',True),('wazuh','agent',True),('wazuh','duplicate',201),
+                   ('misp','core_server',False),('misp','imported',0),('misp','imported',True),
+                   ('opencti','unauthenticated','allowed'),('opencti','review_cases',1),
+                   ('misp','revoked_report',200),('opencti','replay_after_restart','accepted'),
+                   ('wazuh','relay_blocked_before_read',False),('misp','cross_tenant',200)]
+        for service,key,value in changes:
+            with self.subTest(service=service,field=key):
+                report = json.loads(original)
+                row = report['checks'][service]
+                target = row if key in row else row['provider']
+                self.assertIn(key,target)
+                target[key]=value
+                self.data[name] = json.dumps(report).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
+
+    def test_both_delivery_paths_required(self):
+        from scripts.preflight import inspect
+        path = 'evidence/services.json'
+        original = self.data[path]
+        for tenant in ('harbor','summit'):
+            for key,value in [(None,None),('cross_tenant_read_rows',1),
+                              ('committed_before_exit',False),('temporal_attempts',[1,1]),
+                              ('restarted_consumer_offsets',[1,2]),('indexed_receipts',True),('indexed_receipts',2)]:
+                report = json.loads(original)
+                if key:
+                    report['delivery'][tenant][key] = value
+                else:
+                    del report['delivery'][tenant]
+                self.data[path] = json.dumps(report).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
+
+    def test_conflicting_provider_keys_are_rejected(self):
+        from scripts.preflight import inspect
+        name = 'evidence/providers.json'
+        self.data[name] = self.data[name].replace(b'"production":', b'"production":"approved","production":',1)
+        self.seal()
+        with self.assertRaisesRegex(ValueError,'Repeated key'):
             inspect(self.data)

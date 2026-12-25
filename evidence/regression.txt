@@ -34,6 +34,8 @@ test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_
 test_source_and_reports_are_bound (tests.test_checkpoint.CheckpointTests.test_source_and_reports_are_bound) ... ok
 test_misp_requires_explicit_flags (tests.test_exports.ExportTests.test_misp_requires_explicit_flags) ... ok
 test_original_clocks_and_unsorted_rows (tests.test_exports.ExportTests.test_original_clocks_and_unsorted_rows) ... ok
+test_pending_restore_keeps_creation_time (tests.test_exports.ExportTests.test_pending_restore_keeps_creation_time) ... ok
+test_pending_restore_rejects_invalid_status_and_time (tests.test_exports.ExportTests.test_pending_restore_rejects_invalid_status_and_time) ... ok
 test_stix_projection (tests.test_exports.ExportTests.test_stix_projection) ... ok
 test_velero_outcome (tests.test_exports.ExportTests.test_velero_outcome) ... ok
 test_wazuh_selector_and_status (tests.test_exports.ExportTests.test_wazuh_selector_and_status) ... ok
@@ -56,11 +58,15 @@ test_gateway_time_scope_and_privacy (tests.test_hold.HoldTests.test_gateway_time
 test_independent_reviewer_and_no_production_operation (tests.test_hold.HoldTests.test_independent_reviewer_and_no_production_operation) ... ok
 test_modified_review_blocked (tests.test_hold.HoldTests.test_modified_review_blocked) ... ok
 test_no_evidence_on_missing_files (tests.test_hold.HoldTests.test_no_evidence_on_missing_files) ... ok
+test_provider_evidence_bound_to_release_and_continuity (tests.test_hold.HoldTests.test_provider_evidence_bound_to_release_and_continuity) ... ok
 test_revocation_and_corrections (tests.test_hold.HoldTests.test_revocation_and_corrections) ... ok
 test_tenant_and_current_scope (tests.test_hold.HoldTests.test_tenant_and_current_scope) ... ok
+test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
+test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
 test_rehashed_failed_regression (tests.test_hold.PreflightTests.test_rehashed_failed_regression) ... ok
+test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_service_only (tests.test_integrations.Issuer.test_service_only) ... ok
 test_authentication (tests.test_integrations.Receipts.test_authentication) ... ok
@@ -78,6 +84,9 @@ test_layer_minimization (tests.test_mitre.Mapping.test_layer_minimization) ... o
 test_link_and_gap (tests.test_mitre.Mapping.test_link_and_gap) ... ok
 test_mismatches (tests.test_mitre.Mapping.test_mismatches) ... ok
 test_tenant_denial (tests.test_mitre.Mapping.test_tenant_denial) ... ok
+test_local_node_bind_and_non_network_rejection (tests.test_provider_staging.PreparationTests.test_local_node_bind_and_non_network_rejection) ... ok
+test_reject_unbound_distribution (tests.test_provider_staging.PreparationTests.test_reject_unbound_distribution) ... ok
+test_sources_and_python_locks (tests.test_provider_staging.PreparationTests.test_sources_and_python_locks) ... ok
 test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
@@ -127,6 +136,6 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 
 ----------------------------------------------------------------------
-Ran 127 tests in 17.012s
+Ran 136 tests in 18.314s
 
 OK

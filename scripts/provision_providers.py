@@ -1,0 +1,93 @@
+"""Connected preparation only. Stage public distributions without installing system services."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tarfile
+
+from scripts.provision import BASE,fetch,extract
+
+
+def unpack(root,item,archive):
+    tool = item['tool']
+    if tool in ('deb','s3'):
+        prefix = item.get('prefix','')
+        if prefix not in ('','ph','bk'):
+            raise ValueError('unknown package group')
+        (root/prefix).mkdir(exist_ok=True)
+        extract(root/prefix,item,archive)
+    elif tool=='velero':
+        extract(root,item,archive)
+        (root/'bin/velero').rename(root/'velero')
+    elif tool=='wazuh':
+        dest = root/'wz'
+        dest.mkdir()
+        with subprocess.Popen(['dpkg-deb','--fsys-tarfile',archive],stdout=subprocess.PIPE) as data:
+            pieces = ['bin','lib','modules','plugins/opensearch-index-management','plugins/opensearch-job-scheduler']
+            subprocess.run(['tar','xf','-','--no-same-owner','-C',dest,'./etc/wazuh-indexer',
+                            *('./usr/share/wazuh-indexer/'+x for x in pieces)],stdin=data.stdout,check=True)
+            if data.wait():
+                raise ValueError('invalid indexer package')
+    elif tool=='opencti':
+        subprocess.run(['tar','xf',archive,'--no-same-owner','-C',root,'--exclude=*.map',
+                        '--exclude=*/public/static/*','--exclude=*/public/assets/*',
+                        'opencti/opencti-platform/opencti-graphql'],check=True)
+    elif tool=='misp-core':
+        # Reviewed application layers only, in manifest order. No container entrypoints.
+        dest = root/'misp'
+        dest.mkdir(exist_ok=True)
+        base = Path('var/www/MISP')
+        with tarfile.open(archive,mode='r|*') as stream:
+            for entry in stream:
+                path = Path(entry.name)
+                if not path.is_relative_to(base):
+                    continue
+                parts = path.relative_to(base).parts
+                if not parts or parts[0] not in ('app','INSTALL','VERSION.json'):
+                    continue
+                if '.git' in parts or 'files' in parts[1:] or parts[:3]==('app','webroot','img'):
+                    continue
+                if not (entry.isfile() or entry.isdir()):
+                    continue
+                stream.extract(entry,dest,filter='data')
+                (dest/path).chmod(0o700 if entry.isdir() else 0o600)
+    else:
+        raise ValueError('unknown distribution')
+
+
+def python_deps(root):
+    subprocess.run([sys.executable,'-m','venv',root/'mods'],check=True)
+    for name,python,flags in [('misp',root/'mods/bin/python',[]),
+            ('opencti',sys.executable,['--target',root/'ctdeps','--python-version','3.11'])]:
+        subprocess.run([python,'-m','pip','install','--disable-pip-version-check','--no-cache-dir',
+                        '--require-hashes','--only-binary=:all:','--no-deps',*flags,
+                        '-r',BASE/'ops'/(name+'-wheels.txt')],check=True)
+    modules, = (root/'mods/lib').glob('python*/site-packages/misp_modules/modules')
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        original = Path(tmp)/'modules'
+        modules.rename(original)
+        (modules/'import_mod').mkdir(parents=True)
+        for path in ('__init__.py','import_mod/__init__.py','import_mod/mispjson.py'):
+            shutil.copyfile(original/path,modules/path)
+
+
+def provision(root):
+    if root==BASE or BASE in root.parents or os.geteuid()==0 or sys.version_info[:2]!=(3,12):
+        raise ValueError('use non-root Python 3.12 and a new directory outside the repository')
+    root.mkdir(mode=0o700)
+    (root/'bin').mkdir()
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        for item in json.loads((BASE/'ops/providers.lock.json').read_text()):
+            archive = fetch(item,Path(tmp))
+            unpack(root,item,archive)
+            archive.unlink()
+    python_deps(root)
+    (root/'complete').touch()
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    provision(Path(sys.argv[1]).resolve())

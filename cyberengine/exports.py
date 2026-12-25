@@ -50,15 +50,17 @@ def opencti(item,original_time,timestamp,at,max_age):
 def restore(raw,original_time):
     if raw['kind']!='Restore' or raw['apiVersion']!='velero.io/v1':
         raise ValueError('Expected a Velero restore record')
-    status = raw['status']
+    status = raw.get('status',{})
+    if type(status) is not dict:
+        raise ValueError('Invalid restore status')
     stamp = original_time(status.get('completionTimestamp') or status.get('startTimestamp') or
                           raw['metadata']['creationTimestamp'])
     if status.get('startTimestamp') and original_time(status['startTimestamp'])>stamp:
         raise ValueError('Invalid restore interval')
-    if status['phase'] in ('PartiallyFailed','Failed','FailedValidation') or (
+    if status.get('phase') in ('PartiallyFailed','Failed','FailedValidation') or (
             status.get('failureReason') or status.get('validationErrors')):
         return 'fail',stamp
-    if status['phase']!='Completed' or not status.get('completionTimestamp'):
+    if status.get('phase')!='Completed' or not status.get('completionTimestamp'):
         return 'unknown',stamp
     for field in ('errors','warnings','restoreItemOperationsFailed'):
         if field in status and (type(status[field]) is not int or status[field]<0):

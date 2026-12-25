@@ -19,15 +19,17 @@ def exercise(lab):
     lab.infrastructure()
     migrate(lab)
     site = inventory(lab)
+    lab.stop('netbox')
     collector = lab.keycloak(lab.secrets())
     lab.engine()
-    tokens = {'gateway':collector}
+    tokens = {('harbor','gateway'):collector}
 
-    def api(actor,op,body=None,tenant='harbor',status=200):
-        if actor not in tokens:
-            tokens[actor] = issue(lab.path,'harbor',actor)
+    def api(actor,op,body=None,tenant='harbor',status=200,identity='harbor'):
+        key = (identity,actor)
+        if key not in tokens:
+            tokens[key] = issue(lab.path,identity,actor)
         r = lab.client.request('GET' if body is None else 'POST',lab.api+'/v1/'+tenant+'/'+op,
-            json=body,headers={'Authorization':'Bearer '+tokens[actor]})
+            json=body,headers={'Authorization':'Bearer '+tokens[key]})
         require(r.status_code==status,f'{actor} {op} returned {r.status_code}, expected {status}')
         if status==200:
             return r.json()['data']
@@ -39,6 +41,8 @@ def exercise(lab):
     api('gateway','events',batch)
     api('gateway','logout',{})
     api('gateway','events',batch,status=401)
+    lab.stop('keycloak')
+    lab.stop('bao')
     case, = api('analyst','cases')
     operation = api('analyst','propose',dict(case=case['id'],action='temporary_gate',ttl=300))
     ref = dict(action_id=operation['id'],scope=operation['scope'])
@@ -58,7 +62,10 @@ def exercise(lab):
     api('worker','dispatch',pending,status=503)
     require(api('reviewer','policy-test?asset=app&category=restricted')['allow'],'fail closed')
     api('owner','vote',dict(pending,decision='rollback'))
-    pipeline = asyncio.run(deliver(lab, case))
+    # The second tenant uses the local staging issuer and its own case.
+    api('gateway','events',batch,tenant='summit',identity='summit')
+    second, = api('analyst','cases',tenant='summit',identity='summit')
+    pipeline = asyncio.run(deliver(lab,{'harbor':case,'summit':second}))
     api('inventory','events',dict(events=[site]))
     api('network','events',dict(events=offline(lab)))
     timeline = api('analyst','timeline')

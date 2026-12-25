@@ -1,7 +1,7 @@
 Scoped asset register and ingress discrepancies|Read-only NetBox API with two synthetic sites and one scoped result, plus local inventory checks|Continuous customer inventory reconciliation
-Threat context and priority|KEV snapshot, scoped ATT&CK and ATLAS review, D3FEND references and passive intelligence exports|Authenticated intelligence updates and feed governance
-Event management|Tenant SQLite timeline, Kafka receipt delivery and OpenSearch readback|High-volume ingestion, broker failover, index permissions and retention
-Endpoint protection|osquery file permission checks, local change detection and endpoint report adapters|Live endpoint agent management and containment
+Threat context and priority|KEV snapshot, scoped ATT&CK and ATLAS review, D3FEND references and synthetic MISP and OpenCTI readback|Authenticated intelligence updates and feed governance
+Event management|Tenant SQLite timeline, separate Kafka topics and consumer groups and OpenSearch readback|High-volume ingestion, broker failover, index permissions and retention
+Endpoint protection|osquery file permission checks, local change detection and Wazuh Indexer SCA readback|Live endpoint agent management and containment
 Network monitoring|Suricata EVE alert and Zeek flow derived from one offline packet|Live sensors and flow-loss measurements
 Web and API protection|Coraza HTTPS marker rule, OPA decision, temporary local receipt and rollback|Managed policy deployment, false-positive measurement and rollback
 Identity and access|Keycloak client credentials, pinned key, tenant and source binding, revocation and RBAC|Federation, signing-key rotation and verified human MFA
@@ -12,5 +12,5 @@ Database controls|PostgreSQL row security, pgAudit read and write evidence and e
 Behavior analytics|Four time-bounded cross-source rules, late event handling|Workload baselines and measured detection quality
 Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
 Workflow orchestration|OPA approval, local escalation and separate Kafka consumer and Temporal worker restarts|Broker failover and approved remote effects
-Investigation and recovery|Keyed audit verification, encrypted snapshots, restic recovery and row policy verification|Managed recovery provider, immutable custody and independent drills
+Investigation and recovery|Keyed audit verification, encrypted snapshots, restic recovery with both row policies and Velero status review|Managed recovery provider, immutable custody and independent drills
 Governance|Independent local gate reviews, evidence version checks, audited withdrawal and mandatory production hold|Signed review and organizational acceptance

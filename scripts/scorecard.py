@@ -1,5 +1,6 @@
 """Render an offline acceptance snapshot from actual local test results."""
 from pathlib import Path
+from scripts.preflight import check_providers,check_delivery
 import csv, re, json, html, sys
 p = Path
 
@@ -35,7 +36,7 @@ def main(target):
     cluster = json.loads(p('evidence/cluster.json').read_text())
     live = data('service-checks')
     components = sum(len(names.split(', ')) for _,names,_ in live)
-    if ('outage blocked dispatch' not in native['opa'] or native['delivery']['temporal_attempts'] != [2,1] or native['production']!='held' or
+    if ('outage blocked dispatch' not in native['opa'] or native['production']!='held' or
             native['prometheus'] != {'current':1,'failed_controls':2} or cluster['cases']!=1 or cluster['falco_alerts']!=1 or
             cluster['duplicate']!=409 or cluster['cross_tenant']!=403):
         raise ValueError('review native service evidence')
@@ -44,12 +45,10 @@ def main(target):
     if (decisions['release']!='held' or decisions['production_accepted']!=0 or
             decisions['examined_locally']!=len(r['readiness']['pending'])):
         raise ValueError('inconsistent release hold')
-    delivery = native['delivery']
-    if (delivery['restarted_consumer_offsets']!=[0,1] or not delivery['committed_before_exit']
-            or not delivery['temporal_worker_replaced'] or delivery['postgres_rows']!=1
-            or delivery['indexed_receipts']!=1 or delivery['cross_tenant_read_rows']!=0
-            or delivery['cross_tenant_write']!='denied' or cluster['workloads']!=0):
-        raise ValueError('review recovery evidence')
+    check_delivery(native['delivery'])
+    check_providers(json.loads(p('evidence/providers.json').read_text()))
+    if cluster['workloads']!=0:
+        raise ValueError('review isolation evidence')
     stream = json.loads(p('evidence/stream.json').read_text())
     if (stream['missing_or_extra_rows'] or stream['verified_ledgers']!=2 or
             stream['rows_per_tenant']*2!=stream['batch_size']*stream['batches']):
@@ -86,11 +85,11 @@ def main(target):
     html_out += f'''</tbody></table></details>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/mitre.md">Assessment method and sources</a> &nbsp; / &nbsp; <a href="https://attack.mitre.org/software/S9069/">MITRE S9069</a> &nbsp; / &nbsp; <a href="https://ctid.mitre.org/projects/cti-blueprints/">CTI Blueprints</a></p>
     <h2 id="services">{components} components exercised locally</h2>
-    <p>The service drills used upstream servers, command-line tools and libraries. Four of the six scheduled observations passed. Two deliberately failed and opened review cases. No customer systems participated.</p>
+    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. All three flagged observations opened review cases. No customer systems participated.</p>
     <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''
     for row in live:
         html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in row)+'</tr>'
-    html_out += '''</tbody></table><p><b>Still pending</b> &nbsp; Wazuh, MISP, OpenCTI and Velero service integration, Falco runtime monitoring, managed identity, high availability and independent review. <a href="https://github.com/munisp/cyber-engine/blob/main/ops/services.md">Service test guide</a></p>
+    html_out += '''</tbody></table><p><b>Still pending</b> &nbsp; Wazuh manager and agents, managed intelligence feeds, Velero controller recovery, Falco runtime monitoring, managed identity, high availability and independent review. <a href="https://github.com/munisp/cyber-engine/blob/main/ops/services.md">Service test guide</a></p>
     <h2 id="assess">Separate fixture regression</h2>'''
     summary = scan['first']
     totals = {k:list(summary.values()).count(k) for k in ['pass','fail','unknown','deferred']}

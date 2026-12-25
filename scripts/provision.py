@@ -20,8 +20,10 @@ def fetch(item, downloads):
         raise ValueError('invalid source')
     path = downloads/item['sha256']
     config = b''
-    if item['tool']=='libk8saudit.so':
-        repo = 'falcosecurity/plugins/plugin/k8saudit'
+    registries = {'libk8saudit.so':'falcosecurity/plugins/plugin/k8saudit',
+                  'misp-core':'misp/misp-docker/misp-core'}
+    if item['tool'] in registries:
+        repo = registries[item['tool']]
         if url!='https://ghcr.io/v2/'+repo+'/blobs/sha256:'+item['sha256']:
             raise ValueError('registry binding')
         auth = 'https://ghcr.io/token?service=ghcr.io&scope=repository:'+repo+':pull'
