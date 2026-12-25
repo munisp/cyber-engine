@@ -1,0 +1,93 @@
+"""Read-only comparison of completed exercises with authenticated local evidence."""
+import json
+from pathlib import Path
+from .engine import check
+from .store import now, verify
+
+CATALOG = json.loads((Path(__file__).resolve().parents[1]/'config/mitre.json').read_text())
+ACTIVE = frozenset(CATALOG['enterprise_ids'])
+MAPPED = frozenset(CATALOG['mapped'])
+# A compatible event is context for a reviewer. It establishes neither attribution nor effectiveness.
+SIGNALS = {
+    'T1595': {'artex_signal'},
+    'T1190': {'edge_alert'},
+    'T1552': {'secret_flag'},
+    'T1078': {'identity_anomaly'},
+    'T1110.003': {'identity_anomaly'},
+    'T1606': {'identity_anomaly'},
+    'T1059': {'process_alert'},
+    'T1021': {'trust_alert'},
+    'T1505.003': {'share_change','process_alert'},
+}
+COLORS = {'unmapped':'#dadfe5','mapped':'#7ea2ce','no_link':'#f6c86d','linked':'#40b9af'}
+LABELS = {'unmapped':'Outside crosswalk','mapped':'Context only',
+          'no_link':'No evidence supplied','linked':'Reviewer-linked signal only'}
+
+
+def coverage(db):
+    public = {k:v for k,v in CATALOG.items() if k not in ('enterprise_ids','sha256')}
+    stamp = now()
+    count = db.execute("SELECT count(*) FROM event WHERE kind='artex_signal' AND at BETWEEN ? AND ?",
+                       (stamp-7*86400,stamp)).fetchone()[0]
+    return dict(**public, artex_signals_7d=count, executive_brief=brief(count,stamp),
+                effectiveness='unassessed',
+                compliance='unassessed', scope='isolated', navigator=layer({k:'mapped' for k in MAPPED}))
+
+
+def layer(states):
+    return dict(name='Cyber Engine | Evidence review',domain='enterprise-attack',
+        versions=dict(attack='20',navigator='4.9.0',layer='4.5'),
+        description='ATT&CK 20.2. Historical context only. No assurance or attribution.',
+        selectTechniquesAcrossTactics=True,selectSubtechniquesWithParent=False,
+        techniques=[dict(techniqueID=key,color=COLORS[state],comment=LABELS[state],enabled=True)
+                    for key,state in sorted(states.items())],
+        legendItems=[dict(label=label,color=COLORS[k]) for k,label in LABELS.items() if k in states.values()])
+
+
+def compare(db,cfg,tenant,request):
+    scope = cfg['tenants'][tenant]
+    stamp = now()
+    check(request.asset in scope['assets'],403)
+    check(stamp-7*86400 <= request.start <= request.end <= stamp)
+    techniques = [row.technique for row in request.expected]
+    check(len(set(techniques))==len(techniques) and set(techniques)<=ACTIVE)
+    linked = [row.evidence for row in request.expected if row.evidence]
+    check(len(set(linked))==len(linked))
+    if linked:
+        verify(db,cfg,tenant)
+    states = {}
+    for row in request.expected:
+        tid = row.technique
+        state = 'no_link' if tid in MAPPED else 'unmapped'
+        if row.evidence:
+            event = db.execute('''SELECT e.kind,e.source FROM event e WHERE e.uid=? AND e.asset=?
+                AND e.at BETWEEN ? AND ? AND EXISTS
+                (SELECT 1 FROM incident i WHERE i.title=e.kind AND i.asset=e.asset
+                 AND json_extract(i.ids,'$[0]')=e.uid AND i.state IN ('open','acknowledged'))''',
+                (row.evidence,request.asset,request.start,request.end)).fetchone()
+            check(event and event['source'] in scope['sources'] and
+                  event['kind'] in SIGNALS.get(tid,set()) and tid in MAPPED,422)
+            state = 'linked'
+        states[tid] = state
+    return dict(origin=request.origin,release=request.release,results=states,
+                linked=len(linked),expected=len(states),effectiveness='unassessed',
+                navigator=layer(states))
+
+
+def brief(count,stamp):
+    from datetime import datetime, timezone
+    return dict(title='Gateway telemetry review',report_date=datetime.fromtimestamp(
+                stamp,timezone.utc).date().isoformat(),criticality='review' if count else 'unassessed',
+        audience='security leadership',status='draft for human review',
+        summary=f'{count} gateway marker observations were recorded in the past seven days.',
+        key_points=['A matching header may come from an approved exercise or a spoofed request.',
+                    'A quiet feed cannot establish protection.'],
+        assessment='No actor attribution. No impact assessment or reliable historical baseline.',
+        outlook='No probability estimate. Compare future observations with source availability.',
+        gaps=['Independent endpoint and identity evidence','Coverage outside enrolled sources'],
+        intelligence_requirement='Do the observed requests correspond to authorized activity?',
+        decision='Review approvals and correlated events before changing controls.' if count else
+                 'Verify gateway reporting and the approved asset list.',
+        feedback='Record confirmed exceptions with the incident owner.',
+        sources=['Tenant gateway events','https://attack.mitre.org/software/S9069/',
+                 'https://ctid.mitre.org/projects/cti-blueprints/'])

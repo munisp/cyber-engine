@@ -376,6 +376,91 @@
         "title": "Batch",
         "type": "object"
       },
+      "TechniqueReview": {
+        "additionalProperties": false,
+        "properties": {
+          "technique": {
+            "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$",
+            "title": "Technique",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Evidence"
+          }
+        },
+        "required": [
+          "technique"
+        ],
+        "title": "TechniqueReview",
+        "type": "object"
+      },
+      "ExerciseReview": {
+        "additionalProperties": false,
+        "properties": {
+          "origin": {
+            "enum": [
+              "navigator",
+              "caldera",
+              "atomic-red-team",
+              "artex",
+              "internal"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "release": {
+            "const": "20.2",
+            "title": "Release",
+            "type": "string"
+          },
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "start": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "end": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "End",
+            "type": "integer"
+          },
+          "expected": {
+            "items": {
+              "$ref": "#/components/schemas/TechniqueReview"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Expected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "release",
+          "asset",
+          "start",
+          "end",
+          "expected"
+        ],
+        "title": "ExerciseReview",
+        "type": "object"
+      },
       "Hold": {
         "additionalProperties": false,
         "properties": {
@@ -1225,6 +1310,42 @@
         }
       }
     },
+    "/v1/{tenant}/exercise-comparison": {
+      "post": {
+        "operationId": "exercise-comparison",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExerciseReview"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/{tenant}/expire": {
       "post": {
         "operationId": "expire",
@@ -1485,6 +1606,35 @@
         ],
         "x-allowed-roles": [
           "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/mitre-coverage": {
+      "get": {
+        "operationId": "mitre-coverage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
           "analyst",
           "custodian",
           "owner",

@@ -2,6 +2,12 @@
 
 An Apache-2.0 defensive security service for isolated local staging. The project connects inventory, identity, runtime, storage and network events to scoped investigations, approval decisions and recovery evidence. All data used in the included exercise is synthetic or derived from local test files and package metadata. Production and customer acceptance are pending.
 
+## MITRE alignment and exercise review
+
+[Alignment and evidence guide](ops/mitre.md) · [Navigator layer](evidence/enterprise.layer.json) · [Rule engine regression](evidence/mitre.json)
+
+The crosswalk references 10 Enterprise ATT&CK techniques or sub-techniques and 19 D3FEND candidates. It does not establish effectiveness or compliance. A local pySigma and YARA-X producer can flag a reported ARTEX-related header for review. Reviewers can compare selected techniques from completed exercises with tenant evidence. No offensive platform runs or receives credentials.
+
 ## Real services in isolated staging
 
 [Reproduction guide and integration limits](ops/services.md) · [Service evidence](evidence/services.json) · [Kubernetes evidence](evidence/cluster.json)

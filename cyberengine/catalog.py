@@ -4,6 +4,7 @@ from legacy.defense import PAIRS
 # Policy IDs, owner group, priority, handling guidance. Explicit positive records
 # remain in the timeline but cannot close an investigation by themselves.
 RULES = {
+"artex_signal": ("gateway",6,2,"Check the reported ARTEX marker against change records and independent signals. A header can be forged."),
 "route_ok": ("inventory",1,0,"Confirm approved ingress."),
 "inventory": ("inventory",1,0,"Confirm the assigned owner."),
 "unexpected_public": ("inventory",1,2,"Verify the public route against the service register."),

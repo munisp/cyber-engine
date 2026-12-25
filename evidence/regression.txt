@@ -41,6 +41,13 @@ test_openreports (tests.test_integrations.Receipts.test_openreports) ... ok
 test_packet_marker (tests.test_integrations.Receipts.test_packet_marker) ... ok
 test_projection (tests.test_integrations.Receipts.test_projection) ... ok
 test_sbom_file_is_not_a_versioned_dependency (tests.test_integrations.Receipts.test_sbom_file_is_not_a_versioned_dependency) ... ok
+test_bad_integrity (tests.test_mitre.Mapping.test_bad_integrity) ... ok
+test_cannot_link_closed_or_false_positive_case (tests.test_mitre.Mapping.test_cannot_link_closed_or_false_positive_case) ... ok
+test_catalog (tests.test_mitre.Mapping.test_catalog) ... ok
+test_layer_minimization (tests.test_mitre.Mapping.test_layer_minimization) ... ok
+test_link_and_gap (tests.test_mitre.Mapping.test_link_and_gap) ... ok
+test_mismatches (tests.test_mitre.Mapping.test_mismatches) ... ok
+test_tenant_denial (tests.test_mitre.Mapping.test_tenant_denial) ... ok
 test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
@@ -90,6 +97,6 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 
 ----------------------------------------------------------------------
-Ran 90 tests in 10.861s
+Ran 97 tests in 12.663s
 
 OK

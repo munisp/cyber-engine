@@ -166,7 +166,7 @@ def decide(db, scope, who, role, x):
             allowed = {'restore_failed': ['restore_ok'], 'affected': ['replacement'],
                 'unsupported': ['device_ok'], 'patch_gap': ['device_ok'], 'trust_alert': ['flow_ok'],
                 'bulk_export': ['export_ok'], 'container_alert': ['container_ok']}
-            allowed.update({'edge_alert':['process_ok','restore_ok'],'unexpected_public':['route_ok'],
+            allowed.update({'artex_signal':['process_ok','restore_ok'],'edge_alert':['process_ok','restore_ok'],'unexpected_public':['route_ok'],
                 'share_change':['restore_ok'],'decoy_touch':['restore_ok'],'process_alert':['process_ok','restore_ok'],
                 'identity_anomaly':['identity_ok'],'grant_change':['identity_ok'],'secret_flag':['identity_ok'],
                 'message_report':['identity_ok'],'intel_match':['restore_ok'],

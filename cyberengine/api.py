@@ -1,7 +1,7 @@
 """Private API. Paths, signed claims and trusted subject registry must agree."""
 import json, threading, asyncio
 from contextlib import asynccontextmanager
-from . import assessment as scans
+from . import assessment as scans, mitre
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -19,6 +19,8 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'mitre-coverage':(READ,None),
+ 'exercise-comparison':({'reviewer'},m.ExerciseReview),
  'assessment-policies':(READ,None),
  'assessment-grant':({'collector'},None),
  'assessment-plan':({'owner'},m.Enrollment),
@@ -89,6 +91,10 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         db.execute('DELETE FROM revoked WHERE expires<=?', (now(),))
         db.execute('INSERT INTO revoked VALUES(?,?)', (token['jti'], token['exp']))
         return {'revoked': True}
+    if op == 'mitre-coverage':
+        return mitre.coverage(db)
+    if op == 'exercise-comparison':
+        return mitre.compare(db,cfg,t,x)
     if op == 'assessment-policies':
         return [dict(c, assets=sorted(set(c['assets']) & set(scope['assets'])))
                 for c in scans.POLICIES.values() if c['source'] in scope['sources']]

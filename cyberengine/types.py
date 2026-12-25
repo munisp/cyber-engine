@@ -90,3 +90,17 @@ class Observation(Binding):
     enrollment: HashId
     observed_at: Small
     result: Literal['pass','fail','unknown']
+
+
+class TechniqueReview(Strict):
+    technique: Annotated[str,Field(pattern=r'^T[0-9]{4}(\.[0-9]{3})?$')]
+    evidence: HashId | None = None
+
+
+class ExerciseReview(Strict):
+    origin: Literal['navigator','caldera','atomic-red-team','artex','internal']
+    release: Literal['20.2']
+    asset: Id
+    start: Small
+    end: Small
+    expected: list[TechniqueReview] = Field(min_length=1,max_length=200)

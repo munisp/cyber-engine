@@ -1,0 +1,80 @@
+{
+  "name": "Cyber Engine | Evidence review",
+  "domain": "enterprise-attack",
+  "versions": {
+    "attack": "20",
+    "navigator": "4.9.0",
+    "layer": "4.5"
+  },
+  "description": "ATT&CK 20.2. Historical context only. No assurance or attribution.",
+  "selectTechniquesAcrossTactics": true,
+  "selectSubtechniquesWithParent": false,
+  "techniques": [
+    {
+      "techniqueID": "T1021",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1059",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1078",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1110.003",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1190",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1505.003",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1552",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1590",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1595",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1606",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    }
+  ],
+  "legendItems": [
+    {
+      "label": "Context only",
+      "color": "#7ea2ce"
+    }
+  ]
+}

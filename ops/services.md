@@ -26,7 +26,7 @@ make -s services > "$LAB_PARENT/services.json"
 make -s cluster > "$LAB_PARENT/cluster.json"
 ```
 
-Alternatively run `make full` to execute all three. A missing binary or failed assertion stops the affected suite. Only accept the final JSON after a zero exit. The first Temporal activity intentionally raises a staging interruption after commit. The activity executor may print the expected exception to stderr. A second attempt and one replay must complete. No failed service is replaced with a fixture. The test processes terminate and disposable data directories are removed on normal completion and handled failures. Destroy the VM after an interrupted process or after reviewing the results.
+The [detection suite](mitre.md) uses a separate environment. Configure DETECTION_PYTHON as described there before using `make full` to run all four suites. A missing binary or failed assertion stops the affected suite. Only accept the final JSON after a zero exit. The first Temporal activity intentionally raises a staging interruption after commit. The activity executor may print the expected exception to stderr. A second attempt and one replay must complete. No failed service is replaced with a fixture. The test processes terminate and disposable data directories are removed on normal completion and handled failures. Destroy the VM after an interrupted process or after reviewing the results.
 
 ## Evidence boundaries
 

@@ -20,9 +20,14 @@ services:
 	PATH="$(SVC)/bin:$(SVC)/debs/usr/lib/postgresql/17/bin:$(SVC)/debs/usr/bin:$$PATH" \
 	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.services
 
-full: verify services cluster
+full: verify services cluster detection
 
 .PHONY: cluster
 cluster:
 	@test -n "$(SVC)"
 	PATH="$(SVC)/bin:$$PATH" $(PYTHON) -m scripts.cluster
+
+DETECTION_PYTHON ?= $(PYTHON)
+.PHONY: detection
+detection:
+	$(DETECTION_PYTHON) -m scripts.validate_mitre

@@ -29,7 +29,7 @@ def main(target):
 <title>Cyber Engine · Staging report</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f4f7f9;color:#123143;font:16px/1.5 system-ui,sans-serif}main,.wrap{max-width:1120px;margin:auto;padding:24px}header{background:#102e40;color:white}header a{color:#8de1d5}header span{color:#94ead7;font-weight:700;letter-spacing:1.4px;font-size:13px}h1{font-size:clamp(27px,4vw,44px);line-height:1.1;letter-spacing:-1px;margin:16px 0}h2{margin:32px 0 8px}h3{margin:8px 0}p{max-width:84ch}article,details{border:1px solid #d4dfe4;background:white;border-radius:10px;padding:15px 18px;margin:8px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px}strong{display:block;font-size:27px;color:#006359}summary{cursor:pointer;font-weight:650}b{color:#066e64}.hold{color:#854510;background:#fff1d7;border:1px solid #f6d198;padding:14px 18px;border-radius:10px}small{color:#405e6d;overflow-wrap:anywhere}table{background:white;text-align:left;border-collapse:collapse;width:100%;font-size:14px}td,th{vertical-align:top;border-bottom:1px solid #d8e0e4;padding:11px}th{background:#193f52;color:white}td:first-child{font-weight:650}a{color:#006359}nav{display:flex;gap:16px;flex-wrap:wrap}li{margin:6px 0}details p{margin:6px 0} @media(max-width:640px){table,tbody,td,tr{display:block}th,thead{display:none}td{border:none}tr{border-bottom:2px solid #d8e0e4}td:last-child:before{content:'Pending · ';color:#8e4c16}} @media print{details{break-inside:avoid}tr{break-inside:avoid}header{color:#14344b}}</style>
 <header><div class="wrap"><span>NEWWAVE &nbsp; / &nbsp; CYBER ENGINE &nbsp; / &nbsp; 25 DEC 2026</span><h1>Isolated staging results</h1>
-<nav><a href="#services">Service tests</a><a href="#assess">Fixture tests</a><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
+<nav><a href="#mitre">MITRE assessment</a><a href="#services">Service tests</a><a href="#assess">Fixture tests</a><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
 <div class="hold"><b>Production release on hold.</b> Customer approval and vendor acceptance remain pending. These results apply only to synthetic data and isolated local services.</div><section class="grid">"""
     native = json.loads(p('evidence/services.json').read_text())
     cluster = json.loads(p('evidence/cluster.json').read_text())
@@ -42,7 +42,25 @@ def main(target):
     scan = r['assessments']
     for value,title in [(count,'Python tests passed'),(scan['checks'],'scheduled checks exercised'),(r['sampled_reads']['completed'],'successful HTTPS reads'),(r['business_recovery']['lost_committed_rows'],'lost synthetic settlement rows')]:
         html_out += f'<article><strong>{value}</strong>{title}</article>'
-    html_out += f'''</section><h2 id="services">{components} components exercised locally</h2>
+    catalog = json.loads(p('config/mitre.json').read_text())
+    detection = json.loads(p('evidence/mitre.json').read_text())
+    if detection['certification'] or detection['tool_execution'] or detection['raw_header_retained']:
+        raise ValueError('review the security boundary')
+    html_out += f'''</section><h2 id="mitre">MITRE alignment and evidence</h2>
+    <p><b>Compliance and control effectiveness remain unassessed.</b> The references below describe the project crosswalk. The denominator includes both parent techniques and sub-techniques. It is not a risk score.</p>
+    <table><thead><tr><th>Catalog</th><th>Mapped IDs</th><th>Reference set</th></tr></thead><tbody>'''
+    for name,values in catalog['domains'].items():
+        title = name.upper() if name=='ics' else name.title()
+        html_out += f"<tr><td>ATT&amp;CK {title} {catalog['attack_version']}</td><td>{values['mapped']}</td><td>{values['active']} active IDs</td></tr>"
+    html_out += f'''<tr><td>D3FEND {catalog['d3fend_version']}</td><td>{len(catalog['candidates'])} candidates</td><td>{catalog['d3fend_ids']} reference IDs</td></tr></tbody></table>
+    <h3>ARTEX defensive review</h3><p>pySigma and YARA-X checked {detection['gateway_observations']} synthetic gateway observations. The same header indicator triggered both rules and opened {detection['review_cases']} review case. The header can be forged. No raw header was retained. No offensive software ran.</p>
+    <p>A completed exercise comparison linked one signal, found one mapped item without evidence and identified one unmapped item. No case was automatically closed. A draft executive brief draws on CTI Blueprints. INFORM, ATLAS and Engage still need separate assessments.</p>
+    <details><summary>Inspect the nine context mappings</summary><table><thead><tr><th>Topic</th><th>Enterprise ATT&amp;CK</th><th>D3FEND candidates</th></tr></thead><tbody>'''
+    for row in catalog['contexts']:
+        html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in [row['topic'],', '.join(row['attack']) or 'Context only',', '.join(row['d3fend'])])+'</tr>'
+    html_out += f'''</tbody></table></details>
+    <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/mitre.md">Assessment method and sources</a> &nbsp; / &nbsp; <a href="https://attack.mitre.org/software/S9069/">MITRE S9069</a> &nbsp; / &nbsp; <a href="https://ctid.mitre.org/projects/cti-blueprints/">CTI Blueprints</a></p>
+    <h2 id="services">{components} components exercised locally</h2>
     <p>The service drills used upstream servers, command-line tools and libraries. Four of the six scheduled observations passed. Two deliberately failed and opened review cases. No customer systems participated.</p>
     <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''
     for row in live:

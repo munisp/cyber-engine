@@ -1,0 +1,23 @@
+{
+  "certification": false,
+  "comparison": {
+    "T1003": "unmapped",
+    "T1190": "no_link",
+    "T1595": "linked"
+  },
+  "cross_tenant": 403,
+  "detection_engines": [
+    "pySigma SQLite",
+    "YARA-X"
+  ],
+  "duplicate": 409,
+  "effectiveness": "unassessed",
+  "environment": "isolated",
+  "gateway_observations": 6,
+  "invalid_batches_rejected": 6,
+  "matching_signals": 1,
+  "raw_header_retained": false,
+  "review_cases": 1,
+  "synthetic": true,
+  "tool_execution": false
+}

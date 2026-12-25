@@ -1,0 +1,21 @@
+title: Possible ARTEX Enrichment Header in Gateway Telemetry
+id: 2f5c4199-3928-45b2-b57d-5cf5922b8092
+status: experimental
+description: Review an observed HTTP request in an existing gateway export. The header is spoofable.
+references:
+  - https://attack.mitre.org/software/S9069/
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+author: Cyber Engine contributors
+date: 2026-12-25
+tags:
+  - attack.t1595
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-user-agent|startswith: 'artex-enrich/'
+  condition: selection
+falsepositives:
+  - Approved assessments or synthetic headers
+level: medium
