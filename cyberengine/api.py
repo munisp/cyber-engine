@@ -32,6 +32,7 @@ ACCESS={
  'assessment-report':({'collector'},m.Observation),
  'assessment-status':(READ|{'admin'},None),
  'assessment-history':(READ,None),
+ 'assessment-overview':(READ,None),
  'assessment-metrics':(READ|{'admin'},None),
  'readiness':(READ|{'admin'},None),
  'events':({'collector'},m.Batch),'cases':(READ,None),'timeline':(READ,None),'case':(READ,None),
@@ -123,7 +124,10 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     if op == 'assessment-command':
         return scans.command(db,scope,x,now())
     if op == 'assessment-report':
-        return scans.observe(db,scope,source,x,now())
+        return scans.observe(db,cfg,t,who,source,x,now())
+    if op=='assessment-overview':
+        verify(db,cfg,t)
+        return scans.overview(db,scope,now(),cfg['_scheduler'].get(t))
     if op in ('assessment-status','assessment-metrics'):
         status=scans.view(db,scope,now(),cfg['_scheduler'].get(t))
         return status if op=='assessment-status' else scans.exposition(status)

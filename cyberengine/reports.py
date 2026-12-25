@@ -8,12 +8,12 @@ from datetime import datetime
 import yaml
 from jsonschema import Draft202012Validator
 from .catalog import SOURCES
-from . import exports
+from . import exports, posture
 from .store import digest, now
 from legacy.defense import unique_keys
 
 PROFILES = ['osquery', 'wazuh-sca', 'kyverno', 'opa', 'restic', 'cyclonedx',
-            'asff', 'sarif', 'heartbeat', 'velero-restore', 'misp', 'opencti-stix']
+            'asff', 'sarif', 'heartbeat', 'velero-restore', 'misp', 'opencti-stix', *posture.PRODUCERS]
 TAG = {'type': 'string', 'pattern': '^[a-z][a-z0-9-]{0,47}$'}
 FIELDS = {
     'id': TAG, 'profile': {'enum': PROFILES}, 'source': {'enum': SOURCES},
@@ -77,6 +77,9 @@ def project(check, asset, raw, observed_at, enrollment):
         return stamp
 
     profile = policy['profile']
+    if profile in posture.PRODUCERS:
+        scope = dict(control=check,asset=asset,enrollment=enrollment)
+        return scope | posture.project(profile,raw,original_time,scope)
     if profile == 'heartbeat':
         raise ValueError('Computed only from the bound event stream')
     status = 'unknown'

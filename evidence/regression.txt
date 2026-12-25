@@ -62,9 +62,11 @@ test_provider_evidence_bound_to_release_and_continuity (tests.test_hold.HoldTest
 test_revocation_and_corrections (tests.test_hold.HoldTests.test_revocation_and_corrections) ... ok
 test_tenant_and_current_scope (tests.test_hold.HoldTests.test_tenant_and_current_scope) ... ok
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
+test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
+test_rehashed_dashboard_and_signature_overclaims (tests.test_hold.PreflightTests.test_rehashed_dashboard_and_signature_overclaims) ... ok
 test_rehashed_failed_regression (tests.test_hold.PreflightTests.test_rehashed_failed_regression) ... ok
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
@@ -84,6 +86,17 @@ test_layer_minimization (tests.test_mitre.Mapping.test_layer_minimization) ... o
 test_link_and_gap (tests.test_mitre.Mapping.test_link_and_gap) ... ok
 test_mismatches (tests.test_mitre.Mapping.test_mismatches) ... ok
 test_tenant_denial (tests.test_mitre.Mapping.test_tenant_denial) ... ok
+test_file_enrollment_and_hard_links (tests.test_posture.AuditAndWorkflow.test_file_enrollment_and_hard_links) ... ok
+test_grant_scope_and_replay (tests.test_posture.AuditAndWorkflow.test_grant_scope_and_replay) ... ok
+test_history_and_pending_failure_integrity (tests.test_posture.AuditAndWorkflow.test_history_and_pending_failure_integrity) ... ok
+test_new_enrollment_requires_its_own_verification (tests.test_posture.AuditAndWorkflow.test_new_enrollment_requires_its_own_verification) ... ok
+test_paused_and_expired_overview (tests.test_posture.AuditAndWorkflow.test_paused_and_expired_overview) ... ok
+test_priority_and_human_closure (tests.test_posture.AuditAndWorkflow.test_priority_and_human_closure) ... ok
+test_signed_export_pinning_and_revocation_before_read (tests.test_posture.AuditAndWorkflow.test_signed_export_pinning_and_revocation_before_read) ... ok
+test_snapshot_escapes_and_omits_contact_details (tests.test_posture.AuditAndWorkflow.test_snapshot_escapes_and_omits_contact_details) ... ok
+test_absent_coverage_and_incomplete_pages (tests.test_posture.Projection.test_absent_coverage_and_incomplete_pages) ... ok
+test_contradictions_and_bad_values (tests.test_posture.Projection.test_contradictions_and_bad_values) ... ok
+test_eight_sanitized_extracts (tests.test_posture.Projection.test_eight_sanitized_extracts) ... ok
 test_local_node_bind_and_non_network_rejection (tests.test_provider_staging.PreparationTests.test_local_node_bind_and_non_network_rejection) ... ok
 test_reject_unbound_distribution (tests.test_provider_staging.PreparationTests.test_reject_unbound_distribution) ... ok
 test_sources_and_python_locks (tests.test_provider_staging.PreparationTests.test_sources_and_python_locks) ... ok
@@ -136,6 +149,6 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 
 ----------------------------------------------------------------------
-Ran 136 tests in 18.314s
+Ran 149 tests in 20.352s
 
 OK

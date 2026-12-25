@@ -12,6 +12,11 @@ from cyberengine.catalog import RULES, NAMES, PAIRS
 from tests.test_providers import samples
 from tests.test_assessment import fixtures
 from tests.test_exports import exports
+from tests.test_posture import extracts
+from scripts.dashboard import render
+from scripts.signed_intake import deliver as signed_delivery
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.exceptions import InvalidSignature
 from cyberengine.reports import POLICIES
 from cyberengine.relay import relay
 from tests.test_service import ev
@@ -148,7 +153,8 @@ def run(root):
         require(api('custodian', 'evidence?id=' + cid)['case']['state'] == 'closed', 'case closure')
         require(len(api('reviewer', 'gaps')) == 32, 'tracking')
         # Use the background timer. The exercise never calls the run-now command.
-        observations = fixtures(now()-10) | exports(now()-10)
+        added = extracts(now()-10)
+        observations = fixtures(now()-10) | exports(now()-10) | added
         pairs = [(name, sample[0]) for name, sample in observations.items()]
         pairs += [('network-reporting','app'),('database-reporting','db'),
                   ('gateway-reporting','web'),('storage-reporting','backup')]
@@ -156,17 +162,33 @@ def run(root):
             bindings=[dict(control=c,asset=a) for c,a in pairs],
             interval_seconds=60,expires=now()+900))['enrollment']
 
-        def publish_input(check_id,data,observed):
+        signers = {key:Ed25519PrivateKey.generate() for key in added}
+        for key,signer in signers.items():
+            pinned=root/(key+'.pub')
+            pinned.write_bytes(signer.public_key().public_bytes_raw())
+            pinned.chmod(0o600)
+
+        def publish_input(check_id,data,observed,damage=False):
             asset=observations[check_id][0]
             source_id=POLICIES[check_id]['source']
             path=root/(check_id+'.json')
-            path.write_text(canonical(dict(tenant='harbor',control=check_id,asset=asset,
-                                           observed_at=observed,report=data)))
+            envelope=dict(tenant='harbor',control=check_id,asset=asset,observed_at=observed,report=data)
+            if check_id in added:
+                envelope['enrollment']=binding
+            path.write_text(canonical(envelope))
             path.chmod(0o600)
             credential=root/(source_id+'.token')
             credential.write_text(token(source_id))
             credential.chmod(0o600)
             with httpx.Client(base_url=base,verify=context,trust_env=False,timeout=5) as local:
+                if check_id in signers:
+                    sig=root/(check_id+'.sig')
+                    sig.write_bytes(signers[check_id].sign(path.read_bytes()))
+                    sig.chmod(0o600)
+                    if damage:
+                        path.write_bytes(path.read_bytes()+b' ')
+                    return signed_delivery(local,'harbor',binding,check_id,asset,credential,path,sig,
+                                           root/(check_id+'.pub'))
                 return relay(local,'harbor',binding,check_id,asset,credential,path)
 
         def await_result(predicate):
@@ -180,6 +202,12 @@ def run(root):
             raise RuntimeError('Autonomous assessment timed out')
 
         collected=now()-8
+        try:
+            publish_input('package-review',added['package-review'][1],collected,damage=True)
+        except InvalidSignature:
+            pass
+        else:
+            raise RuntimeError('modified export accepted')
         for name,(_,data) in observations.items():
             require(publish_input(name,data,collected)['accepted'],'report delivery')
         first_status, initial = await_result(lambda x: all(x[k]['reason']!='missing' for k in observations))
@@ -187,6 +215,13 @@ def run(root):
                             ('misp-attribute','unknown'),('host-configuration','pass')]:
             require(initial[key]['result']==outcome,'provider projection')
         require(initial['access-policy']['result']=='fail','fail result')
+        expected={'image-inventory':'fail','package-review':'fail','exposure-review':'fail',
+                  'cloud-findings':'fail','dependency-review':'pass','infrastructure-review':'pass',
+                  'cloud-controls':'pass','findings-review':'unknown'}
+        require({name:initial[name]['result'] for name in added}==expected,'report extracts')
+        require(publish_input('image-inventory',added['image-inventory'][1],collected)['duplicate'],
+                'duplicate report')
+        require(api('reviewer','assessment-overview',t='summit')['checks']==[],'tenant overview')
         require(initial['backup-current']['reason']=='stale','backup freshness')
         require(initial['database-reporting']['reason']=='missing','missing telemetry')
         require(initial['network-reporting']['result']=='pass','network continuity')
@@ -195,6 +230,15 @@ def run(root):
         after, latest = await_result(lambda x:x['access-policy']['result']=='pass')
         record=api('analyst','case?id='+latest['access-policy']['incident'])
         require(record['case']['state']!='closed','unexpected auto-closure')
+        overview=api('reviewer','assessment-overview')
+        require(len(overview['checks'])==len(initial) and overview['awaiting_review']==1,'review queue')
+        image=next(r for r in overview['checks'] if r['control']=='image-inventory')
+        require(image['findings']==image['urgent']==image['priority']==1,'image deduplication')
+        html=render('harbor',overview)
+        require('REDACT' not in html and html.count('<details ')==len(initial),'offline dashboard')
+        if os.environ.get('POSTURE_HTML'):
+            with Path(os.environ['POSTURE_HTML']).open('x') as out:
+                out.write(html)
         api('custodian','audit')
         scrape=client.get(base+'/v1/harbor/assessment-metrics',
                           headers={'Authorization':'Bearer '+token('reviewer'),'Accept':'text/plain'})
@@ -202,7 +246,10 @@ def run(root):
                 and 'harbor' not in scrape.text,'Prometheus text endpoint')
         api('owner','assessment-command',dict(enrollment=binding,command='revoke'))
         api('identity','assessment-grant',expect=403)
-        summary=dict(profiles=sorted(observations),checks=len(initial),
+        require(not api('owner','assessment-overview')['checks'],'withdrawn plan')
+        summary=dict(overview={k:overview[k] for k in ('coverage_percent','failed_weight_percent',
+                     'counts','awaiting_review','overdue')},additional_extracts=expected,
+                     signed_extracts=len(signers),modified_export_rejected=True,duplicate_recognized=True,profiles=sorted(observations),checks=len(initial),
                      first={k:v['result'] for k,v in initial.items()},
                      runs=after['generation'],retest=latest['access-policy']['result'],
                      human_review_required=True,revoked=True,other_tenant='disabled')

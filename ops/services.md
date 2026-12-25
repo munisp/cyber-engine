@@ -72,6 +72,6 @@ The test boundaries use [Keycloak realm import](https://www.keycloak.org/server/
 
 ## Paced API regression
 
-Run `make stream` in the core environment. This sends two concurrent synthetic inventory streams over loopback HTTPS for one minute. It restarts the API cleanly halfway through, checks both per-tenant row counts, submits batches containing both a new and a duplicate record, attempts a cross-tenant submission for each tenant, compares every returned event ID to the expected set and verifies both ledgers. The batch latency includes the client round trip. This measures a short paced SQLite exercise. It cannot establish peak throughput or replicated durability.
+Run `make stream` in the core environment. This sends two concurrent synthetic inventory streams over loopback HTTPS for two minutes. It restarts the API cleanly after 3,300 and 6,650 events per tenant, checks both per-tenant row counts and ledgers at each restart, submits batches containing both a new and a duplicate record, attempts a cross-tenant submission for each tenant, compares every returned event ID to the expected set and verifies both ledgers. The batch latency includes the client round trip. This measures a short paced SQLite exercise. It cannot establish peak throughput or replicated durability.
 
 Run `make frameworks REFERENCE_DIR="$REFERENCE_DIR"` with the offline inputs in [the reference guide](mitre.md). These two additional exercises are separate from `make full`.

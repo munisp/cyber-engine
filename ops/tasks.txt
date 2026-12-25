@@ -1,5 +1,5 @@
 Local scope contract|Service register, contacts, authority and stop conditions are available through the scoped API.|Obtain signed scope, real hours and approved contacts.
-Data minimization|Strict schemas, fixed asset aliases, opaque event IDs and restricted evidence export reject the privacy canary.|Approve data purposes, residency and full case, backup and audit deletion schedules.
+Data minimization|Signed report extracts, strict schemas, fixed asset aliases, opaque event IDs and restricted evidence export reject the privacy canary.|Approve data purposes, residency and full case, backup and audit deletion schedules.
 Provenance|CycloneDX inventory and component pins, KEV source reference and local signature verification.|Review licenses, transitive artifacts, images and feed usage. Pin trusted build inputs.
 Service map|Two independent service registers include dependencies, priority, owners and recovery order.|Reconcile the registers with a customer inventory.
 Recovery objectives|Synthetic RTO, data-loss goal and continuity procedure drive the recovery exercise.|Collect business sign-off and service-specific tolerances.
@@ -10,7 +10,7 @@ Three source feeds|Real NetBox inventory, Coraza marker alert and offline Surica
 Source health|Prometheus scrapes authenticated assessment metrics. Heartbeats, delays, drops and maintenance are tracked.|Prove paging on source failure, reset procedures and monitoring of the monitoring service.
 Local redaction|Provider adapters project bounded metadata. The relay processes synthetic Wazuh Indexer, MISP Core, OpenCTI and Velero API exports. Rejected input is absent from returned errors and the sampled case store.|Check customer telemetry, intermediaries, backup stores and retention controls.
 Secure releases|Staging signatures, signed rollback, mandatory inventory validation and a blocking production check.|Use managed secrets, release attestations, supply-chain checks and enforced host egress policy.
-Software exposure|Version-specific advisory evidence and a KEV match influence priority. A replacement affects only the relevant asset.|Verify real software inventories, feed refresh and approved versions.
+Software exposure|Advisory evidence and a KEV match influence priority. Completed dependency and package extracts feed scoped reviews. A replacement affects only the relevant asset.|Verify real software inventories, feed refresh and approved versions.
 Emergency web policy|Coraza accepts a normal request and rejects a marker. A separate temporary policy receipt expires or rolls back.|Deploy reviewed rules to a managed staging gateway and measure impact.
 Human and machine access|Keycloak service identity and OpenBao versioned secret tested alongside simulation of human MFA.|Verify genuine MFA, issuer rotation, grant lifecycle and inactive-account handling.
 Correlated review|Four time-bounded rules, late arrival, mismatched identities and health gaps tested.|Tune suppression and deduplication against customer-approved activity.

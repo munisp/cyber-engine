@@ -1,12 +1,17 @@
 {
   "batch_size": 50,
-  "batches": 200,
-  "clean_restarts": 1,
-  "duration_seconds": 60.0,
+  "batches": 400,
+  "clean_restarts": 2,
+  "duration_seconds": 120.0,
   "missing_or_extra_rows": 0,
-  "p95_batch_ms": 34.41,
-  "rejected_mixed_batches": 2,
-  "rows_per_tenant": 5000,
+  "p95_batch_ms": 40.16,
+  "rejected_mixed_batches": 4,
+  "restart_ledger_checks": 4,
+  "restart_rows_per_tenant": [
+    3300,
+    6650
+  ],
+  "rows_per_tenant": 10000,
   "scope": "isolated synthetic API",
   "tenant_denials": 2,
   "tenants": 2,

@@ -13,6 +13,7 @@ import httpx
 
 from legacy.defense import unique_keys
 from .reports import POLICIES, project
+from .posture import PRODUCERS
 from .store import now
 
 def read_file(path, limit):
@@ -21,7 +22,9 @@ def read_file(path, limit):
         if not stat.S_ISREG(meta.st_mode) or meta.st_mode & 0o077 or meta.st_size > limit:
             raise ValueError('Expected a private regular file')
         data = stream.read(limit+1)
-        if len(data) > limit or len(data) != meta.st_size:
+        final = os.fstat(stream.fileno())
+        if (len(data)>limit or len(data)!=meta.st_size or meta.st_nlink!=1 or meta.st_uid!=os.geteuid()
+                or final.st_ctime_ns!=meta.st_ctime_ns or final.st_mtime_ns!=meta.st_mtime_ns):
             raise ValueError('File changed while reading')
         return data
 
@@ -41,7 +44,12 @@ def relay(client, tenant, enrollment, control, asset, token_path, report_path):
             or [control,asset] not in response['data']['bindings']):
         raise PermissionError('Scope changed')
     data = json.loads(read_file(report_path,4194304),object_pairs_hook=unique_keys)
-    if (set(data) != {'tenant','asset','control','observed_at','report'}
+    fields = {'tenant','asset','control','observed_at','report'}
+    if POLICIES[control]['profile'] in PRODUCERS:
+        fields.add('enrollment')
+        if data.get('enrollment')!=enrollment:
+            raise ValueError('Report enrollment mismatch')
+    if (set(data) != fields
             or (data['tenant'],data['asset'],data['control']) != (tenant,asset,control)):
         raise ValueError('Report binding mismatch')
     observation = project(control,asset,data['report'],data['observed_at'],enrollment)

@@ -87,7 +87,15 @@ class ScanCommand(Strict):
     enrollment: HashId
     command: Literal['pause','resume','run','revoke']
 
+class ReportSummary(Strict):
+    findings: int = Field(ge=0,le=10000)
+    urgent: int = Field(ge=0,le=10000)
+    assessed: int = Field(ge=0,le=10000)
+    incomplete: bool
+    fingerprint: HashId
+
 class Observation(Binding):
+    summary: ReportSummary | None = None
     enrollment: HashId
     observed_at: Small
     result: Literal['pass','fail','unknown']

@@ -6,11 +6,11 @@ Network monitoring|Suricata EVE alert and Zeek flow derived from one offline pac
 Web and API protection|Coraza HTTPS marker rule, OPA decision, temporary local receipt and rollback|Managed policy deployment, false-positive measurement and rollback
 Identity and access|Keycloak client credentials, pinned key, tenant and source binding, revocation and RBAC|Federation, signing-key rotation and verified human MFA
 Credential protection|OpenBao versioned secret, scoped token revocation and inert Gitleaks marker|Managed key custody and downstream credential turnover
-Supply chain|Syft CycloneDX inventory, local signatures, release findings and scoped replacements|Trusted build provenance and actual deployment inventory
-Container defense|Kubernetes API server with etcd, Falco audit processing and Kyverno CLI policy|Live workload runtime and admission enforcement
+Supply chain|Syft CycloneDX inventory, signed Dependency-Track and Grype samples, scoped replacements|Trusted build provenance and actual deployment inventory
+Container defense|Kubernetes API server with etcd, Falco audit processing, Kyverno CLI policy and a Trivy report extract|Live workload runtime and admission enforcement
 Database controls|PostgreSQL row security, pgAudit read and write evidence and export policy checks|Managed database change control and verified audit coverage
 Behavior analytics|Four time-bounded cross-source rules, late event handling|Workload baselines and measured detection quality
 Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
 Workflow orchestration|OPA approval, local escalation and separate Kafka consumer and Temporal worker restarts|Broker failover and approved remote effects
 Investigation and recovery|Keyed audit verification, encrypted snapshots, restic recovery with both row policies and Velero status review|Managed recovery provider, immutable custody and independent drills
-Governance|Independent local gate reviews, evidence version checks, audited withdrawal and mandatory production hold|Signed review and organizational acceptance
+Governance|Scoped assessment dashboard, independent local gate reviews, evidence version checks, audited withdrawal and mandatory production hold|Signed review and organizational acceptance

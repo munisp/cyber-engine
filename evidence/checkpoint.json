@@ -1,20 +1,20 @@
 {
   "evidence_sha256": {
-    "evidence/acceptance.csv": "242f1305b19ae275d60eec577c10c958ae9456218a8a3dda4e5aec9a2620d4dd",
+    "evidence/acceptance.csv": "36debeb78dfe88f51d0a0e169a48a939d2ff95a66c5c4dc97b554874216f42b0",
     "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
     "evidence/enterprise.layer.json": "d479c207c669e2db7ea5045eee3b3b3885ba212b28f01b0e8f74513fc3980181",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "878c97294b3acd2d432b1929fcc1570b8535a7da8db4a7f7323bc09f6fc8092f",
+    "evidence/loopback.json": "e07754d0d8167b508db03b733e98521db5b606ab8b64e753e52e42a7071722f4",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
     "evidence/providers.json": "62ccdfe49d45f97d3c3c02164616a7aee43e86fc0d86db94bc4ae205b99e1e06",
-    "evidence/regression.txt": "6da78d739db93877d47606e93ac784689b19097e379efb533fb937cbb79866b9",
+    "evidence/regression.txt": "326a420beb8ba7461612ba4892823448dca540e7d50c104f295266224c958ade",
     "evidence/services.json": "a760e610ecf2cd713bfa5d88b7cd353527af965fc73a81293d4235a4322779fb",
-    "evidence/stream.json": "45f4213479ee80e0aeb6397779b002ce3bcb89d20fa149839e0471b654ee39c6"
+    "evidence/stream.json": "8712b89f0dc4d8b12c40c5bfeb7fb8e44e71d913799a410ebadfa02514359f8b"
   },
   "scope": "isolated staging",
-  "source_files": 120,
-  "source_sha256": "ee7f8e8e7c03f5dbc7ba09e81a6a4e231c16735a87f1ca8b52d5954829507a49",
+  "source_files": 125,
+  "source_sha256": "c0f544a5aefd35d947a7907af4bf9585f7daf447fb312f3284c0e7f07c150546",
   "version": 1
 }

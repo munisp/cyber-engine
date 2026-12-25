@@ -103,6 +103,47 @@
         "title": "Enrollment",
         "type": "object"
       },
+      "ReportSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "maximum": 10000,
+            "minimum": 0,
+            "title": "Findings",
+            "type": "integer"
+          },
+          "urgent": {
+            "maximum": 10000,
+            "minimum": 0,
+            "title": "Urgent",
+            "type": "integer"
+          },
+          "assessed": {
+            "maximum": 10000,
+            "minimum": 0,
+            "title": "Assessed",
+            "type": "integer"
+          },
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "findings",
+          "urgent",
+          "assessed",
+          "incomplete",
+          "fingerprint"
+        ],
+        "title": "ReportSummary",
+        "type": "object"
+      },
       "Observation": {
         "additionalProperties": false,
         "properties": {
@@ -115,6 +156,17 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
             "title": "Asset",
             "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "enrollment": {
             "pattern": "^[0-9a-f]{64}$",
@@ -982,6 +1034,35 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assessment-overview": {
+      "get": {
+        "operationId": "assessment-overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
           },
           "default": {
             "description": "Rejected request or unavailable service"

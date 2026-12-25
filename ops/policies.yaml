@@ -121,3 +121,67 @@ checks:
     priority: 2
     label: OpenCTI indicator validity interval
     review: Reconcile indicator expiration and revocation with the intelligence owner.
+  - id: dependency-review
+    profile: dependency-track
+    source: release
+    assets: [repo]
+    max_age: 86400
+    priority: 2
+    label: Dependency-Track project metrics
+    review: Ask the release owner to review affected dependencies and supply refreshed project metrics.
+  - id: image-inventory
+    profile: trivy
+    source: kube
+    assets: [node]
+    max_age: 86400
+    priority: 2
+    label: Trivy package report
+    review: Have the image owner validate the approved replacement inventory.
+  - id: package-review
+    profile: grype
+    source: release
+    assets: [repo]
+    max_age: 86400
+    priority: 2
+    label: Grype package matches
+    review: Reconcile affected components with the release manifest and exception register.
+  - id: infrastructure-review
+    profile: checkov
+    source: repository
+    assets: [repo]
+    max_age: 86400
+    priority: 2
+    label: Checkov infrastructure policy
+    review: Review failed or skipped infrastructure controls with the repository owner.
+  - id: cloud-controls
+    profile: prowler
+    source: inventory
+    assets: [web]
+    max_age: 3600
+    priority: 2
+    label: Prowler cloud checks
+    review: Ask the service owner to confirm the cloud policy and provide updated evidence.
+  - id: cloud-findings
+    profile: scoutsuite
+    source: inventory
+    assets: [web]
+    max_age: 3600
+    priority: 2
+    label: ScoutSuite service findings
+    review: Verify flagged resources and exceptions against the approved service inventory.
+  - id: findings-review
+    profile: defectdojo
+    source: repository
+    assets: [app]
+    max_age: 86400
+    priority: 2
+    label: DefectDojo findings review
+    review: Confirm active items and request independent verification of the remediation.
+  - id: exposure-review
+    profile: greenbone
+    source: runtime
+    assets: [app]
+    max_age: 86400
+    priority: 2
+    label: Greenbone completed report
+    review: Reconcile the completed report with the approved remediation record.

@@ -8,6 +8,7 @@ import re
 import subprocess
 
 from cyberengine.assurance import GATES
+from cyberengine.reports import POLICIES
 from legacy.defense import unique_keys
 from scripts.checkpoint import verify
 from scripts.release import contents
@@ -90,6 +91,27 @@ def inspect(files):
     assessments = loop['assessments']
     require(assessments['revoked'] is True and assessments['other_tenant']=='disabled' and
             assessments['human_review_required'] is True and len(assessments['first'])==assessments['checks'])
+    expected={'image-inventory':'fail','package-review':'fail','exposure-review':'fail',
+              'cloud-findings':'fail','dependency-review':'pass','infrastructure-review':'pass',
+              'cloud-controls':'pass','findings-review':'unknown'}
+    require(assessments['signed_extracts']==8 and assessments['modified_export_rejected'] is True)
+    require(assessments['additional_extracts']==expected and assessments['checks']==23 and
+            assessments['duplicate_recognized'] is True and assessments['retest']=='pass' and
+            all(assessments['first'][name]==result for name,result in expected.items()))
+    overview=assessments['overview']
+    after=assessments['first']|{'access-policy':assessments['retest']}
+    require(set(after)==set(POLICIES) and assessments['first']['access-policy']=='fail')
+    require(sorted(assessments['profiles'])==sorted(name for name,rule in POLICIES.items()
+                                                  if rule['profile']!='heartbeat'))
+    counts={status:list(after.values()).count(status) for status in ('fail','pass','unknown','deferred')}
+    # Recompute the two reported rates from the synthetic plan independently of the dashboard.
+    critical={'web','node','app','db','backup'}
+    weights={control:1+int(POLICIES[control]['assets'][0] in critical)
+             for control,value in after.items() if value in ('fail','pass')}
+    failed=sum(weight for name,weight in weights.items() if after[name]=='fail')
+    require(overview['counts']==counts and sum(counts.values())==23 and overview['awaiting_review']==1 and
+            overview['coverage_percent']==round(100*(counts['pass']+counts['fail'])/23,1) and
+            overview['failed_weight_percent']==round(100*failed/sum(weights.values()),1))
     services = report('services')
     require(services['production']=='held' and services['customer_acceptance']=='pending')
     check_delivery(services['delivery'])
@@ -99,7 +121,9 @@ def inspect(files):
             and cluster['duplicate']==409 and cluster['audit']=='metadata')
     stream = report('stream')
     require(stream['missing_or_extra_rows']==0 and stream['verified_ledgers']==stream['tenants']==2
-            and stream['batches']*stream['batch_size']==stream['rows_per_tenant']*2>0)
+            and stream['batches']*stream['batch_size']==stream['rows_per_tenant']*2==20000 and
+            stream['clean_restarts']==2 and stream['restart_rows_per_tenant']==[3300,6650] and
+            stream['restart_ledger_checks']==4 and stream['rejected_mixed_batches']==4 and stream['tenant_denials']==2)
     detection = report('mitre')
     require(detection['tool_execution'] is False and detection['certification'] is False and
             detection['raw_header_retained'] is False and detection['gateway_review']['attribution']=='unknown'

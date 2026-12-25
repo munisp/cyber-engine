@@ -7,32 +7,73 @@
     "release": "held"
   },
   "assessments": {
+    "overview": {
+      "coverage_percent": 73.9,
+      "failed_weight_percent": 35.7,
+      "counts": {
+        "pass": 11,
+        "fail": 6,
+        "unknown": 6,
+        "deferred": 0
+      },
+      "awaiting_review": 1,
+      "overdue": 0
+    },
+    "additional_extracts": {
+      "image-inventory": "fail",
+      "package-review": "fail",
+      "exposure-review": "fail",
+      "cloud-findings": "fail",
+      "dependency-review": "pass",
+      "infrastructure-review": "pass",
+      "cloud-controls": "pass",
+      "findings-review": "unknown"
+    },
+    "signed_extracts": 8,
+    "modified_export_rejected": true,
+    "duplicate_recognized": true,
     "profiles": [
       "access-policy",
       "backup-current",
       "build-policy",
       "cloud-compliance",
+      "cloud-controls",
+      "cloud-findings",
+      "dependency-review",
       "endpoint-baseline",
+      "exposure-review",
+      "findings-review",
       "host-configuration",
+      "image-inventory",
       "indicator-lifetime",
+      "infrastructure-review",
       "misp-attribute",
+      "package-review",
       "restore-report",
       "sbom-inventory",
       "workload-policy"
     ],
-    "checks": 15,
+    "checks": 23,
     "first": {
       "access-policy": "fail",
       "backup-current": "unknown",
       "build-policy": "fail",
       "cloud-compliance": "pass",
+      "cloud-controls": "pass",
+      "cloud-findings": "fail",
       "database-reporting": "unknown",
+      "dependency-review": "pass",
       "endpoint-baseline": "pass",
+      "exposure-review": "fail",
+      "findings-review": "unknown",
       "gateway-reporting": "unknown",
       "host-configuration": "pass",
+      "image-inventory": "fail",
       "indicator-lifetime": "pass",
+      "infrastructure-review": "pass",
       "misp-attribute": "unknown",
       "network-reporting": "pass",
+      "package-review": "fail",
       "restore-report": "fail",
       "sbom-inventory": "pass",
       "storage-reporting": "pass",
@@ -71,12 +112,12 @@
   "live_vendor_services": [],
   "paired_rules": 4,
   "metrics": {
-    "events": 28,
-    "event_bytes": 8928,
+    "events": 33,
+    "event_bytes": 11995,
     "p95_seconds": 22,
     "by_state": {
       "closed": 1,
-      "open": 28
+      "open": 33
     },
     "p1_ack_missed": 0,
     "pending": 0
@@ -94,7 +135,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000483,
+    "restore_seconds": 0.000309,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -125,7 +166,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "d5595f379a40b12322cf7af9c5c4d476a077c01155435030408065ed7ea1a257",
+    "scope_version": "cfddfbdccfd876e666bb4b0b2fa9bf9415c277fc7635d723e1f6dbf5a97bcaa6",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -134,7 +175,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 64.71,
+    "p95_ms": 52.56,
     "errors": 0
   }
 }

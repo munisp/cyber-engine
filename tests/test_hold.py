@@ -256,3 +256,32 @@ class PreflightTests(unittest.TestCase):
         self.seal()
         with self.assertRaisesRegex(ValueError,'Repeated key'):
             inspect(self.data)
+
+    def test_rehashed_dashboard_and_signature_overclaims(self):
+        from scripts.preflight import inspect
+        path = 'evidence/loopback.json'
+        original = self.data[path]
+        for key,value in [('coverage_percent',100),('failed_weight_percent',0),
+                          ('awaiting_review',0),('modified_export_rejected',False),
+                          ('duplicate_recognized',False),('signed_extracts',0)]:
+            with self.subTest(field=key):
+                report = json.loads(original)
+                scan = report['assessments']
+                target = scan['overview'] if key in scan['overview'] else scan
+                self.assertIn(key,target)
+                target[key]=value
+                self.data[path]=json.dumps(report).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
+
+    def test_both_ingestion_restarts_require_checked_ledgers(self):
+        from scripts.preflight import inspect
+        path = 'evidence/stream.json'
+        original = self.data[path]
+        for key,value in [('restart_ledger_checks',2),('rejected_mixed_batches',0),
+                          ('restart_rows_per_tenant',[3300,3300]),('tenant_denials',1)]:
+            self.data[path]=json.dumps(json.loads(original)|{key:value}).encode()
+            self.seal()
+            with self.assertRaises(ValueError):
+                inspect(self.data)

@@ -6,8 +6,9 @@ import secrets
 from collections import Counter
 
 from .engine import check, open_case
+from . import posture
 from .reports import POLICIES
-from .store import audit, canonical, digest, now, rows, txn
+from .store import audit, canonical, digest, now, rows, txn, verify
 from .types import Event
 
 LOG = logging.getLogger(__name__)
@@ -19,6 +20,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_plan ON plan((1)) WHERE state IN ('active'
 CREATE TABLE IF NOT EXISTS report(
   plan TEXT, control TEXT, asset TEXT, at INTEGER, verdict TEXT, witness TEXT, pending_failure INTEGER,
   PRIMARY KEY(plan,control,asset));
+CREATE TABLE IF NOT EXISTS report_history(
+  plan TEXT, control TEXT, asset TEXT, observed INTEGER, body TEXT NOT NULL, tag TEXT UNIQUE NOT NULL,
+  PRIMARY KEY(plan,control,asset,observed));
 CREATE TABLE IF NOT EXISTS assessment(
   id TEXT PRIMARY KEY, plan TEXT, started INTEGER, generation INTEGER, results TEXT,
   UNIQUE(plan,generation));
@@ -82,7 +86,8 @@ def command(db, scope, x, at):
     db.execute("UPDATE plan SET state='active',due=? WHERE id=?", (at, plan['id']))
     return {'state': 'active', 'next': at}
 
-def observe(db, scope, source, x, at):
+def observe(db, cfg, t, who, source, x, at):
+    scope = cfg["tenants"][t]
     plan = current(db)
     check(plan and plan['id'] == x.enrollment, 404)
     check(plan['state'] == 'active' and not invalid(plan, scope, at), 409)
@@ -91,18 +96,27 @@ def observe(db, scope, source, x, at):
     check(rule['source'] == source and rule['profile'] != 'heartbeat', 403)
     check(at-604800 <= x.observed_at <= at)
     binding = (plan['id'], x.control, x.asset)
-    old = db.execute('SELECT at,verdict FROM report WHERE plan=? AND control=? AND asset=?',
+    check((rule['profile'] in posture.PRODUCERS)==(x.summary is not None))
+    if x.summary:
+        check(x.summary.urgent<=x.summary.findings and
+              x.result==posture.verdict(x.summary.model_dump()))
+    body = x.model_dump(exclude_none=True)
+    witness = digest(body)
+    old = db.execute('SELECT at,verdict,witness FROM report WHERE plan=? AND control=? AND asset=?',
                      binding).fetchone()
     if old and old[0] == x.observed_at and old[1] == x.result:
+        check(old[2]==witness,409)
         return {'accepted': False, 'duplicate': True}
     check(not old or old[0] < x.observed_at, 409)
+    tag = audit(db,cfg,t,who,'observation',witness)
+    db.execute('INSERT INTO report_history VALUES(?,?,?,?,?,?)',(*binding,x.observed_at,canonical(body),tag))
     # Preserve transient failures until a worker consumes them, even if a pass arrives first.
     failed = x.observed_at if x.result == 'fail' else None
     db.execute("""INSERT INTO report VALUES(?,?,?,?,?,?,?)
         ON CONFLICT(plan,control,asset) DO UPDATE SET
         at=excluded.at, verdict=excluded.verdict, witness=excluded.witness,
         pending_failure=COALESCE(excluded.pending_failure,report.pending_failure)""",
-        (*binding, x.observed_at, x.result, digest(x.model_dump()), failed))
+        (*binding, x.observed_at, x.result, witness, failed))
     db.execute('UPDATE plan SET due=min(due,?) WHERE id=?', (at+2,plan['id']))
     return {'accepted': True, 'duplicate': False}
 
@@ -139,7 +153,19 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
     verdict, observed, reason = read_signal(db, plan, control, asset, at)
     item = dict(asset=asset, control=control, result=verdict, observed_at=observed,
                 reason=reason, incident=None, evidence=None)
-    previous = db.execute("""SELECT c.verdict,c.incident,i.state,c.last_evidence FROM control_case c
+    if observed is not None and rule['profile']!='heartbeat':
+        entry = db.execute('SELECT body FROM report_history WHERE plan=? AND control=? AND asset=? AND observed=?',
+                           (plan['id'],control,asset,observed)).fetchone()
+        check(entry,503)
+        report = json.loads(entry[0])
+        item['report_ref'] = digest(report)
+        if 'summary' in report:
+            item['summary'] = report['summary']
+    priority = rule['priority'] if verdict=='fail' else 2
+    if verdict=='fail' and 'summary' in item and (item['summary']['urgent'] or
+            cfg['tenants'][t]['assets'][asset]['criticality']=='high'):
+        priority = 1
+    previous = db.execute("""SELECT c.verdict,c.incident,i.state,c.last_evidence,i.p FROM control_case c
         JOIN incident i ON i.id=c.incident WHERE c.asset=? AND c.control=?""",
         (asset,control)).fetchone()
     live = previous and previous[2] != 'closed'
@@ -147,7 +173,7 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
         item.update(incident=previous[1],evidence=previous[3])
     if verdict == 'deferred' or (not live and verdict=='pass'):
         return item
-    if live and previous[0]==verdict:
+    if live and previous[0]==verdict and previous[4]<=priority:
         if verdict!='pass' or db.execute(
             'SELECT 1 FROM assessment a JOIN event e ON a.id=json_extract(e.body,?) WHERE a.plan=? AND e.uid=?',
             ('$.run',plan['id'],previous[3])).fetchone():
@@ -156,17 +182,22 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
     uid = digest([t,run_id,control,asset,verdict,observed])
     event = Event(schema_version='1.0', uid=uid, at=at, asset=asset, kind=kind).model_dump()
     event.update(control=control, observed_at=observed, reason=reason, run=run_id)
+    if 'report_ref' in item:
+        event['report_ref']=item['report_ref']
     db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)',
                (uid,at,asset,None,kind,'assessment',at,canonical(event),digest(event)))
     audit(db,cfg,t,'scheduler','ingest',digest(['assessment',kind,event,at]))
-    priority = rule['priority'] if verdict == 'fail' else 2
     if not live:
         case = open_case(db,cfg['tenants'][t],event,[uid],priority,'Assessment / '+control)
     else:
         case = previous[1]
         db.execute("INSERT INTO review(incident,actor,body,at) VALUES(?,'scheduler',?,?)",
                    (case,canonical({'action':'assessment','result':verdict,'evidence':uid}),at))
-        if verdict != 'pass':
+        if verdict=='pass':
+            # A fresh proof after re-enrollment needs its own independent decision.
+            db.execute("UPDATE incident SET state='acknowledged',verifier=NULL WHERE id=? AND state='verified'",
+                       (case,))
+        else:
             # New adverse evidence invalidates previous verification, even during owner review.
             db.execute("""UPDATE incident SET p=min(p,?), due=min(due,?), updated=?,
                 state=CASE WHEN state='verified' THEN 'acknowledged' ELSE state END, verifier=NULL
@@ -201,6 +232,7 @@ def cycle(cfg, t, clock=now):
             return
         if plan['state']!='active' or plan['due']>at:
             return
+        verify(db,cfg,t)
         generation = plan['generation']+1
         run_id = digest([t,plan['id'],generation])
         results = [record(db,cfg,t,plan,run_id,asset,control,at)
@@ -266,3 +298,59 @@ def exposition(status):
     for result in ('pass','fail','unknown','deferred'):
         lines.append('cyberengine_assessment_checks{result="'+result+'"} '+str(counts[result]))
     return '\n'.join(lines)+'\n'
+
+
+def overview(db,scope,at,worker):
+    """Show only active, opted-in bindings. Previously accepted assessments remain historical."""
+    status = view(db,scope,at,worker)
+    counts = dict.fromkeys(('pass','fail','unknown','deferred'),0)
+    output = dict(state=status['state'],as_of=at,counts=counts,checks=[],trend=[],
+                  coverage_percent=None,failed_weight_percent=None,awaiting_review=0,overdue=0)
+    if status['state']!='active':
+        return output
+    plan = current(db)
+    output.update(expires=plan['expires'],generation=plan['generation'],next_due=plan['due'])
+    measured = {(r['control'],r['asset']):r for r in status['results']}
+    failed = weight = 0
+    for control,asset in targets(plan):
+        policy = POLICIES[control]
+        details = scope['assets'][asset]
+        row = measured.get((control,asset),{})
+        verdict,observed,reason = read_signal(db,plan,control,asset,at,consume=False)
+        if reason!='maintenance' and (not row or row['observed_at']!=observed or row['result']!=verdict):
+            # No credit for pending corrections or a new enrollment without a worker result.
+            verdict,reason = 'unknown','awaiting_evaluation'
+        elif verdict=='pass' and (not status['last_run'] or plan['due']<at):
+            verdict,reason = 'unknown','overdue_evaluation'
+        counts[verdict]+=1
+        case = db.execute('''SELECT i.id,i.state,i.due,i.p FROM control_case c
+            JOIN incident i ON c.incident=i.id WHERE c.control=? AND c.asset=? AND i.state!='closed' ''',
+            (control,asset)).fetchone()
+        factor = 2 if details['criticality']=='high' else 1
+        if verdict in ('pass','fail'):
+            weight+=factor
+            failed+=factor*int(verdict=='fail')
+        entry = dict(control=control,asset=asset,owner=details['owner'],label=policy['label'],
+                     provider=policy['profile'],result=verdict,reason=reason,observed_at=observed,
+                     priority=None,case=None,state=None,due=None,overdue=False,
+                     action=policy['review'] if verdict!='pass' else 'Continue scheduled review.')
+        if reason=='reported' and 'summary' in row:
+            entry.update(findings=row['summary']['findings'],urgent=row['summary']['urgent'],
+                         incomplete=row['summary']['incomplete'])
+        if case:
+            entry.update(case=case[0],state=case[1],due=case[2],priority=case[3],overdue=case[2]<at)
+            output['overdue']+=int(entry['overdue'])
+            if verdict=='pass':
+                output['awaiting_review']+=1
+                entry['action']='Owner closure required.' if case[1]=='verified' else 'Independent verification required.'
+        output['checks'].append(entry)
+    output['checks'].sort(key=lambda x:(x['priority'] or 3,x['due'] or 0,x['control'],x['asset']))
+    output['coverage_percent']=round(100*(counts['pass']+counts['fail'])/len(output['checks']),1)
+    if weight:
+        output['failed_weight_percent']=round(100*failed/weight,1)
+    recent=rows(db,'SELECT started,generation,results FROM assessment WHERE plan=? ORDER BY generation DESC LIMIT 12',plan['id'])
+    for run in reversed(recent):
+        tally = Counter(item['result'] for item in json.loads(run['results']))
+        output['trend'].append(dict(at=run['started'],generation=run['generation'],
+                                    counts={key:tally[key] for key in counts}))
+    return output

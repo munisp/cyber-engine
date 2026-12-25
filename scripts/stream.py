@@ -1,4 +1,4 @@
-"""Paced synthetic batches through two loopback TLS sessions and a clean API restart."""
+"""Paced synthetic batches through two loopback TLS sessions and two clean API restarts."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -12,7 +12,7 @@ from scripts.lab import Lab,require
 
 TENANTS = ('harbor','summit')
 SIZE = 50
-ROUNDS = 100
+ROUNDS = 200
 
 
 def exercise(lab):
@@ -43,17 +43,24 @@ def exercise(lab):
         return elapsed
 
     timings = []
+    restart_rows=[]
+    rejected=0
+    resumed_ledgers=0
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=2) as pool:
         for n in range(ROUNDS):
-            if n==ROUNDS//2:
+            if n in (ROUNDS//3,2*ROUNDS//3):
                 lab.stop('engine')
                 lab.engine()
                 for t in TENANTS:
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
+                    require(call(t,'custodian','audit')['head'],'audit after restart')
+                    resumed_ledgers+=1
                     invalid = [batch(t,-1)[0],batch(t,0)[0]]
                     call(t,'inventory','events',dict(events=invalid),409)
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'partial insert')
+                    rejected+=1
+                restart_rows.append(n*SIZE)
             futures = [pool.submit(publish,t,n) for t in TENANTS]
             timings.extend(f.result() for f in futures)
             time.sleep(max(0,started+(n+1)*.6-time.monotonic()))
@@ -70,8 +77,9 @@ def exercise(lab):
         require(call(t,'custodian','audit')['head'],'audit integrity')
     return dict(tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
         rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),p95_batch_ms=round(
-            sorted(timings)[len(timings)*95//100-1]*1000,2),clean_restarts=1,missing_or_extra_rows=0,
-        rejected_mixed_batches=2,tenant_denials=2,verified_ledgers=2)
+            sorted(timings)[len(timings)*95//100-1]*1000,2),clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
+        missing_or_extra_rows=0,
+        restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)
 
 
 if __name__=='__main__':

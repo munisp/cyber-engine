@@ -106,6 +106,8 @@ def verify(db, cfg, t):
     secret = key(cfg, t, 'audit')
     signed_events = set()
     signed_runs = set()
+    observation_tags = []
+    run_sequence = {}
     release_records = []
     for i,row in enumerate(db.execute('SELECT * FROM audit ORDER BY seq'),1):
         values = list(row)
@@ -118,6 +120,9 @@ def verify(db, cfg, t):
             release_records.append((tag,values[4]))
         if values[3] == 'assess':
             signed_runs.add(values[4])
+            run_sequence[values[4]]=i
+        if values[3]=='observation':
+            observation_tags.append((tag,values[4],i))
         prev = tag
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='release_review'").fetchone():
         actual = [(tag,digest(json.loads(body))) for tag,body in
@@ -126,14 +131,40 @@ def verify(db, cfg, t):
             raise ValueError('release history integrity')
     elif release_records:
         raise ValueError('missing release history')
+    consumed = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessment'").fetchone():
         for identifier,plan,stamp,generation,results in db.execute('SELECT * FROM assessment'):
             receipt = digest([identifier,stamp,json.loads(results)])
             if digest([t,plan,generation])!=identifier or receipt not in signed_runs:
                 raise ValueError('assessment history integrity')
             signed_runs.remove(receipt)
+            for item in json.loads(results):
+                if item['result']!='deferred':
+                    binding = (plan,item['control'],item['asset'])
+                    consumed[binding]=max(consumed.get(binding,0),run_sequence[receipt])
     if signed_runs:
         raise ValueError('missing assessment history')
+    # Reconstruct the latest accepted report and any failure still awaiting a worker.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='report_history'").fetchone():
+        history = db.execute('SELECT * FROM report_history ORDER BY rowid')
+        latest = {}
+        for row,(tag,ref,seq) in zip(history,observation_tags,strict=True):
+            body = json.loads(row[4])
+            binding = (body['enrollment'],body['control'],body['asset'])
+            if (binding!=tuple(row[:3]) or row[3]!=body['observed_at'] or
+                    tag!=row[5] or ref!=digest(body)):
+                raise ValueError('report history integrity')
+            pending = latest[binding][-1] if binding in latest else None
+            if body['result']=='fail' and seq>consumed.get(binding,0):
+                pending = row[3]
+            latest[binding]=(row[3],body['result'],ref,pending)
+        for binding,expected in latest.items():
+            saved = db.execute('SELECT at,verdict,witness,pending_failure FROM report WHERE plan=? AND control=? AND asset=?',
+                               binding).fetchone()
+            if saved is None or tuple(saved)!=expected:
+                raise ValueError('report projection integrity')
+    elif observation_tags:
+        raise ValueError('missing report history')
     for row in db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event'):
         uid, at, asset, principal, kind, source, received, body, tag = row
         e = json.loads(body)

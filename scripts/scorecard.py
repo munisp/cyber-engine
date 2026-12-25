@@ -96,6 +96,14 @@ def main(target):
     html_out += f"""<p>Of the {len(summary)} deliberately mixed test inputs, {totals['pass']} passed, {totals['fail']} failed and {totals['unknown']} were unknown. The failed controls test whether the service can identify issues. All results apply to synthetic tenants.</p>
     <table><thead><tr><th>Check</th><th>Initial result</th><th>Interpretation</th></tr></thead><tbody>"""
     notes = {
+        'image-inventory':'Two duplicate Trivy rows represented one high-severity item.',
+        'package-review':'The Grype extract contained one low-severity package match.',
+        'exposure-review':'A completed Greenbone export contained a high-severity result.',
+        'findings-review':'The DefectDojo export was incomplete. The worker withheld a pass.',
+        'cloud-findings':'One ScoutSuite service control had a flagged item.',
+        'dependency-review':'The supplied project metrics reported no open dependency findings.',
+        'infrastructure-review':'The Checkov example completed with one passing check.',
+        'cloud-controls':'The Prowler example reported a passing policy check.',
         'misp-attribute':'The synthetic attribute lacked an explicit deletion flag.',
         'indicator-lifetime':'The synthetic STIX indicator covered the freshness interval.',
         'restore-report':'A synthetic Velero record reported partial failure.',
@@ -110,10 +118,10 @@ def main(target):
         color = {'pass':'#006359','fail':'#962a38','unknown':'#8a4800','deferred':'#345568'}[outcome]
         explanation = notes.get(control,'An event was received within the coverage window.' if control.endswith('reporting') else 'The test attestation met this policy.')
         html_out += f'<tr><td>{escape(control.replace("-"," ").capitalize())}</td><td style="color:{color}"><strong style="color:inherit;font-size:14px">{outcome.upper()}</strong></td><td>{explanation}</td></tr>'
-    html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. Revoking the plan blocked new collection. The second tenant stayed disabled. Eleven report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
+    html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. Revoking the plan blocked new collection. The second tenant stayed disabled. Nineteen report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/assessments.md">Enrollment and workflow guide</a></p>
     <h2>Fixture and recovery test details</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
-<p>Across two synthetic tenants, {stream['batches']} paced batches delivered {stream['rows_per_tenant']} events per tenant in {stream['duration_seconds']} seconds with one clean API restart. The 95th percentile batch duration was {stream['p95_batch_ms']} ms. Both ledgers verified.</p>
+<p>Across two synthetic tenants, {stream['batches']} paced batches delivered {stream['rows_per_tenant']} events per tenant in {stream['duration_seconds']} seconds with {stream['clean_restarts']} clean API restarts. The 95th percentile batch duration was {stream['p95_batch_ms']} ms. Both ledgers verified.</p>
 <p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. The separate fixture run used local test responses for provider endpoints.</p>
 <h2 id="limits">Release conditions</h2>
 <p>All {decisions['examined_locally']} evidence reviews were exercised with separate synthetic owner and reviewer identities. Zero gates received production acceptance. The service rejected an outdated decision and kept the second tenant independent.</p>
