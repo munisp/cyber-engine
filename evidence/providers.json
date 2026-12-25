@@ -21,7 +21,15 @@
       "review_cases": 1,
       "revoked_grant": 403,
       "revoked_report": 404,
-      "scheduled": true
+      "scheduled": true,
+      "signed_queue": {
+        "child_exit": 74,
+        "committed_before_exit": true,
+        "history_rows": 1,
+        "receipt_linked": true,
+        "reconciled": "duplicate",
+        "revoked_before_read": true
+      }
     },
     "opencti": {
       "audit_verified": true,
@@ -39,7 +47,15 @@
       "review_cases": 0,
       "revoked_grant": 403,
       "revoked_report": 404,
-      "scheduled": true
+      "scheduled": true,
+      "signed_queue": {
+        "child_exit": 74,
+        "committed_before_exit": true,
+        "history_rows": 1,
+        "receipt_linked": true,
+        "reconciled": "duplicate",
+        "revoked_before_read": true
+      }
     },
     "velero": {
       "audit_verified": true,
@@ -61,7 +77,15 @@
       "review_cases": 1,
       "revoked_grant": 403,
       "revoked_report": 404,
-      "scheduled": true
+      "scheduled": true,
+      "signed_queue": {
+        "child_exit": 74,
+        "committed_before_exit": true,
+        "history_rows": 1,
+        "receipt_linked": true,
+        "reconciled": "duplicate",
+        "revoked_before_read": true
+      }
     },
     "wazuh": {
       "audit_verified": true,
@@ -84,7 +108,15 @@
       "review_cases": 1,
       "revoked_grant": 403,
       "revoked_report": 404,
-      "scheduled": true
+      "scheduled": true,
+      "signed_queue": {
+        "child_exit": 74,
+        "committed_before_exit": true,
+        "history_rows": 1,
+        "receipt_linked": true,
+        "reconciled": "duplicate",
+        "revoked_before_read": true
+      }
     }
   },
   "customer_acceptance": "pending",

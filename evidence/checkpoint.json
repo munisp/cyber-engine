@@ -1,21 +1,21 @@
 {
   "evidence_sha256": {
-    "evidence/acceptance.csv": "4be93c614557ebc7b91ef69976cfc7b7ea6207ce99c8dd0970d0cc5eb066fea7",
+    "evidence/acceptance.csv": "c8fd14abf158dec556138a5b3db33108f27bba97f9bc7c923dc65e93fc493dd5",
     "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
     "evidence/enterprise.layer.json": "d479c207c669e2db7ea5045eee3b3b3885ba212b28f01b0e8f74513fc3980181",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "720f59f1b5e0eb78f5740a9fc011ee6e5366846eb1517c7fc6939c8cb0075440",
+    "evidence/loopback.json": "48b1a67da7549afe544a62ed642b3461752cd016d148c63ea62c927b45087468",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
-    "evidence/providers.json": "62ccdfe49d45f97d3c3c02164616a7aee43e86fc0d86db94bc4ae205b99e1e06",
-    "evidence/regression.txt": "e0e9628cbd2c86cf467eef28ae818fc33d8bd11893ad902c5f6628df7b7696af",
-    "evidence/resilience.json": "83a99c92239b6066e04f8518d192af7427bbd3a50cd6b66c6be9a6b68140e826",
+    "evidence/providers.json": "259365a187e79ec7d155668c8852319ca82828fd43fe3cd79f80fb01941b7cc3",
+    "evidence/regression.txt": "c053dba27d2cdf0d9f0eafb32304142a565b435a141979a5d8ce239d3c7ebe34",
+    "evidence/resilience.json": "10577e9f6710a52f33e67892bd001aa1e0887b230130424324f737791170dd81",
     "evidence/services.json": "a760e610ecf2cd713bfa5d88b7cd353527af965fc73a81293d4235a4322779fb",
-    "evidence/stream.json": "81709d1d59b8ac85fae787b03be9ab9e5ae54ca0d092072bc18f0974112e73f0"
+    "evidence/stream.json": "fe3e9d0ace1f45238dc7f54c973d9090db901af9c84c2da9e9f353c454ff2d97"
   },
   "scope": "isolated staging",
-  "source_files": 139,
-  "source_sha256": "4df63a5f61daed4d854ab41f563260ca12782efde0c46168994242802809d4de",
+  "source_files": 144,
+  "source_sha256": "af5d4f87ed9bcea48c17c3950432b5e1dd03a0ebd76295c34fe26c2f4689913d",
   "version": 1
 }

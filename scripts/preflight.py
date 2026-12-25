@@ -48,7 +48,14 @@ def check_providers(report):
         row = checks[name]
         require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
-                           'revoked_grant','revoked_report'})
+                           'revoked_grant','revoked_report','signed_queue'})
+        queue=row['signed_queue']
+        require(set(queue)=={'child_exit','committed_before_exit','history_rows','receipt_linked',
+                             'reconciled','revoked_before_read'})
+        require(integers([queue['child_exit'],queue['history_rows']]) and
+                queue['child_exit']==74 and queue['history_rows']==1 and
+                queue['committed_before_exit'] is True and queue['receipt_linked'] is True and
+                queue['revoked_before_read'] is True and queue['reconciled']=='duplicate')
         require(row['control']==control and row['result']==verdict and
                 row['scheduled'] is True and row['audit_verified'] is True and row['relay_blocked_before_read'] is True and
                 row['replay_after_restart']=='duplicate' and

@@ -266,6 +266,22 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_rehashed_queue_claims(self):
+        from scripts.preflight import inspect
+        name='evidence/providers.json'
+        original=self.data[name]
+        for service in ('wazuh','opencti','misp','velero'):
+            for field,value in [('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
+                                ('reconciled','accepted'),('history_rows',True),('history_rows',2),
+                                ('revoked_before_read',False)]:
+                with self.subTest(service=service,field=field):
+                    report=json.loads(original)
+                    report['checks'][service]['signed_queue'][field]=value
+                    self.data[name]=json.dumps(report).encode()
+                    self.seal()
+                    with self.assertRaises(ValueError):
+                        inspect(self.data)
+
     def test_both_delivery_paths_required(self):
         from scripts.preflight import inspect
         path = 'evidence/services.json'

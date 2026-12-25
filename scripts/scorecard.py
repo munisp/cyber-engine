@@ -88,7 +88,7 @@ def main(target):
     html_out += f'''</tbody></table></details>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/mitre.md">Assessment method and sources</a> &nbsp; / &nbsp; <a href="https://attack.mitre.org/software/S9069/">MITRE S9069</a> &nbsp; / &nbsp; <a href="https://ctid.mitre.org/projects/cti-blueprints/">CTI Blueprints</a></p>
     <h2 id="services">{components} components exercised locally</h2>
-    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. All three flagged observations opened review cases. No customer systems participated.</p>
+    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. All three flagged observations opened review cases. Each of four signed deliveries recovered a lost receipt with one observation in tenant history. No customer systems participated.</p>
     <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''
     for row in live:
         html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in row)+'</tr>'

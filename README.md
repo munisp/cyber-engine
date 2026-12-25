@@ -28,6 +28,8 @@ Run `make full` on a provisioned disposable host for the base suite, detection t
 
 Owners can enroll specific assets for 23 recurring checks. Nineteen use existing security or inventory reports and four monitor evidence freshness. The service opens review cases, records follow-up evidence and pauses on scope changes. No customer network is contacted. The scheduler runs with the service and defaults to disabled until enrollment.
 
+The [signed queue](ops/signed-queue.md) supports ordered delivery and receipt recovery for 19 completed-report formats.
+
 The [signed intake and dashboard guide](ops/posture.md) covers eight additional extract formats, including cloud, dependency, container and case-management reports. These are local file adapters. A tenant can review failed checks, evidence gaps, outstanding fixes and the last 12 evaluations. The interactive offline dashboard contains no credentials, external resources or network actions.
 
 ## Measurement integrity

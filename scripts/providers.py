@@ -3,6 +3,15 @@ import json
 import os
 from pathlib import Path
 import ssl
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from scripts.signed_queue import step,GENESIS
+from scripts.receipt_review import reconcile
+from hashlib import sha256
+from cyberengine.store import canonical,digest,load,txn
 import tempfile
 
 import httpx
@@ -62,10 +71,46 @@ def exercise(lab,home,service,control,asset,expected):
 
     require(report['result']==expected,control+' observation '+report['result'])
     api(actor,'assessment-report',report,'summit',403)
-    require(forward()==dict(accepted=True,duplicate=False),'first delivery')
+    # Sign the exact completed upstream export and lose the local receipt on purpose.
+    binding=['harbor',enrollment,control,asset]
+    inbox,state=lab.root/'inbox',lab.root/'journal'
+    inbox.mkdir(mode=0o700)
+    state.mkdir(mode=0o700)
+    signer=Ed25519PrivateKey.generate()
+    pin=lab.root/'pin'
+    pin.write_bytes(signer.public_key().public_bytes_raw())
+    packet=canonical(json.loads(export.read_bytes())|dict(
+        sequence=1,previous=GENESIS,enrollment=enrollment)).encode()
+    (inbox/'00000001.sig').write_bytes(signer.sign(packet))
+    (inbox/'00000001.json').write_bytes(packet)
+    crash=subprocess.run([sys.executable,'-m','scripts.queue_interruption'],
+        input=json.dumps(dict(root=str(lab.root),binding=binding,port=lab.api.split(':')[-1])).encode(),
+        timeout=40,capture_output=True)
+    require(crash.returncode==74,'no confirmed interruption')
+    def pending():
+        with closing(sqlite3.connect(state/'delivery.sqlite')) as db:
+            rows=db.execute('SELECT seq,observation,receipt,duplicate FROM delivery').fetchall()
+        require(len(rows)==1 and rows[0][:2]==(1,digest(report)),'local observation digest')
+        return rows[0][2:]
+    require(pending()==(None,None),'pending receipt must survive child exit')
+    def resume():
+        with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
+                          trust_env=False,timeout=10) as client:
+            return step(client,binding,token,pin,inbox,state)
     lab.stop('engine')
     lab.engine()
+    require(resume()==dict(state='duplicate',sequence=1),'duplicate not reconciled')
+    tag,duplicate=pending()
+    require(duplicate==1 and tag,'no durable receipt')
+    checked=reconcile(load(lab.path),binding,signer.public_key().public_bytes_raw(),
+                      state,1,sha256(packet).hexdigest())
+    require(resume()==dict(state='waiting',sequence=2),'journal did not advance')
     require(forward()==dict(accepted=False,duplicate=True),'durable replay')
+    with txn(load(lab.path),'harbor',False) as db:
+        stored=db.execute('SELECT body FROM report_history').fetchall()
+        require(len(stored)==1 and json.loads(stored[0][0])==report,'exact stored observation')
+        require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND tag=?",
+                           (tag,)).fetchone()[0]==1,'missing audit receipt')
     def measured():
         rows = api('analyst','assessment-status')['results']
         return len(rows)==1 and rows[0]['reason']=='reported' and all(
@@ -79,6 +124,13 @@ def exercise(lab,home,service,control,asset,expected):
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
     export.unlink()
+    pin.unlink()
+    try:
+        resume()
+    except PermissionError:
+        pass
+    else:
+        raise RuntimeError('queue ignored revocation')
     try:
         forward()
     except PermissionError:
@@ -88,7 +140,10 @@ def exercise(lab,home,service,control,asset,expected):
     require(api('custodian','audit')['head'],'audit integrity')
     return dict(provider=facts,scheduled=True,control=control,result=report['result'],review_cases=len(cases),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
-                revoked_grant=403,revoked_report=404,audit_verified=True)
+                revoked_grant=403,revoked_report=404,audit_verified=True,
+                signed_queue=dict(child_exit=crash.returncode,committed_before_exit=True,
+                    reconciled='duplicate',history_rows=len(stored),receipt_linked=checked==1,
+                    revoked_before_read=True))
 
 
 def main():
