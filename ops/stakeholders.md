@@ -81,3 +81,5 @@ The HTTPS exercise rehearses all roles automatically with synthetic accounts. A 
 Create fresh disposable lab state for this revision. Earlier unsealed task registers cannot support these reviews. The service preserves old records and fails closed on those views. Do not overwrite a database to migrate customer state. A production migration needs a reviewed evidence transfer and an independent anchor.
 
 Before real onboarding, obtain signed scope, data handling terms and escalation contacts. Integrate the organization's identity provider, enforce real MFA, automate deprovisioning and review privileged roles independently. Prove availability, recovery, credential custody and provider isolation. Follow the [eight release conditions](release-hold.md). No action in this workflow can authorize a deployment.
+
+For the separate browser exercise with a disposable Keycloak realm and application TOTP, follow the [console guide](assurance.md).

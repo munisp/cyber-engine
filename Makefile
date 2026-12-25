@@ -60,3 +60,12 @@ resilience:
 	@test -n "$(SVC)"
 	PATH="$(SVC)/bin:$(SVC)/debs/usr/lib/postgresql/17/bin:$(SVC)/debs/usr/bin:$$PATH" \
 	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.resilience
+
+.PHONY: desk desk-demo
+desk:
+	@test -n "$(SVC)"
+	$(PYTHON) -m scripts.desk_lab
+
+desk-demo:
+	@test -n "$(SVC)"
+	$(PYTHON) -m scripts.desk_lab --interactive

@@ -1,0 +1,275 @@
+"""Native Chromium and Keycloak exercise. Synthetic identities, pinned local TLS, no customer routes."""
+
+import os
+import time
+from base64 import b64encode
+from hashlib import sha256
+from urllib.parse import urlsplit
+
+from cryptography import x509
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from playwright.sync_api import expect, sync_playwright
+
+from assurance.portal import otp
+from cyberengine.store import now
+from scripts.lab import require, wait
+
+
+def browser_for(p, lab):
+    key = x509.load_pem_x509_certificate(lab.ca.read_bytes()).public_key()
+    pin = b64encode(
+        sha256(key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).digest()
+    ).decode()
+    return p.chromium.launch(
+        executable_path=os.environ.get("DESK_CHROMIUM"),
+        args=[
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-gpu",
+            "--ignore-certificate-errors-spki-list=" + pin,
+        ],
+    )
+
+
+def login(browser, lab, kc, user, credentials, negative=False):
+    c = browser.new_context(service_workers="block")
+    permitted = {lab.api, kc}
+
+    def bound(route):
+        u = urlsplit(route.request.url)
+        if u.scheme + "://" + u.netloc in permitted:
+            route.continue_()
+        else:
+            route.abort()
+
+    c.route("**/*", bound)
+    page = c.new_page()
+    page.set_default_timeout(12000)
+    page.goto(lab.api)
+    page.get_by_text("Sign in with Keycloak").click()
+    password, key = credentials[user]
+    page.locator("#username").fill(user)
+    page.locator("#password").fill(password)
+    page.locator("#kc-login").click()
+    code = page.locator("input[name=code]")
+    code.wait_for()
+    if now() % 30 >= 28:
+        time.sleep(3)
+    value = otp(key).generate(now()).decode()
+    if negative:
+        code.fill(str((int(value) + 1) % 1000000).zfill(6))
+        with page.expect_response(lambda r: r.url == lab.api + "/desk") as denied:
+            page.locator("#factor button").click()
+        require(denied.value.status == 401, "invalid factor")
+        expect(page.locator("#status")).to_contain_text("rejected")
+    code.fill(value)
+    page.locator("#factor button").click()
+    page.locator("#org").wait_for()
+    page.locator("h1").wait_for()
+    return page
+
+
+def click(page, label):
+    page.get_by_role("button", name=label, exact=True).first.click()
+
+
+def post(page, op, tenant, data):
+    return page.evaluate(
+        """async ([op,tenant,data])=>{
+      const session=await (await fetch('/session')).json();
+      const r=await fetch('/desk',{method:'POST',headers:{'X-CSRF':session.csrf,
+        'Content-Type':'application/json'},body:JSON.stringify({op,tenant,data})});
+      return [r.status,await r.json()]
+    }""",
+        [op, tenant, data],
+    )
+
+
+def exercise(lab, credentials, kc, plan):
+    from cyberengine.stakeholders import latest
+    from cyberengine.store import load, txn, verify
+    from scripts.desk_lab import request, server
+
+    with sync_playwright() as p:
+        browser = browser_for(p, lab)
+        try:
+            admin = login(browser, lab, kc, "admin", credentials, True)
+            require(post(admin, "overview", "harbor", {})[0] == 403, "admin data boundary")
+            require(post(admin, "stakeholder-status", "summit", {})[0] == 403, "tenant boundary")
+            admin.locator('#invite-0 input[value="7"]').check()
+            click(admin, "Invite")
+            expect(admin.locator("section").first).to_contain_text("invited")
+            owner = login(browser, lab, kc, "owner", credentials)
+            csrf = owner.evaluate("""async ()=>(await fetch('/desk',{method:'POST',
+                headers:{'Content-Type':'application/json'},body:'{}'})).status""")
+            require(csrf == 403, "missing CSRF token")
+            code, r = post(owner, "overview", "harbor", {})
+            require(code == 200, "owner overview")
+            doc = r["data"]
+            require(
+                doc["summary"]["score"] is not None
+                and doc["benchmark"]["size"] == 24
+                and len(doc["domains"]) == 16
+                and len(doc["references"]) == 4,
+                "scope",
+            )
+            click(owner, "Portfolio")
+            expect(owner.locator("tbody tr")).to_have_count(2)
+            expect(owner.locator("tbody tr").last).to_contain_text("disabled")
+            click(owner, "Access")
+            click(owner, "Approve")
+            expect(owner.locator("section").first).to_contain_text("approved")
+            member = login(browser, lab, kc, "member-1", credentials)
+            click(member, "Accept")
+            expect(member.locator("section").first).to_contain_text("active")
+            click(member, "Assigned")
+            expect(member.locator("section h2")).to_have_text("Identity and access")
+            require(post(member, "overview", "harbor", {})[0] == 403, "member data boundary")
+            admin.once("dialog", lambda dialog: dialog.accept())
+            with admin.expect_response(lambda r: r.url == lab.api + "/desk") as rejected:
+                click(admin, "Withdraw")
+            require(rejected.value.status == 409, "stale invitation")
+            # The nomination tag is stale after approval and acceptance.
+            expect(admin.locator("#status")).to_contain_text("changed")
+            click(admin, "Refresh")
+            admin.once("dialog", lambda dialog: dialog.accept())
+            click(admin, "Withdraw")
+            expect(admin.locator("section").first).to_contain_text("revoked")
+            require(post(member, "capability-board", "harbor", {})[0] == 403, "withdrawal")
+            click(owner, "Impact")
+            click(owner, "Save scenario")
+            expect(owner.locator("#screen")).to_contain_text("$500.00")
+            click(owner, "Controls")
+            expect(owner.locator("details")).to_have_count(4)
+            owner.locator("#org").select_option("summit")
+            expect(owner.locator("#screen")).to_contain_text("disabled")
+            click(owner, "Scope")
+            owner.locator('input[value="access-policy|app"]').check()
+            click(owner, "Authorize plan")
+            click(owner, "Pause")
+            click(owner, "Resume")
+            owner.once("dialog", lambda dialog: dialog.accept())
+            click(owner, "Revoke")
+            expect(owner.locator("#plan")).to_be_visible()
+            owner.locator("#org").select_option("harbor")
+            expect(owner.locator("#screen")).to_contain_text("Security posture")
+            analyst = login(browser, lab, kc, "analyst", credentials)
+            reviewer = login(browser, lab, kc, "reviewer", credentials)
+
+            def decision(page, action, expected):
+                click(page, "Risks")
+                item = page.locator("details").filter(has_text="Access policy decision")
+                item.locator("summary").click()
+                if action == "Close case":
+                    page.once("dialog", lambda dialog: dialog.accept())
+                item.get_by_role("button", name=action, exact=True).click()
+                if expected:
+                    expect(item).to_contain_text(expected)
+                else:
+                    expect(item).not_to_contain_text("verified · Due")
+                    expect(item.locator("summary")).to_contain_text("pass")
+
+            decision(analyst, "Acknowledge", "acknowledged")
+            request(
+                lab,
+                "identity",
+                "assessment-report",
+                dict(
+                    enrollment=plan,
+                    control="access-policy",
+                    asset="app",
+                    observed_at=now(),
+                    result="pass",
+                ),
+            )
+
+            def resolved():
+                status = request(lab, "reviewer", "assessment-status")
+                return any(
+                    x["control"] == "access-policy" and x["result"] == "pass"
+                    for x in status["results"]
+                )
+
+            wait(resolved, "corrective observation", 15)
+            decision(reviewer, "Verify evidence", "verified")
+            decision(owner, "Close case", None)
+            require(
+                all(
+                    i["control"] != "access-policy" or not i["case"]
+                    for i in request(lab, "owner", "assessment-overview")["checks"]
+                ),
+                "case remains open",
+            )
+
+            def ready_report():
+                doc = post(owner, "overview", "harbor", {})[1]["data"]
+                return doc["report"] and doc["report"]["generation"] == doc["generation"]
+
+            wait(ready_report, "current summary", 15)
+            click(owner, "Report")
+            expect(owner.locator("#screen")).to_contain_text("Audit receipt")
+            require(owner.pdf().startswith(b"%PDF"), "print")
+            details = post(owner, "overview", "harbor", {})[1]["data"]
+            require(
+                details["scenario"]["estimate"]["net_benefit_usd"] == 500
+                and len(details["trend"]) >= 2
+                and details["report"]["receipt"],
+                "accountability",
+            )
+            require(
+                post(owner, "portfolio", "harbor", {})[1]["data"]["tenant"] == "harbor", "portfolio"
+            )
+            click(owner, "Overview")
+            expect(owner.locator("h1")).to_have_text("Security posture")
+            owner.set_viewport_size({"width": 390, "height": 820})
+            require(
+                owner.evaluate("document.documentElement.scrollWidth<=innerWidth"), "narrow layout"
+            )
+            click(owner, "Sign out")
+            expect(owner.locator('a[href="/login"]')).to_be_visible()
+            require(post(owner, "overview", "harbor", {})[0] == 401, "logout")
+            lab.stop("desk")
+            server(lab)
+            restart = post(reviewer, "overview", "harbor", {})[0]
+            require(restart == 401, "restart did not invalidate browser session")
+            cfg = load(lab.path)
+            with txn(cfg, "harbor", False) as db:
+                verify(db, cfg, "harbor")
+                report = latest(db, "board_report")[plan]
+                scenario = latest(db, "loss_model")[plan]
+                require(
+                    report["tag"] == details["report"]["receipt"]
+                    and scenario["tag"] == details["scenario"]["tag"],
+                    "restart receipts",
+                )
+            require(
+                request(lab, "owner", "assessment-status")["enrollment"] == plan, "enrollment recovery"
+            )
+            return dict(
+                restart_session=restart,
+                receipts_recovered=2,
+                scope="isolated synthetic browser",
+                identity="Keycloak 26.4.7",
+                second_factor="TOTP",
+                invalid_code=401,
+                csrf=csrf,
+                accounts=5,
+                tenant_denial=403,
+                member_denial=403,
+                withdrawal=403,
+                stale_withdrawal=409,
+                logout=401,
+                packages=len(doc["references"]),
+                capabilities=len(doc["domains"]),
+                checks=len(doc["controls"]),
+                coverage=doc["summary"]["coverage"],
+                score=doc["summary"]["score"],
+                synthetic_peers=doc["benchmark"]["size"],
+                case="verified then closed",
+                report_printed=True,
+                scenario_net_usd=details["scenario"]["estimate"]["net_benefit_usd"],
+                production="held",
+                customer_acceptance="pending",
+            )
+        finally:
+            browser.close()

@@ -4,13 +4,13 @@ Event management|Two tenant streams, three Kafka brokers with measured leader lo
 Endpoint protection|osquery file permission checks, local change detection and Wazuh Indexer SCA readback with signed report recovery|Live endpoint agent management and containment
 Network monitoring|Suricata EVE alert and Zeek flow derived from one offline packet|Live sensors and flow-loss measurements
 Web and API protection|Coraza HTTPS marker rule, OPA decision, temporary local receipt and rollback|Managed policy deployment, false-positive measurement and rollback
-Identity and access|Keycloak collector key overlap and retirement, disabled collector denial and time-bound stakeholder approval|Managed identity federation, real human MFA, controlled key rotation and custody
+Identity and access|Keycloak collector key overlap and retirement, disabled collector denial and scoped browser approval with local password and TOTP verification|Managed identity federation, real human MFA, controlled key rotation and custody
 Credential protection|OpenBao versioned secret, scoped token revocation and inert Gitleaks marker|Managed key custody and downstream credential turnover
 Supply chain|Syft CycloneDX inventory, signed Dependency-Track and Grype samples, scoped replacements|Trusted build provenance and actual deployment inventory
 Container defense|Kubernetes API server with etcd, Falco audit processing, Kyverno CLI policy and a Trivy report extract|Live workload runtime and admission enforcement
 Database controls|PostgreSQL row security, pgAudit, export checks and synchronous standby promotion with tenant reconciliation|Managed database failover, change control and verified audit coverage
 Behavior analytics|Four time-bounded cross-source rules, late event handling|Workload baselines and measured detection quality
-Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
+Analyst assistance|Synthetic naïve Bayes queue suggestion, human correction and advisory nearest-neighbor risk explanations|Validated recommendations with operational performance criteria
 Workflow orchestration|OPA approvals, local escalation, Kafka leader loss, consumer replay and Temporal worker replacement|Multi-host failover and approved remote effects
 Investigation and recovery|Signed audit checkpoints, encrypted snapshots, restic recovery, PostgreSQL standby promotion and Velero status|Managed recovery, independent custody, external reconciliation and business drills
-Governance|Scoped capability board, signed staging review packets, 32 test-linked retests and mandatory hold|Independent approval, customer terms and organizational acceptance
+Governance|Evidence scores, risk ownership, recurring executive reports, selected framework mappings, signed staging review packets, 32 test-linked retests and mandatory hold|Independent approval, customer terms and organizational acceptance

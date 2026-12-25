@@ -1,6 +1,6 @@
 """Render an offline acceptance snapshot from actual local test results."""
 from pathlib import Path
-from scripts.preflight import check_providers,check_delivery,check_resilience
+from scripts.preflight import check_providers,check_delivery,check_resilience,check_console
 import csv, re, json, html, sys
 p = Path
 
@@ -48,6 +48,8 @@ def main(target):
     if (decisions['release']!='held' or decisions['production_accepted']!=0 or
             decisions['examined_locally']!=len(r['readiness']['pending'])):
         raise ValueError('inconsistent release hold')
+    desk=json.loads(p('evidence/desk.json').read_text())
+    check_console(desk)
     check_delivery(native['delivery'])
     check_providers(json.loads(p('evidence/providers.json').read_text()))
     if cluster['workloads']!=0:
@@ -87,6 +89,11 @@ def main(target):
         html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in [row['domain'].upper(),row['topic'],', '.join(row['attack']) or 'Context only',', '.join(row['d3fend'])])+'</tr>'
     html_out += f'''</tbody></table></details>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/mitre.md">Assessment method and sources</a> &nbsp; / &nbsp; <a href="https://attack.mitre.org/software/S9069/">MITRE S9069</a> &nbsp; / &nbsp; <a href="https://ctid.mitre.org/projects/cti-blueprints/">CTI Blueprints</a></p>
+    <h2>Continuous risk and assurance</h2>
+    <p>The separate Chromium and Keycloak exercise used {desk['accounts']} synthetic accounts.
+    Before remediation, the browser fixture scored {desk['score']} out of 100 with {desk['coverage']}% coverage
+    across {desk['checks']} enrolled pairs. These figures concern one synthetic portfolio. They do not grade the product or a real organization.
+    A restart retained both audit receipts and invalidated the browser session.</p>
     <h2 id="services">{components} components exercised locally</h2>
     <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. All three flagged observations opened review cases. Each of four signed deliveries recovered a lost receipt with one observation in tenant history. No customer systems participated.</p>
     <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''

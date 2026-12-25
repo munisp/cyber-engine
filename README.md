@@ -1,6 +1,12 @@
-# Cyber Engine
+# Cyber Engine · Continuous Cybersecurity Risk and Assurance
 
 An Apache-2.0 defensive security service for isolated local staging. The project connects inventory, identity, runtime, storage and network events to scoped investigations, approval decisions and recovery evidence. All data used in the included exercise is synthetic or derived from local test files and package metadata. Production and customer acceptance are pending.
+
+## Risk and assurance console
+
+Use the [console guide](ops/assurance.md) for the local browser workflow. Review evidence coverage, five weighted dimensions, a scoped risk register, trends, four selected framework mappings and stakeholder assignments. Model an outage, compare with a synthetic peer group and print an executive report. A local advisory model suggests a review path. The risk owner retains control of scope and closure.
+
+After preparing the isolated Keycloak distribution, run `make desk-demo` for interactive staging or `make desk` for the automated Chromium exercise. This is an optional local console. No hosted service, real accounts or customer data are required.
 
 ## Stakeholder onboarding
 

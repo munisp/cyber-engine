@@ -214,6 +214,20 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect(self.data)
 
+    def test_rehashed_console_claims(self):
+        from scripts.preflight import inspect
+        name='evidence/desk.json'
+        baseline=json.loads(self.data[name])
+        for key,value in [('production','approved'),('customer_acceptance','accepted'),
+                          ('restart_session',200),('receipts_recovered',1),('csrf',200),
+                          ('invalid_code',200),('report_printed',1),('coverage',100),
+                          ('score',100),('synthetic_peers',0),('member_denial',200)]:
+            with self.subTest(key=key):
+                self.data[name]=json.dumps(baseline|{key:value}).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
+
     def test_wrong_test_class_cannot_back_a_task(self):
         from scripts.preflight import inspect
         path='evidence/regression.txt'

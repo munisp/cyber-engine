@@ -1,0 +1,24 @@
+control,capability,dimension,NIST CSF 2.0,CIS v8.1,ISO 27001 Annex A 2022,HIPAA Security Rule
+endpoint-baseline,4,Prevent,PR.PS-01,4,8.9,164.310(c)
+host-configuration,4,Prevent,PR.PS-01,4,8.9,164.308(a)(1)
+workload-policy,10,Prevent,PR.PS-01,4,8.9,164.308(a)(1)
+access-policy,7,Prevent,PR.AA-05,6,5.15,164.312(a)
+backup-current,15,Recover,PR.DS-11,11,8.13,164.308(a)(7)
+sbom-inventory,9,Govern,ID.AM-02,2,5.9,164.308(a)(1)
+cloud-compliance,16,Govern,GV.OV-03,4,5.36,164.308(a)(8)
+build-policy,9,Prevent,PR.PS-06,16,8.29,
+network-reporting,5,Detect,DE.CM-01,13,8.16,164.312(b)
+database-reporting,11,Detect,PR.PS-04,8,8.15,164.312(b)
+gateway-reporting,6,Detect,DE.CM-09,8,8.16,164.312(b)
+storage-reporting,3,Detect,PR.PS-04,8,8.15,164.312(b)
+restore-report,15,Recover,RC.RP-05,11,8.13,164.308(a)(7)
+misp-attribute,2,Detect,ID.RA-02,13,5.7,
+indicator-lifetime,2,Detect,ID.RA-02,13,5.7,
+dependency-review,9,Exposure,ID.RA-01,7,8.8,164.308(a)(1)
+image-inventory,10,Exposure,ID.RA-01,7,8.8,164.308(a)(1)
+package-review,9,Exposure,ID.RA-01,7,8.8,164.308(a)(1)
+infrastructure-review,10,Prevent,PR.PS-01,4,8.9,164.308(a)(1)
+cloud-controls,16,Govern,GV.OV-03,4,5.36,164.308(a)(8)
+cloud-findings,1,Exposure,ID.RA-01,7,8.8,164.308(a)(1)
+findings-review,14,Exposure,ID.RA-06,7,8.8,164.308(a)(1)
+exposure-review,1,Exposure,ID.RA-01,7,8.8,164.308(a)(1)

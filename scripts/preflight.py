@@ -112,6 +112,19 @@ def check_resilience(report):
             and monitor['repeated_outage_suppressed'] is True and monitor['external_delivery'] is False)
 
 
+def check_console(report):
+    # Expected outcomes for the fixed 23-check browser fixture, before remediation.
+    # Compare canonical JSON to avoid accepting booleans as counts.
+    expected=dict(scope='isolated synthetic browser',identity='Keycloak 26.4.7',second_factor='TOTP',
+                  accounts=5,invalid_code=401,csrf=403,tenant_denial=403,member_denial=403,
+                  withdrawal=403,stale_withdrawal=409,logout=401,restart_session=401,
+                  receipts_recovered=2,case='verified then closed',report_printed=True,
+                  capabilities=len(LINKS),checks=len(POLICIES),packages=4,synthetic_peers=24,
+                  coverage=round(100*19/23,1),score=54.5,scenario_net_usd=500,
+                  production='held',customer_acceptance='pending')
+    require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
+
+
 def inspect(files):
     verify(files)
 
@@ -167,6 +180,7 @@ def inspect(files):
     require(services['production']=='held' and services['customer_acceptance']=='pending')
     check_delivery(services['delivery'])
     check_providers(report('providers'))
+    check_console(report('desk'))
     check_resilience(report('resilience'))
     cluster = report('cluster')
     require(cluster['workloads']==0 and cluster['rbac_denial']==cluster['cross_tenant']==403
