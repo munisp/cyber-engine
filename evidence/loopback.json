@@ -1,4 +1,11 @@
 {
+  "custody": {
+    "local_packets": 8,
+    "distinct_keys_required": true,
+    "audit_prefix_checked": true,
+    "independent_custody": false,
+    "production_approved": false
+  },
   "stakeholders": {
     "assigned": [
       7,
@@ -218,7 +225,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000468,
+    "restore_seconds": 0.000319,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -249,7 +256,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "2372a3342f55ab9ac85da4b4f1968330a72a67c143e3a2ccbc401a511ebf3305",
+    "scope_version": "adf59f57b7a915a939c164f0ccd99d01160c00343f15ac57f4e649ca2cb22bf8",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -258,7 +265,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 96.6,
+    "p95_ms": 58.36,
     "errors": 0
   }
 }

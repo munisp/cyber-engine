@@ -10,10 +10,10 @@ ARTIFACTS = {
     'client_scope':('acceptance.csv',),
     'real_sources':('services.json','cluster.json','providers.json','mitre.json'),
     'security_review':('regression.txt','frameworks.json'),
-    'availability':('stream.json','services.json'),
-    'operations':('acceptance.csv','loopback.json'),
-    'continuity':('loopback.json','services.json','providers.json'),
-    'identity':('services.json','regression.txt'),
+    'availability':('stream.json','services.json','resilience.json'),
+    'operations':('acceptance.csv','loopback.json','resilience.json'),
+    'continuity':('loopback.json','services.json','providers.json','resilience.json'),
+    'identity':('services.json','regression.txt','resilience.json'),
     'distribution':('regression.txt',)
 }
 

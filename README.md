@@ -20,7 +20,7 @@ The crosswalk references 32 Enterprise, seven Mobile and 12 ICS ATT&CK IDs, ten 
 
 [Reproduction guide and integration limits](ops/services.md) · [Service evidence](evidence/services.json) · [Kubernetes evidence](evidence/cluster.json) · [Provider evidence](evidence/providers.json)
 
-Run `make full` on a provisioned disposable host for the base suite, detection tests and three real-service drills. The main drill connects a scoped NetBox site and Keycloak client to the API, exercises Coraza and OPA, sends a minimized receipt through Kafka and Temporal, and checks delivery, search, row security, monitoring and restore. The second drill ingests a real Kubernetes audit denial from a local API server through Falco. The provider drill reads synthetic records from Wazuh Indexer, MISP Core with MISP Modules, OpenCTI and the Velero CLI on a disposable Kubernetes API server. The restore remains unknown. Nothing contacts customer systems. A passing exercise keeps the release hold in place.
+Run `make full` on a provisioned disposable host for the base suite, detection tests and four real-service drills. The main drill connects a scoped NetBox site and Keycloak client to the API, exercises Coraza and OPA, sends a minimized receipt through Kafka and Temporal, and checks delivery, search, row security, monitoring and restore. The second drill ingests a real Kubernetes audit denial from a local API server through Falco. The provider drill reads synthetic records from Wazuh Indexer, MISP Core with MISP Modules, OpenCTI and the Velero CLI on a disposable Kubernetes API server. The restore remains unknown. The [resilience drill](ops/resilience.md) measures PostgreSQL standby promotion, Kafka leader loss, pinned Keycloak collector rollover and local source-health monitoring. [Results](evidence/resilience.json) cover a single disposable host. Nothing contacts customer systems. A passing exercise keeps the release hold in place.
 
 ## Autonomous customer assessments
 
@@ -32,7 +32,7 @@ The [signed intake and dashboard guide](ops/posture.md) covers eight additional 
 
 ## Measurement integrity
 
-The [paced ingestion exercise](evidence/stream.json) checks exact per-tenant event sets across an API restart. The [inventory](evidence/checkpoint.json) binds tracked inputs and evidence files. Run `python3 -m scripts.checkpoint` from the published Git checkout. See [provenance and limitations](ops/provenance.md).
+The [paced ingestion exercise](evidence/stream.json) checks exact per-tenant event sets across two API restarts. The [inventory](evidence/checkpoint.json) binds tracked inputs and evidence files. Run `python3 -m scripts.checkpoint` from the published Git checkout. See [provenance and limitations](ops/provenance.md).
 
 ## Start with a reproducible exercise
 

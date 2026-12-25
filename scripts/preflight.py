@@ -74,6 +74,37 @@ def check_providers(report):
             restore['list_denied']==restore['other_resource']==403)
 
 
+def check_resilience(report):
+    require(set(report)=={'scope','production','customer_acceptance','postgres','kafka','keycloak','watchdog'})
+    require(report['production']=='held' and report['customer_acceptance']=='pending'
+            and report['scope']=='single-host synthetic loopback')
+    pg=report['postgres']
+    kafka=report['kafka']
+    require(set(pg)=={'mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
+            set(kafka)=={'brokers','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+    require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
+    require(kafka['leader_loss'] is True and kafka['brokers']==kafka['replicas_after_rejoin']==3 and
+            kafka['minimum_in_sync']==2 and integers([kafka[k] for k in
+            ('brokers','replicas_after_rejoin','minimum_in_sync')]))
+    for duration in (pg['recovery_ms'],kafka['write_recovery_ms']):
+        require(type(duration) is int and duration>0)
+    for provider,target in [(pg,dict(committed=32,missing=0,duplicates=0,other_rows=0,
+                                    other_write='denied',new_writes=1)),
+                            (kafka,dict(before=12,degraded=12,rejoined=12,verified=36,missing=0,
+                                        duplicates=0,wrong_binding='denied'))]:
+        require(set(provider['tenants'])=={'harbor','summit'})
+        for result in provider['tenants'].values():
+            require(result==target and all(type(result[k]) is type(v) for k,v in target.items()))
+    kc=report['keycloak']
+    require(kc==dict(issuer='local Keycloak re-import',new_before_pin=401,overlap=[200,200],
+                     retired=401,current=200,other_tenant=403,disabled=403,human_mfa=False)
+            and kc['human_mfa'] is False)
+    monitor=report['watchdog']
+    require(monitor==dict(transitions=4,repeated_outage_suppressed=True,recovery='healthy',
+                         wrong_tenant='denied',external_delivery=False)
+            and monitor['repeated_outage_suppressed'] is True and monitor['external_delivery'] is False)
+
+
 def inspect(files):
     verify(files)
 
@@ -89,6 +120,10 @@ def inspect(files):
             stale_replay=409,other_tenant='unreviewed',release='held'))
     require(loop['business_recovery']['customer_signoff']=='pending' and
             loop['business_recovery']['lost_committed_rows']==0 and loop['sampled_reads']['errors']==0)
+    custody=loop['custody']
+    require(custody['local_packets']==len(GATES) and type(custody['local_packets']) is int
+            and custody['distinct_keys_required'] is True and custody['audit_prefix_checked'] is True
+            and custody['independent_custody'] is False and custody['production_approved'] is False)
     scope=loop['stakeholders']
     mapped={str(i):[f'NW-{j:03d}' for j in ids] for i,(ids,_) in enumerate(LINKS,1)}
     require(len(mapped)==16 and sorted(k for group in mapped.values() for k in group)==
@@ -125,6 +160,7 @@ def inspect(files):
     require(services['production']=='held' and services['customer_acceptance']=='pending')
     check_delivery(services['delivery'])
     check_providers(report('providers'))
+    check_resilience(report('resilience'))
     cluster = report('cluster')
     require(cluster['workloads']==0 and cluster['rbac_denial']==cluster['cross_tenant']==403
             and cluster['duplicate']==409 and cluster['audit']=='metadata')

@@ -32,3 +32,7 @@ Use only the synthetic tenants, scoped tokens and TLS client in the [runbook](ru
 | Distribution | Trusted build chain, reviewed dependencies, licenses and images |
 
 The local artifacts listed under each gate provide context only. Do not submit customer evidence or credentials to this staging service or public repository.
+
+## Independent checks in isolated staging
+
+The [recovery and evidence guide](resilience.md) covers signed review packets, rollback detection against a retained audit checkpoint, publisher pin verification and the new broker and database drills. Signed synthetic review packets do not change the eight pending decisions. A missing or failed service exercise must be rerun before refreshing the staging inventory.

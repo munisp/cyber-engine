@@ -1,0 +1,133 @@
+"""Three disposable Kafka brokers. Recover two authenticated tenant streams after leader loss."""
+from concurrent.futures import ThreadPoolExecutor
+import secrets
+from time import monotonic
+from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException
+from confluent_kafka.admin import AdminClient,NewTopic
+from cyberengine.bridge import TENANTS,receipt,seal,unpack
+from cyberengine.store import digest,now
+from scripts.lab import address,require,wait
+
+
+def exercise(lab):
+    brokers={}
+    endpoints=set()
+    while len(endpoints)<6:
+        endpoints.add(address())
+    for i in range(1,4):
+        brokers[i]=(endpoints.pop(),endpoints.pop())
+    voters=','.join(f'{i}@{pair[1]}' for i,pair in brokers.items())
+    kafka=lab.home/'kafka_2.13-4.0.0/bin'
+    def jvm(i):
+        return dict(KAFKA_HEAP_OPTS='-Xms128m -Xmx192m -XX:ActiveProcessorCount=2',
+                    LOG_DIR=str(lab.root/f'logs-{i}'))
+    cluster=lab.run([kafka/'kafka-storage.sh','random-uuid'],jvm(1)).decode().strip()
+    def prepare(i):
+        data,control=brokers[i]
+        path=lab.root/f'kafka-{i}.properties'
+        path.write_text(f"""process.roles=broker,controller
+node.id={i}
+controller.quorum.voters={voters}
+listeners=PLAINTEXT://{data},CONTROLLER://{control}
+advertised.listeners=PLAINTEXT://{data},CONTROLLER://{control}
+controller.listener.names=CONTROLLER
+log.dirs={lab.root}/storage-{i}
+offsets.topic.replication.factor=3
+offsets.topic.num.partitions=1
+transaction.state.log.replication.factor=3
+transaction.state.log.min.isr=2
+min.insync.replicas=2
+unclean.leader.election.enable=false
+auto.create.topics.enable=false
+group.initial.rebalance.delay.ms=0
+""")
+        lab.run([kafka/'kafka-storage.sh','format','-t',cluster,'-c',path],jvm(i))
+        return path
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        configs=dict(zip(brokers,pool.map(prepare,brokers)))
+    def start(i):
+        lab.start(f'broker-{i}',[kafka/'kafka-server-start.sh',configs[i]],**jvm(i))
+    for i in brokers:
+        start(i)
+    for i in brokers:
+        lab.ready(f'broker-{i}',lambda:lab.connected(brokers[i][0]))
+    settings={'bootstrap.servers':','.join(p[0] for p in brokers.values()),
+              'socket.timeout.ms':6000,'log_level':0}
+    admin=AdminClient(settings)
+    topics={t:'receipts.'+t for t in TENANTS}
+    def ready(count):
+        try:
+            meta=admin.list_topics(timeout=3)
+            return len(meta.brokers)==count
+        except KafkaException:
+            return False
+    wait(lambda:ready(3),'three brokers',50)
+    futures=admin.create_topics([NewTopic(name,num_partitions=1,replica_assignment=[[1,2,3]])
+                                  for name in topics.values()],request_timeout=30)
+    for f in futures.values():
+        f.result(timeout=35)
+    def healthy(expected,leader=None):
+        try:
+            meta=admin.list_topics(timeout=3)
+            for topic in topics.values():
+                p=meta.topics[topic].partitions[0]
+                if (p.error or p.leader not in expected or set(p.isrs)!=expected
+                        or (leader is not None and p.leader!=leader)):
+                    return False
+            return True
+        except (KeyError,KafkaException):
+            return False
+    wait(lambda:healthy({1,2,3},1),'fully replicated original leaders',45)
+    keys={t:secrets.token_bytes(32) for t in TENANTS}
+    expected={t:[] for t in TENANTS}
+    producer=Producer(settings|{'enable.idempotence':True,'acks':'all','message.timeout.ms':30000})
+    def publish():
+        delivered=[]
+        def ack(err,msg):
+            if err is None:
+                delivered.append((msg.topic(),msg.offset()))
+        scheduled=[]
+        for t,topic in topics.items():
+            for _ in range(12):
+                n=len(expected[t])
+                item=receipt(t,dict(id=digest([t,n]),p=2,created=now()))
+                producer.produce(topic,partition=0,key=item['ref'].encode(),value=seal(item,keys[t]),on_delivery=ack)
+                expected[t].append(item)
+                scheduled.append((topic,n))
+        require(producer.flush(35)==0 and sorted(delivered)==sorted(scheduled),'missing broker acknowledgement')
+    publish()
+    started=monotonic()
+    # Terminate only the disposable child that holds both partition leaders.
+    lab.jobs['broker-1'].kill()
+    lab.jobs['broker-1'].wait(10)
+    wait(lambda:healthy({2,3}),'quorum leadership transfer',60)
+    publish()
+    elapsed=round((monotonic()-started)*1000)
+    start(1)
+    wait(lambda:healthy({1,2,3}),'rejoin and replica catch-up',60)
+    publish()
+    result={}
+    for t,topic in topics.items():
+        client=Consumer(settings|{'group.id':'verify-'+t,'enable.auto.commit':False})
+        try:
+            client.assign([TopicPartition(topic,0,0)])
+            low,high=client.get_watermark_offsets(TopicPartition(topic,0),timeout=15)
+            require((low,high)==(0,len(expected[t])),'unexpected broker range')
+            for n,item in enumerate(expected[t]):
+                msg=client.poll(15)
+                require(msg is not None and not msg.error() and msg.topic()==topic and msg.offset()==n
+                        and msg.key()==item['ref'].encode() and unpack(msg.value(),keys[t],t)==item,
+                        'receipt order, identity or content changed')
+            other,=[name for name in TENANTS if name!=t]
+            try:
+                unpack(msg.value(),keys[t],other)
+            except ValueError:
+                pass
+            else:
+                raise RuntimeError('wrong tenant accepted')
+            result[t]=dict(before=12,degraded=12,rejoined=12,verified=high,missing=0,
+                           duplicates=0,wrong_binding='denied')
+        finally:
+            client.close()
+    return dict(brokers=3,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
+                tenants=result,write_recovery_ms=elapsed)

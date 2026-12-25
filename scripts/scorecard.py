@@ -1,6 +1,6 @@
 """Render an offline acceptance snapshot from actual local test results."""
 from pathlib import Path
-from scripts.preflight import check_providers,check_delivery
+from scripts.preflight import check_providers,check_delivery,check_resilience
 import csv, re, json, html, sys
 p = Path
 
@@ -33,6 +33,9 @@ def main(target):
 <nav><a href="#mitre">MITRE assessment</a><a href="#services">Service tests</a><a href="#assess">Fixture tests</a><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
 <div class="hold"><b>Production release on hold.</b> Customer approval and vendor acceptance remain pending. These results apply only to synthetic data and isolated local services.</div><section class="grid">"""
     native = json.loads(p('evidence/services.json').read_text())
+    resilience=json.loads(p('evidence/resilience.json').read_text())
+    check_resilience(resilience)
+    pg,kafka=resilience['postgres'],resilience['kafka']
     cluster = json.loads(p('evidence/cluster.json').read_text())
     live = data('service-checks')
     components = sum(len(names.split(', ')) for _,names,_ in live)
@@ -123,6 +126,12 @@ def main(target):
     <h2>Fixture and recovery test details</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
 <p>Across two synthetic tenants, {stream['batches']} paced batches delivered {stream['rows_per_tenant']} events per tenant in {stream['duration_seconds']} seconds with {stream['clean_restarts']} clean API restarts. The 95th percentile batch duration was {stream['p95_batch_ms']} ms. Both ledgers verified.</p>
 <p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. The separate fixture run used local test responses for provider endpoints.</p>
+<h2>Single-host recovery drills</h2>
+<table><thead><tr><th>Service</th><th>Observed result</th><th>Scope limit</th></tr></thead><tbody>
+<tr><td>Kafka</td><td>{sum(row['verified'] for row in kafka['tenants'].values())} receipts matched after leader loss and rejoin. Writes acknowledged in {kafka['write_recovery_ms']/1000:.3f} s.</td><td>Three brokers shared one host.</td></tr>
+<tr><td>PostgreSQL</td><td>{sum(row['committed'] for row in pg['tenants'].values())} receipts survived standby promotion. The interruption and validation took {pg['recovery_ms']} ms.</td><td>Supervised promotion with no client routing test.</td></tr>
+<tr><td>Keycloak</td><td>The retired collector key and disabled account were rejected.</td><td>Two disposable realm imports. Human MFA remains pending.</td></tr>
+<tr><td>Health monitoring</td><td>Four status changes persisted. A repeated outage produced no additional entry.</td><td>Local journal only. No on-call delivery.</td></tr></tbody></table>
 <h2 id="limits">Release conditions</h2>
 <p>All {decisions['examined_locally']} evidence reviews were exercised with separate synthetic owner and reviewer identities. Zero gates received production acceptance. The service rejected an outdated decision and kept the second tenant independent.</p>
 <table><thead><tr><th>Gate</th><th>Required evidence or decision</th><th>Acceptance</th></tr></thead><tbody>"""

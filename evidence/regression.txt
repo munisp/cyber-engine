@@ -64,6 +64,7 @@ test_tenant_and_current_scope (tests.test_hold.HoldTests.test_tenant_and_current
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
+test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
 test_rehashed_dashboard_and_signature_overclaims (tests.test_hold.PreflightTests.test_rehashed_dashboard_and_signature_overclaims) ... ok
@@ -72,6 +73,8 @@ test_rehashed_member_scope_and_coverage (tests.test_hold.PreflightTests.test_reh
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
+test_no_local_fallback_for_unknown_external_key (tests.test_integrations.Issuer.test_no_local_fallback_for_unknown_external_key) ... ok
+test_previous_pin_cutoff_and_validity (tests.test_integrations.Issuer.test_previous_pin_cutoff_and_validity) ... ok
 test_service_only (tests.test_integrations.Issuer.test_service_only) ... ok
 test_authentication (tests.test_integrations.Receipts.test_authentication) ... ok
 test_local_search_only (tests.test_integrations.Receipts.test_local_search_only) ... ok
@@ -106,6 +109,13 @@ test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
 test_rollback (tests.test_release.SignedRelease.test_rollback) ... ok
+test_append_and_whole_chain_rollback (tests.test_resilience.Anchors.test_append_and_whole_chain_rollback) ... ok
+test_wrong_scope_signer_and_changed_payload (tests.test_resilience.Anchors.test_wrong_scope_signer_and_changed_payload) ... ok
+test_durable_monitored_scope (tests.test_resilience.Operations.test_durable_monitored_scope) ... ok
+test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_only_and_bad_responses) ... ok
+test_service_overclaims_and_incomplete_runs (tests.test_resilience.Operations.test_service_overclaims_and_incomplete_runs) ... ok
+test_signer_and_reviewed_file_set (tests.test_resilience.Operations.test_signer_and_reviewed_file_set) ... ok
+test_all_eight_synthetic_reviews_and_withdrawal (tests.test_resilience.Reviews.test_all_eight_synthetic_reviews_and_withdrawal) ... ok
 test_01_service_scope (tests.test_service.Platform.test_01_service_scope) ... ok
 test_02_privacy (tests.test_service.Platform.test_02_privacy) ... ok
 test_03_public_feed (tests.test_service.Platform.test_03_public_feed) ... ok
@@ -163,6 +173,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 163 tests in 25.239s
+Ran 173 tests in 23.078s
 
 OK

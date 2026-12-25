@@ -9,7 +9,7 @@ from scripts.release import contents
 
 NAME = 'evidence/checkpoint.json'
 REPORTS = {'acceptance.csv','cluster.json','enterprise.layer.json','frameworks.json','ics.layer.json',
-           'loopback.json','mitre.json','mobile.layer.json','regression.txt','providers.json','services.json','stream.json'}
+           'loopback.json','mitre.json','mobile.layer.json','regression.txt','providers.json','resilience.json','services.json','stream.json'}
 
 
 def inventory(files):

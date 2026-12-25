@@ -56,18 +56,36 @@ def authenticate(cfg, t, header):
     try:
         raw = header[7:]
         binding = cfg.get('collector_issuer')
-        external = False
-        # An untrusted header may only select the locally pinned verification key.
-        if binding and jwt.get_unverified_header(raw).get('kid') == binding['key']['kid']:
-            external = True
+        # Local test tokens have no key id. Never fall back to that issuer for
+        # an unrecognized, expired or ambiguous external key.
+        header_fields=jwt.get_unverified_header(raw)
+        external='kid' in header_fields
+        verification_key=cfg['_pub']
+        if external:
+            kid=header_fields['kid']
+            check(binding and type(kid) is str and 0<len(kid)<=128,401)
+            signing=binding['key']
+            previous=binding.get('previous')
+            if previous is not None:
+                check(previous['key']['kid']!=signing['kid'] and previous['key']['n']!=signing['n'],401)
+            if kid!=signing['kid']:
+                check(previous and previous['key']['kid']==kid and
+                      type(previous['start']) is int and type(previous['until']) is int and
+                      previous['start']<=now()<previous['until']<=previous['start']+300,401)
+                signing=previous['key']
+            check(signing['kty']=='RSA' and signing['use']=='sig' and signing['alg']=='RS256',401)
+            verification_key=jwt.PyJWK.from_dict(signing).key
+            check(verification_key.key_size>=2048,401)
         required = ['exp', 'iat', 'iss', 'aud', 'sub', 'jti', 'tenant']
-        token = jwt.decode(raw, jwt.PyJWK.from_dict(binding['key']).key if external else cfg['_pub'],
+        token = jwt.decode(raw, verification_key,
             algorithms=['RS256'], issuer=binding['issuer'] if external else cfg['issuer'],
             audience='cyber-engine', options={'require': required + (['azp'] if external else ['nbf']),
                                               'strict_aud': True})
         check(all(type(token.get(k, 0)) is int for k in ('exp','iat','nbf')) and
               0 < token['exp'] - token['iat'] <= (300 if external else 900), 401)
         if external:
+            if kid!=binding['key']['kid']:
+                check(token['iat']<=previous['start'],401)
             check(token['sub'] == binding['subject'] and token['azp'] == binding['client']
                   and t == binding['tenant'] and token.get('typ') == 'Bearer', 403)
         check(token['tenant'] == t, 403)

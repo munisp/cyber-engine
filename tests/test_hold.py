@@ -222,6 +222,19 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(self.data)
 
+    def test_custody_overclaims_do_not_release(self):
+        from scripts.preflight import inspect
+        path='evidence/loopback.json'
+        original=self.data[path]
+        for field,bad in [('independent_custody',True),('production_approved',True),('local_packets',7),
+                          ('audit_prefix_checked',False),('distinct_keys_required',False)]:
+            document=json.loads(original)
+            document['custody'][field]=bad
+            self.data[path]=json.dumps(document).encode()
+            self.seal()
+            with self.assertRaises(ValueError):
+                inspect(self.data)
+
     def test_rehashed_failed_regression(self):
         from scripts.preflight import inspect
         self.data['evidence/regression.txt']=self.data['evidence/regression.txt'].replace(

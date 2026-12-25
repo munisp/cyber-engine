@@ -1,0 +1,76 @@
+{
+  "customer_acceptance": "pending",
+  "kafka": {
+    "brokers": 3,
+    "leader_loss": true,
+    "minimum_in_sync": 2,
+    "replicas_after_rejoin": 3,
+    "tenants": {
+      "harbor": {
+        "before": 12,
+        "degraded": 12,
+        "duplicates": 0,
+        "missing": 0,
+        "rejoined": 12,
+        "verified": 36,
+        "wrong_binding": "denied"
+      },
+      "summit": {
+        "before": 12,
+        "degraded": 12,
+        "duplicates": 0,
+        "missing": 0,
+        "rejoined": 12,
+        "verified": 36,
+        "wrong_binding": "denied"
+      }
+    },
+    "write_recovery_ms": 13983
+  },
+  "keycloak": {
+    "current": 200,
+    "disabled": 403,
+    "human_mfa": false,
+    "issuer": "local Keycloak re-import",
+    "new_before_pin": 401,
+    "other_tenant": 403,
+    "overlap": [
+      200,
+      200
+    ],
+    "retired": 401
+  },
+  "postgres": {
+    "mode": "remote_apply",
+    "primary_stopped": true,
+    "recovery_ms": 254,
+    "standby_promoted": true,
+    "tenants": {
+      "harbor": {
+        "committed": 32,
+        "duplicates": 0,
+        "missing": 0,
+        "new_writes": 1,
+        "other_rows": 0,
+        "other_write": "denied"
+      },
+      "summit": {
+        "committed": 32,
+        "duplicates": 0,
+        "missing": 0,
+        "new_writes": 1,
+        "other_rows": 0,
+        "other_write": "denied"
+      }
+    }
+  },
+  "production": "held",
+  "scope": "single-host synthetic loopback",
+  "watchdog": {
+    "external_delivery": false,
+    "recovery": "healthy",
+    "repeated_outage_suppressed": true,
+    "transitions": 4,
+    "wrong_tenant": "denied"
+  }
+}

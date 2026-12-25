@@ -182,11 +182,12 @@ group.initial.rebalance.delay.ms=0
         request('GET',path,token=reader,status=403)
         return secret
 
-    def keycloak(self, secret):
-        self.kc = 'https://'+address()
-        self.issuer = self.kc+'/realms/engine'
-        self.subject = str(uuid.uuid4())
-        install = self.root/'kc'
+    def keycloak(self, secret, *, rollover=False, identity_only=False):
+        if not rollover:
+            self.kc = 'https://'+address()
+            self.issuer = self.kc+'/realms/engine'
+            self.subject = str(uuid.uuid4())
+        install = self.root/('kc-new' if rollover else 'kc')
         shutil.copytree(self.home/'keycloak-26.4.7',install)
         folder = install/'data/import'
         folder.mkdir(parents=True,exist_ok=True)
@@ -205,9 +206,10 @@ group.initial.rebalance.delay.ms=0
             '--http-host='+HOST,'--https-port='+self.kc.split(':')[-1],'--hostname='+self.kc,
             '--https-certificate-file='+str(self.ca),'--https-certificate-key-file='+str(self.key),
             '--cache=local'],JAVA_OPTS_KC_HEAP='-Xms128m -Xmx512m -XX:ActiveProcessorCount=3')
-        self.ready('opensearch',lambda:self.client.get(self.search).is_success)
-        self.ready('kafka',lambda: self.connected(self.broker))
-        self.ready('temporal',lambda: self.connected(self.temporal))
+        if not identity_only:
+            self.ready('opensearch',lambda:self.client.get(self.search).is_success)
+            self.ready('kafka',lambda: self.connected(self.broker))
+            self.ready('temporal',lambda: self.connected(self.temporal))
         self.ready('keycloak',lambda:self.client.get(self.issuer+'/.well-known/openid-configuration').is_success)
         base = self.issuer+'/protocol/openid-connect'
         keys = self.client.get(base+'/certs').raise_for_status().json()['keys']

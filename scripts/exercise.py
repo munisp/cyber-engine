@@ -14,6 +14,7 @@ from tests.test_assessment import fixtures
 from tests.test_exports import exports
 from tests.test_posture import extracts
 from scripts.dashboard import render
+from scripts import anchor,review_packet
 from scripts.onboarding_exercise import exercise as onboarding
 from scripts.signed_intake import deliver as signed_delivery
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -272,8 +273,32 @@ def run(root):
         api('custodian','audit')
         review_summary = dict(examined_locally=len(reviewed['gates']),production_accepted=0,
                               stale_replay=409,other_tenant='unreviewed',release=reviewed['release'])
+        # Local test keys only. No customer identity, acceptance or private evidence is exported.
+        owner_key,review_key=Ed25519PrivateKey.generate(),Ed25519PrivateKey.generate()
+        signed_count=0
+        for gate in reviewed['gates']:
+            payload=canonical(review_packet.packet(cfg,'harbor',gate)).encode()
+            def signed(key):
+                return key.public_key().public_bytes_raw(),key.sign(payload)
+            first,second=signed(owner_key),signed(review_key)
+            verified=review_packet.verify_packet(cfg,'harbor',gate,payload,first,second)
+            require(not verified['production_ready'] and verified['review_signatures']==2,'staging packet')
+            signed_count+=1
+        try:
+            review_packet.verify_packet(cfg,'harbor',gate,payload,first,first)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError('duplicate reviewer')
+        custody_key=Ed25519PrivateKey.generate()
+        marker=anchor.seal(cfg,'harbor',custody_key)
+        expected=digest(marker)
         membership=onboarding(api,require)
         api('custodian','audit')
+        proof=anchor.confirm(cfg,'harbor',marker,custody_key.public_key(),expected)
+        require(proof['unanchored']>0,'signed prefix after new events')
+        custody=dict(local_packets=signed_count,distinct_keys_required=True,
+                     audit_prefix_checked=True,independent_custody=False,production_approved=False)
         timings = []
 
         def call(i):
@@ -284,7 +309,7 @@ def run(root):
             return round((time.perf_counter() - start) * 1000, 2)
         with ThreadPoolExecutor(8) as pool:
             timings = list(pool.map(call, range(80)))
-        return dict(stakeholders=membership,release_review=review_summary,assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
+        return dict(custody=custody,stakeholders=membership,release_review=review_summary,assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
            synthetic_profiles=sorted(payloads),live_vendor_services=[],paired_rules=4,metrics=api('analyst','metrics'),capabilities=len(NAMES),
            policy='test decision, approved local effect, replay, rollback, verified close',
            recovery=recovered,business_recovery=reconcile(root/'business',scope),readiness=api('owner','readiness'),

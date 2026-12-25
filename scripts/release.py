@@ -1,5 +1,5 @@
 """Sign and verify staging releases. Signing keys remain with the caller."""
-import os, subprocess, hashlib, json, zipfile, sys, tempfile
+import io, os, subprocess, hashlib, json, zipfile, sys, tempfile
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -29,10 +29,19 @@ def build(files, out, key):
             z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
     return key.sign(out.read_bytes())
 
-def verify(path, signature, public_key):
+def verify(path, signature, public_key, expected=None):
     data = path.read_bytes()
     public_key.verify(signature, data)
-    with zipfile.ZipFile(path) as archive:
+    # Inspect the same bytes that were signed. A replacement path cannot alter the check.
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        if expected is not None:
+            if archive.namelist()!=sorted(expected):
+                raise ValueError('archive paths differ from reviewed tree')
+            for entry in archive.infolist():
+                blob=expected[entry.filename]
+                if (entry.external_attr >> 16 != 0o100644 or entry.file_size!=len(blob)
+                        or archive.read(entry)!=blob):
+                    raise ValueError('archive differs from reviewed tree')
         if archive.testzip() is not None:
             raise ValueError('CRC mismatch')
     return hashlib.sha256(data).hexdigest()
@@ -58,18 +67,44 @@ if __name__=='__main__':
     p = argparse.ArgumentParser()
     p.add_argument('command', choices=['stage', 'verify'])
     p.add_argument('archive', type=Path)
+    p.add_argument('--signing-key',type=Path)
+    p.add_argument('--trusted-public-key',type=Path)
+    p.add_argument('--expected-sha256')
     args = p.parse_args()
     archive = args.archive
     sig = archive.with_suffix('.sig')
     pub = archive.with_suffix('.pub')
+    from cyberengine.relay import read_file
+    if args.signing_key and args.signing_key.resolve().is_relative_to(Path.cwd().resolve()):
+        p.error('keep the disposable signing key outside the repository')
+    if (args.command=='verify' and args.signing_key or
+            args.command=='stage' and (args.trusted_public_key or args.expected_sha256)):
+        p.error('separate staging and independent verification')
     if args.command=='stage':
-        if any((f.exists() for f in [sig, pub, archive])):
+        if len({sig,pub,archive})!=3 or any(f.exists() or f.is_symlink() for f in (sig,pub,archive)):
             p.error('choose fresh paths')
-        k = Ed25519PrivateKey.generate()
+        k = (Ed25519PrivateKey.from_private_bytes(read_file(args.signing_key,32))
+             if args.signing_key else Ed25519PrivateKey.generate())
         from scripts.preflight import inspect
         files = contents(Path.cwd())
         inspect(files)
         signature = build(files,archive,k)
-        sig.write_bytes(signature)
-        pub.write_bytes(k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
-    print(verify(archive, sig.read_bytes(), Ed25519PublicKey.from_public_bytes(pub.read_bytes())))
+        with sig.open('xb') as f:
+            f.write(signature)
+        with pub.open('xb') as f:
+            f.write(k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
+    if bool(args.trusted_public_key)!=bool(args.expected_sha256):
+        p.error('use both an independent key and an approved digest')
+    if args.trusted_public_key:
+        if pub.exists() and args.trusted_public_key.samefile(pub):
+            p.error('use an independently provisioned public key')
+        from scripts.preflight import inspect
+        local=contents(Path.cwd())
+        inspect(local)
+        trusted=Ed25519PublicKey.from_public_bytes(read_file(args.trusted_public_key,32))
+        result=verify(archive,sig.read_bytes(),trusted,local)
+        if result!=args.expected_sha256:
+            raise ValueError('unexpected artifact digest')
+    else:
+        result=verify(archive,sig.read_bytes(),Ed25519PublicKey.from_public_bytes(pub.read_bytes()))
+    print(result)

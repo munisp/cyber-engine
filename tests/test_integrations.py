@@ -114,3 +114,33 @@ class Issuer(unittest.TestCase):
                        dict(exp=now()+360),dict(nbf=now()+60),dict(iat=now()+60)]:
             with self.assertRaises(HTTPException):
                 self.auth(**change)
+
+    def test_previous_pin_cutoff_and_validity(self):
+        current=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        binding=self.cfg['collector_issuer']
+        binding['key']=dict(jwt.algorithms.RSAAlgorithm.to_jwk(current.public_key(),as_dict=True),
+                            kid='next',alg='RS256',use='sig')
+        stamp=now()
+        prior=dict(key=self.public,start=stamp,until=stamp+180)
+        binding['previous']=prior
+        self.assertEqual(self.auth(iat=stamp-1,exp=stamp+100)[1],'collector')
+        for bad in [dict(until=stamp),dict(start=stamp+20),dict(until=stamp+301),dict(until=True),
+                    dict(key=self.public|dict(use='enc')),dict(key=binding['key']|dict(kid='local')),
+                    dict(key=self.public|dict(kid='next')),dict(key=self.public|dict(alg='RS512'))]:
+            binding['previous']=prior|bad
+            with self.assertRaises(HTTPException):
+                self.auth(iat=stamp-1,exp=stamp+100)
+        binding['previous']=prior|dict(start=stamp-20)
+        with self.assertRaises(HTTPException):
+            self.auth(iat=stamp-10,exp=stamp+100)
+        del binding['previous']
+        with self.assertRaises(HTTPException):
+            self.auth()
+
+    def test_no_local_fallback_for_unknown_external_key(self):
+        stamp=now()
+        claims=dict(iss='primary',sub='harbor-gateway',jti='sample',aud='cyber-engine',tenant='harbor',
+                    nbf=stamp,iat=stamp,exp=stamp+120)
+        value=jwt.encode(claims,self.key,algorithm='RS256',headers={'kid':'unexpected'})
+        with self.assertRaises(HTTPException):
+            authenticate(self.cfg,'harbor','Bearer '+value)

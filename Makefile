@@ -20,7 +20,9 @@ services:
 	PATH="$(SVC)/bin:$(SVC)/debs/usr/lib/postgresql/17/bin:$(SVC)/debs/usr/bin:$$PATH" \
 	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.services
 
-full: verify services cluster detection providers
+# Serialize the large disposable stacks even under make -j.
+.NOTPARALLEL: full
+full: verify services cluster detection providers resilience
 
 .PHONY: cluster
 cluster:
@@ -52,3 +54,9 @@ providers:
 	@test -n "$(SVC)" && test -n "$(PROVIDERS)"
 	PATH="$(SVC)/bin:$(SVC)/debs/usr/bin:$$PATH" \
 	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.providers
+
+.PHONY: resilience
+resilience:
+	@test -n "$(SVC)"
+	PATH="$(SVC)/bin:$(SVC)/debs/usr/lib/postgresql/17/bin:$(SVC)/debs/usr/bin:$$PATH" \
+	LD_LIBRARY_PATH="$(SVC)/debs/usr/lib/x86_64-linux-gnu" $(PYTHON) -m scripts.resilience
