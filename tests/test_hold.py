@@ -287,7 +287,7 @@ class PreflightTests(unittest.TestCase):
         for service in ('wazuh','opencti','misp','velero'):
             for field,value in [('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
                                 ('reconciled','accepted'),('history_rows',True),('history_rows',2),
-                                ('revoked_before_read',False),('restored_sequence',2.0),
+                                ('revoked_before_read',False),('interruptions',[]),('restored_sequence',2.0),
                                 ('restored_sequence',1),('restored_receipt',1),('restored_receipt',False)]:
                 with self.subTest(service=service,field=field):
                     report=json.loads(original)
@@ -313,6 +313,31 @@ class PreflightTests(unittest.TestCase):
                 self.seal()
                 with self.assertRaises(ValueError):
                     inspect(self.data)
+
+    def test_interruption_evidence_cannot_swap_delivery_states(self):
+        from scripts.preflight import inspect
+        for kind in ('providers','custody'):
+            path='evidence/'+kind+'.json'
+            original=self.data[path]
+            try:
+                for key,bad in [('child_exit',74),('history_rows',False),('pending_preserved',1),
+                                ('retry','duplicate'),('sequence',32),('stale_rejected',1)]:
+                    with self.subTest(kind=kind,key=key):
+                        report=json.loads(original)
+                        if kind=='providers':
+                            row=report['checks']['misp']['signed_queue']['interruptions'][0]
+                        else:
+                            row=report['tenants']['harbor']['interruption']
+                        if key not in row:
+                            continue
+                        row[key]=bad
+                        self.data[path]=json.dumps(report).encode()
+                        self.seal()
+                        with self.assertRaises(ValueError):
+                            inspect(self.data)
+            finally:
+                self.data[path]=original
+                self.seal()
 
     def test_both_delivery_paths_required(self):
         from scripts.preflight import inspect

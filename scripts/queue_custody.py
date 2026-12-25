@@ -1,4 +1,4 @@
-"""Recover a drained signed-report journal from independently signed metadata in staging."""
+"""Recover a drained or interrupted signed-report journal from independently signed metadata in staging."""
 import argparse
 from contextlib import closing
 import json
@@ -21,6 +21,7 @@ from scripts.signed_queue import GENESIS, POLICIES, SUPPORTED, check, connect, p
 MAX_ROWS = 65536
 LIMIT = 32 * 1024 * 1024
 PRODUCER = 'cyber-engine/producer-batch/v1'
+INTERRUPTED = 'cyber-engine/interrupted-delivery/v1'
 CUSTODY = 'cyber-engine/delivery-backup/v1'
 
 
@@ -69,7 +70,7 @@ def check_manifest(binding, public, manifest):
     return producer
 
 
-def rows_from(binding, public, manifest, entries):
+def rows_from(binding, public, manifest, entries, *, pending=False):
     proof=check_manifest(binding,public,manifest)
     check(type(entries) is list and len(entries)==proof['count'])
     previous=chain=GENESIS
@@ -78,8 +79,13 @@ def rows_from(binding, public, manifest, entries):
         check(type(item) is list and len(item)==5)
         fingerprint,observation,stamp,receipt,duplicate=item
         check(all(type(x) is str and re.fullmatch('[0-9a-f]{64}',x)
-                  for x in (fingerprint,observation,receipt)))
-        check(type(stamp) is int and 0<=stamp<2**31 and type(duplicate) is int and duplicate in (0,1))
+                  for x in (fingerprint,observation)))
+        check(type(stamp) is int and 0<=stamp<2**31)
+        if pending and seq==len(entries):
+            check(receipt is None and duplicate is None)
+        else:
+            check(type(receipt) is str and re.fullmatch('[0-9a-f]{64}',receipt)
+                  and type(duplicate) is int and duplicate in (0,1))
         chain=digest([chain,seq,fingerprint,observation,stamp])
         records.append((seq,proof['scope'],previous,*item))
         previous=fingerprint
@@ -87,8 +93,8 @@ def rows_from(binding, public, manifest, entries):
     return records
 
 
-def seal(cfg,binding,public,manifest,state,custodian):
-    """Custodian side. Reject partial, substituted or unacknowledged deliveries."""
+def seal(cfg,binding,public,manifest,state,custodian,*,pending=False):
+    """Require a drained journal by default. Explicit pending mode requires one open tail."""
     tenant=binding[0]
     scoped=tenant_scope(cfg,tenant)
     check(public!=custodian.public_key().public_bytes_raw())
@@ -109,18 +115,30 @@ def seal(cfg,binding,public,manifest,state,custodian):
                   and prev==expected)
             expected=item[0]
             entries.append(item)
-    rows=rows_from(binding,public,manifest,entries)
-    validate(cfg,binding,proof['scope'],rows,proof['count'],proof['head'])
-    return sign(custodian,dict(purpose=CUSTODY,tenant_scope=scoped,manifest=manifest,entries=entries))
+    rows=rows_from(binding,public,manifest,entries,pending=pending)
+    result=validate(cfg,binding,proof['scope'],rows,proof['count'],proof['head'],pending=pending)
+    body=dict(purpose=CUSTODY,tenant_scope=scoped,manifest=manifest,entries=entries)
+    if pending:
+        body.update(purpose=INTERRUPTED,interruption=result)
+    return sign(custodian,body)
 
 
-def confirm(cfg,binding,public,custodian,backup,expected):
+def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False):
     """No access to the producer inbox or relay token, even after revocation."""
     check(public!=custodian and digest(backup)==expected)
-    body=authenticate(custodian,backup,CUSTODY,{'tenant_scope','manifest','entries'})
+    fields={'tenant_scope','manifest','entries'}
+    if pending:
+        body=authenticate(custodian,backup,INTERRUPTED,fields|{'interruption'})
+        mark=body['interruption']
+        check(type(mark) is dict and type(mark.get('anchor')) is str)
+    else:
+        body=authenticate(custodian,backup,CUSTODY,fields)
     check(body['tenant_scope']==tenant_scope(cfg,binding[0]))
-    rows=rows_from(binding,public,body['manifest'],body['entries'])
-    validate(cfg,binding,scope_id(binding,public),rows,len(rows),rows[-1][3])
+    rows=rows_from(binding,public,body['manifest'],body['entries'],pending=pending)
+    seen=validate(cfg,binding,scope_id(binding,public),rows,len(rows),rows[-1][3],
+                  pending=pending,anchor=mark['anchor'] if pending else None)
+    if pending:
+        check(seen==mark)
     return rows
 
 
@@ -132,10 +150,10 @@ def sync_dir(path):
         os.close(fd)
 
 
-def recover(cfg,binding,public,custodian,backup,expected,parent):
+def recover(cfg,binding,public,custodian,backup,expected,parent,*,pending=False):
     """Build a new inactive journal only. Never replace a worker's existing state."""
     private(parent)
-    rows=confirm(cfg,binding,public,custodian,backup,expected)
+    rows=confirm(cfg,binding,public,custodian,backup,expected,pending=pending)
     # Publish only after a durable write and independent readback. The caller
     # gets a fresh directory, never a reused or user-selected database file.
     state=Path(tempfile.mkdtemp(dir=parent,prefix='recovered-'))
@@ -181,6 +199,7 @@ def main():
     p.add_argument('--state',type=Path)
     p.add_argument('--parent',type=Path)
     p.add_argument('--expected')
+    p.add_argument('--pending',action='store_true',help='require a single unacknowledged final report')
     opts=p.parse_args()
     cfg=load(opts.config)
     public=read_file(opts.producer_public,32)
@@ -189,7 +208,8 @@ def main():
         if not opts.manifest or not opts.state or opts.expected or opts.parent:
             p.error('sealing needs a manifest and existing state')
         proof=json.loads(read_file(opts.manifest,4096),object_pairs_hook=unique_keys)
-        backup=seal(cfg,opts.binding,public,proof,opts.state,Ed25519PrivateKey.from_private_bytes(key))
+        backup=seal(cfg,opts.binding,public,proof,opts.state,Ed25519PrivateKey.from_private_bytes(key),
+                    pending=opts.pending)
         print(save(opts.backup,backup))
     else:
         if opts.state or opts.manifest or not opts.expected or bool(opts.parent)!=(opts.command=='restore'):
@@ -197,9 +217,14 @@ def main():
         backup=json.loads(read_file(opts.backup,LIMIT),object_pairs_hook=unique_keys)
         args=(cfg,opts.binding,public,key,backup,opts.expected)
         if opts.command=='check':
-            print(json.dumps(dict(verified_rows=len(confirm(*args)),release='held')))
+            rows=confirm(*args,pending=opts.pending)
+            result=dict(verified_rows=len(rows),release='held')
+            if opts.pending:
+                result.update(pending_sequence=len(rows),acknowledged_rows=len(rows)-1,
+                              server_state=backup['body']['interruption']['status'])
+            print(json.dumps(result))
         else:
-            print(recover(*args,opts.parent))
+            print(recover(*args,opts.parent,pending=opts.pending))
 
 
 if __name__=='__main__':

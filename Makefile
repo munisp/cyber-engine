@@ -44,9 +44,11 @@ frameworks:
 
 .PHONY: release-review production-check
 release-review:
+	$(PYTHON) -m scripts.regression_inventory
 	$(PYTHON) -m scripts.preflight
 
 production-check:
+	$(PYTHON) -m scripts.regression_inventory
 	$(PYTHON) -m scripts.preflight --require-production
 
 .PHONY: providers

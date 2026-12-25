@@ -14,6 +14,7 @@ from cyberengine.release_review import status
 from cyberengine.store import canonical,digest,load,now,txn
 from scripts.preflight import inspect
 from scripts.release import contents
+from scripts.regression_inventory import verify_results
 
 
 def packet(cfg,tenant,gate):
@@ -59,7 +60,9 @@ def main():
     args=parser.parse_args()
     if args.document.resolve().is_relative_to(Path.cwd().resolve()):
         parser.error('keep review files outside the repository')
-    inspect(contents(Path.cwd()))
+    files=contents(Path.cwd())
+    inspect(files)
+    verify_results(files)
     cfg=load(args.config)
     if args.command=='export':
         if args.owner or args.reviewer:

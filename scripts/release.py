@@ -75,6 +75,7 @@ if __name__=='__main__':
     sig = archive.with_suffix('.sig')
     pub = archive.with_suffix('.pub')
     from cyberengine.relay import read_file
+    from scripts.regression_inventory import verify_results
     if args.signing_key and args.signing_key.resolve().is_relative_to(Path.cwd().resolve()):
         p.error('keep the disposable signing key outside the repository')
     if (args.command=='verify' and args.signing_key or
@@ -88,6 +89,7 @@ if __name__=='__main__':
         from scripts.preflight import inspect
         files = contents(Path.cwd())
         inspect(files)
+        verify_results(files)
         signature = build(files,archive,k)
         with sig.open('xb') as f:
             f.write(signature)
@@ -101,6 +103,7 @@ if __name__=='__main__':
         from scripts.preflight import inspect
         local=contents(Path.cwd())
         inspect(local)
+        verify_results(local)
         trusted=Ed25519PublicKey.from_public_bytes(read_file(args.trusted_public_key,32))
         result=verify(archive,sig.read_bytes(),trusted,local)
         if result!=args.expected_sha256:

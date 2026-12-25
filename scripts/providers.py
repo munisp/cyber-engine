@@ -86,22 +86,42 @@ def exercise(lab,home,service,control,asset,expected):
     producer=custody.attest(binding,signer,[(packet,signature)])
     (inbox/'00000001.sig').write_bytes(signature)
     (inbox/'00000001.json').write_bytes(packet)
-    crash=subprocess.run([sys.executable,'-m','scripts.queue_interruption'],
-        input=json.dumps(dict(root=str(lab.root),binding=binding,port=lab.api.split(':')[-1])).encode(),
-        timeout=40,capture_output=True)
-    require(crash.returncode==74,'no confirmed interruption')
     def pending():
         with closing(sqlite3.connect(state/'delivery.sqlite')) as db:
             rows=db.execute('SELECT seq,observation,receipt,duplicate FROM delivery').fetchall()
         require(len(rows)==1 and rows[0][:2]==(1,digest(report)),'local observation digest')
         return rows[0][2:]
-    require(pending()==(None,None),'pending receipt must survive child exit')
     def resume():
         with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
                           trust_env=False,timeout=10) as client:
             return step(client,binding,token,pin,inbox,state)
-    lab.stop('engine')
-    lab.engine()
+    custodian=Ed25519PrivateKey.generate()
+    public=signer.public_key().public_bytes_raw()
+    interruptions=[]
+    for code,status in ((73,'reserved'),(74,'committed')):
+        crash=subprocess.run([sys.executable,'-m','scripts.queue_interruption'],
+            input=json.dumps(dict(root=str(lab.root),binding=binding,port=lab.api.split(':')[-1],
+                                  before_submit=code==73)).encode(),timeout=40,capture_output=True)
+        require(crash.returncode==code,'no confirmed interruption')
+        lab.stop('engine')
+        require(pending()==(None,None),'pending receipt must survive child exit')
+        cfg=load(lab.path)
+        frozen=custody.seal(cfg,binding,public,producer,state,custodian,pending=True)
+        path=lab.root/(status+'.json')
+        trusted=custody.save(path,frozen)
+        mark=frozen['body']['interruption']
+        require(mark['status']==status,'wrong server state')
+        with txn(cfg,'harbor',False) as db:
+            count=db.execute('SELECT count(*) FROM report_history').fetchone()[0]
+        require(count==int(code==74),'unexpected durable history')
+        state.rename(lab.root/('preserved-'+status))
+        restored=custody.recover(cfg,binding,public,custodian.public_key().public_bytes_raw(),
+            json.loads(path.read_bytes()),trusted,lab.root,pending=True)
+        restored.rename(state)
+        require(pending()==(None,None),'receipt invented during recovery')
+        interruptions.append(dict(child_exit=crash.returncode,server=mark['status'],history_rows=count,
+                                  pending_preserved=True))
+        lab.engine()
     require(resume()==dict(state='duplicate',sequence=1),'duplicate not reconciled')
     tag,duplicate=pending()
     require(duplicate==1 and tag,'no durable receipt')
@@ -109,8 +129,6 @@ def exercise(lab,home,service,control,asset,expected):
                       state,1,sha256(packet).hexdigest())
     # Quarantine the original journal. Rebuild solely from signed metadata
     # and the tenant ledger, with no retained producer packet available.
-    custodian=Ed25519PrivateKey.generate()
-    public=signer.public_key().public_bytes_raw()
     backup=custody.seal(load(lab.path),binding,public,producer,state,custodian)
     archive=lab.root/'receipts.json'
     expected_digest=custody.save(archive,backup)
@@ -158,7 +176,7 @@ def exercise(lab,home,service,control,asset,expected):
     return dict(provider=facts,scheduled=True,control=control,result=report['result'],review_cases=len(cases),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
                 revoked_grant=403,revoked_report=404,audit_verified=True,
-                signed_queue=dict(child_exit=crash.returncode,committed_before_exit=True,
+                signed_queue=dict(interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
                     reconciled='duplicate',history_rows=len(stored),receipt_linked=checked==1,
                     revoked_before_read=True,restored_sequence=next_item['sequence'],
                     restored_receipt=pending()==(tag,1)))

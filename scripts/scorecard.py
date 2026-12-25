@@ -96,8 +96,8 @@ def main(target):
     across {desk['checks']} enrolled pairs. These figures concern one synthetic portfolio. They do not grade the product or a real organization.
     A restart retained both audit receipts and invalidated the browser session.</p>
     <h2 id="services">{components} components exercised locally</h2>
-    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. All three flagged observations opened review cases. Each of four signed deliveries recovered a lost receipt with one observation in tenant history. All four restored their journal from signed metadata. No customer systems participated.</p>
-    <p>In a separate restart drill, two tenants resumed at sequence 33 and each verified 64 ordered observations and receipts. Both rejected stale and cross-tenant backups. The staging process held both keys. Independent custody remains pending.</p>
+    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. All three flagged observations opened review cases. Each of four providers recovered a signed queue before submission, after acceptance and after receipt reconciliation. Each retained one observation. No customer systems participated.</p>
+    <p>In a separate restart drill, two tenants resumed at sequence 33 and each verified 64 ordered observations and receipts. One retry produced the first acceptance and the other confirmed a duplicate. Both rejected stale and cross-tenant backups. The staging process held both keys. Independent custody remains pending.</p>
     <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''
     for row in live:
         html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in row)+'</tr>'

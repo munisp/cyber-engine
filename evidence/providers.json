@@ -26,6 +26,20 @@
         "child_exit": 74,
         "committed_before_exit": true,
         "history_rows": 1,
+        "interruptions": [
+          {
+            "child_exit": 73,
+            "history_rows": 0,
+            "pending_preserved": true,
+            "server": "reserved"
+          },
+          {
+            "child_exit": 74,
+            "history_rows": 1,
+            "pending_preserved": true,
+            "server": "committed"
+          }
+        ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
@@ -54,6 +68,20 @@
         "child_exit": 74,
         "committed_before_exit": true,
         "history_rows": 1,
+        "interruptions": [
+          {
+            "child_exit": 73,
+            "history_rows": 0,
+            "pending_preserved": true,
+            "server": "reserved"
+          },
+          {
+            "child_exit": 74,
+            "history_rows": 1,
+            "pending_preserved": true,
+            "server": "committed"
+          }
+        ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
@@ -86,6 +114,20 @@
         "child_exit": 74,
         "committed_before_exit": true,
         "history_rows": 1,
+        "interruptions": [
+          {
+            "child_exit": 73,
+            "history_rows": 0,
+            "pending_preserved": true,
+            "server": "reserved"
+          },
+          {
+            "child_exit": 74,
+            "history_rows": 1,
+            "pending_preserved": true,
+            "server": "committed"
+          }
+        ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
@@ -119,6 +161,20 @@
         "child_exit": 74,
         "committed_before_exit": true,
         "history_rows": 1,
+        "interruptions": [
+          {
+            "child_exit": 73,
+            "history_rows": 0,
+            "pending_preserved": true,
+            "server": "reserved"
+          },
+          {
+            "child_exit": 74,
+            "history_rows": 1,
+            "pending_preserved": true,
+            "server": "committed"
+          }
+        ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,

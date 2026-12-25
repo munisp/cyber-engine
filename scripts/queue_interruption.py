@@ -1,4 +1,4 @@
-"""Exit an isolated test child between the HTTPS commit and the journal acknowledgement."""
+"""Exit an isolated test child before HTTPS submission or after acceptance."""
 import json
 import os
 from pathlib import Path
@@ -12,8 +12,10 @@ from scripts.signed_queue import step,response_data
 
 class InterruptedClient(httpx.Client):
     def post(self,url,**kwargs):
+        if self.before_submit:
+            os._exit(73)
         response=super().post(url,**kwargs)
-        data,_=response_data(response,'harbor')
+        data,_=response_data(response,self.tenant)
         if data['accepted'] is True and data['duplicate'] is False:
             os._exit(74)
         raise RuntimeError('Expected first acceptance')
@@ -27,4 +29,9 @@ if __name__=='__main__':
     with InterruptedClient(base_url=f'https://127.0.0.1:{port}',
             verify=ssl.create_default_context(cafile=str(root/'engine/tls.pem')),
             trust_env=False,follow_redirects=False,timeout=5) as client:
-        step(client,options['binding'],root/'source.token',root/'pin',root/'inbox',root/'journal')
+        client.before_submit=options['before_submit']
+        client.tenant=options['binding'][0]
+        if client.tenant not in ('harbor','summit'):
+            raise ValueError('synthetic tenant required')
+        folder=root/client.tenant if options.get('per_tenant') else root
+        step(client,options['binding'],folder/'source.token',folder/'pin',folder/'inbox',folder/'journal')

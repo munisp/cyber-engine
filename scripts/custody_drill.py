@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 
@@ -32,7 +34,7 @@ class Source:
         self.pin=self.folder/'pin'
         self.public=self.source.public_key().public_bytes_raw()
         self.second=self.custodian.public_key().public_bytes_raw()
-        self.token=self.folder/'collector'
+        self.token=self.folder/'source.token'
         write_private(self.pin,self.public)
         write_private(self.token,issue(lab.path,tenant,'identity').encode())
         self.owner=issue(lab.path,tenant,'owner')
@@ -62,12 +64,41 @@ class Source:
             self.packets.append((packet,signature))
             write_private(self.inbox/f'{seq:08d}.sig',signature)
             write_private(self.inbox/f'{seq:08d}.json',packet)
-            require(self.send()==dict(state='accepted',sequence=seq),'ordered delivery')
+            if seq==HALF+1:
+                self.interrupt()
+            else:
+                require(self.send()==dict(state='accepted',sequence=seq),'ordered delivery')
             self.prev=sha256(packet).hexdigest()
 
-    def checkpoint(self):
+    def interrupt(self):
+        before=self.tenant=='harbor'
+        self.state=self.state.rename(self.folder/'journal')
+        crash=subprocess.run([sys.executable,'-m','scripts.queue_interruption'],
+            input=json.dumps(dict(root=str(self.lab.root),binding=self.binding,per_tenant=True,
+                                  port=self.lab.api.split(':')[-1],before_submit=before)).encode(),
+            capture_output=True,timeout=40)
+        require(crash.returncode==(73 if before else 74),'interruption missed')
+        archive=self.checkpoint(pending=True)
+        mark=archive[0]['body']['interruption']
+        require(mark['status']==('reserved' if before else 'committed'),'unexpected server state')
+        self.state.rename(self.folder/'interrupted')
+        cfg=load(self.lab.path)
+        self.state=custody.recover(cfg,self.binding,self.public,self.second,*archive,self.folder,pending=True)
+        result=self.send()
+        require(result==dict(sequence=HALF+1,state='accepted' if before else 'duplicate'),'retry mismatch')
+        try:
+            custody.confirm(cfg,self.binding,self.public,self.second,*archive,pending=True)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError('outdated pending checkpoint accepted')
+        self.recovery=dict(child_exit=crash.returncode,status=mark['status'],retry=result['state'],
+                           sequence=result['sequence'],stale_rejected=True)
+
+    def checkpoint(self,pending=False):
         proof=custody.attest(self.binding,self.source,self.packets)
-        backup=custody.seal(load(self.lab.path),self.binding,self.public,proof,self.state,self.custodian)
+        backup=custody.seal(load(self.lab.path),self.binding,self.public,proof,self.state,self.custodian,
+                            pending=pending)
         path=self.folder/f'batch-{len(self.packets)}.json'
         expected=custody.save(path,backup)
         raw=path.read_bytes()
@@ -128,6 +159,7 @@ def exercise(lab):
             raise RuntimeError('revocation ignored')
         records=custody.confirm(cfg,feed.binding,feed.public,feed.second,*archive)
         stats[feed.tenant]=dict(restored_next=cursors[i],ordered_rows=feed.check_history(),
+            interruption=feed.recovery,
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,
             revoked_before_read=True,post_revocation_review='metadata only')
     return dict(scope='isolated synthetic HTTPS',api_restarts=1,tenants=stats,production='held',

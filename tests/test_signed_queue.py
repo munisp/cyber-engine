@@ -261,12 +261,12 @@ class Intake(unittest.TestCase):
         return [(p.read_bytes(),p.with_suffix('.sig').read_bytes())
                 for p in sorted(self.inbox.glob('*.json'))]
 
-    def seal_batch(self):
+    def seal_batch(self,*,pending=False):
         self.signer=Ed25519PrivateKey.generate()
         self.proof=custody.attest(self.binding,self.key,self.packets())
         self.public=self.pin.read_bytes()
         self.second=self.signer.public_key().public_bytes_raw()
-        return custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,self.signer)
+        return custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,self.signer,pending=pending)
 
     def confirm_batch(self,archive):
         return custody.confirm(self.cfg,self.binding,self.public,self.second,archive,custody.digest(archive))
@@ -377,3 +377,153 @@ class Intake(unittest.TestCase):
         target.chmod(0o644)
         with self.assertRaises(subprocess.CalledProcessError):
             invoke('check',second,'--expected',expected)
+
+    def reserve(self):
+        with patch.object(self.c,'post',side_effect=httpx.ConnectError('before submit')):
+            with self.assertRaises(httpx.ConnectError):
+                self.send()
+
+    def pending_args(self,archive):
+        return self.cfg,self.binding,self.public,self.second,archive,custody.digest(archive)
+
+    def test_reserved_tail_needs_live_grant_and_unchanged_packet(self):
+        first=self.issue()
+        self.send()
+        second=self.issue(2,previous=first)
+        self.reserve()
+        archive=self.seal_batch(pending=True)
+        args=self.pending_args(archive)
+        mark=archive['body']['interruption']
+        self.assertEqual((mark['status'],mark['server_receipt']),('reserved',None))
+        with self.assertRaises(ValueError):
+            custody.confirm(*args)
+        self.act(self.plan,'pause')
+        self.state=custody.recover(*args,self.state.parent,pending=True)
+        with self.assertRaises(PermissionError):
+            self.send()
+        self.act(self.plan,'resume')
+        (self.inbox/'00000002.json').unlink()
+        with self.assertRaises(ValueError):
+            self.send()
+        self.issue(2,previous=first,report=dict(result=True,message='new bytes'))
+        with self.assertRaises(ValueError):
+            self.send()
+        self.assertEqual(self.entries()[-1],(second,None,None))
+        self.assertEqual(self.issue(2,previous=first),second)
+        self.assertEqual(self.send(),dict(sequence=2,state='accepted'))
+        with self.assertRaises(ValueError):
+            custody.confirm(*args,pending=True)
+        with self.assertRaises(ValueError):
+            self.seal_batch(pending=True)
+
+    def test_committed_pending_tail_requires_fresh_receipt(self):
+        self.issue()
+        self.lost_receipt()
+        archive=self.seal_batch(pending=True)
+        args=self.pending_args(archive)
+        mark=archive['body']['interruption']
+        self.assertEqual(mark['status'],'committed')
+        self.assertRegex(mark['server_receipt'],r'^[a-f0-9]{64}$')
+        self.state=custody.recover(*args,self.state.parent,pending=True)
+        self.assertIsNone(self.entries()[0][1])
+        self.lost_duplicate()
+        with self.assertRaises(ValueError):
+            custody.confirm(*args,pending=True)
+        retry=self.seal_batch(pending=True)
+        self.state=custody.recover(*self.pending_args(retry),self.state.parent,pending=True)
+        self.assertEqual(self.send()['state'],'duplicate')
+        self.assertNotEqual(self.entries()[0][1],mark['server_receipt'])
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],1)
+
+    def lost_duplicate(self):
+        post=self.c.post
+        def interrupt(*args,**kwargs):
+            self.assertTrue(post(*args,**kwargs).json()['data']['duplicate'])
+            raise httpx.ReadTimeout('second interruption')
+        with patch.object(self.c,'post',interrupt),self.assertRaises(httpx.ReadTimeout):
+            self.send()
+
+    def test_pending_cannot_hide_a_gap_or_replace_ledger_witness(self):
+        first=self.issue()
+        self.send()
+        self.issue(2,previous=first)
+        self.lost_receipt()
+        archive=self.seal_batch(pending=True)
+        for field,bad in [('status','reserved'),('anchor','0'*64),('server_receipt',None)]:
+            body=json.loads(json.dumps(archive['body']))
+            body['interruption'][field]=bad
+            altered=custody.sign(self.signer,body)
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                custody.confirm(*self.pending_args(altered),pending=True)
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('UPDATE delivery SET receipt=NULL,duplicate=NULL WHERE seq=1')
+        with self.assertRaises(ValueError):
+            self.seal_batch(pending=True)
+
+    def test_pending_review_after_revocation_never_authorizes_replay(self):
+        self.issue()
+        self.reserve()
+        archive=self.seal_batch(pending=True)
+        self.act(self.plan,'revoke')
+        self.pin.unlink()
+        self.state=custody.recover(*self.pending_args(archive),self.state.parent,pending=True)
+        with self.assertRaises(PermissionError):
+            self.send()
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],0)
+
+    def test_cli_requires_explicit_pending_mode(self):
+        self.issue()
+        self.lost_receipt()
+        self.seal_batch(pending=True)
+        root=self.state.parent
+        secret,public,manifest,target=[root/k for k in ('secret','public','manifest','target')]
+        self.write(secret,self.signer.private_bytes_raw())
+        self.write(public,self.second)
+        custody.save(manifest,self.proof)
+        def invoke(cmd,key,*extra):
+            return subprocess.run([sys.executable,'-m','scripts.queue_custody',cmd,self.path,
+                *self.binding,self.pin,key,target,*extra],capture_output=True,check=True,text=True).stdout.strip()
+        expected=invoke('seal',secret,'--manifest',manifest,'--state',self.state,'--pending')
+        secret.unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            invoke('restore',public,'--expected',expected,'--parent',root)
+        data=json.loads(invoke('check',public,'--expected',expected,'--pending'))
+        self.assertEqual(data,dict(verified_rows=1,release='held',server_state='committed',
+                                   acknowledged_rows=0,pending_sequence=1))
+        self.state=Path(invoke('restore',public,'--parent',root,'--expected',expected,'--pending'))
+        self.assertEqual(self.send()['state'],'duplicate')
+
+    def test_pending_recovery_all_profiles_preserves_results(self):
+        for name in self.inputs:
+            with self.subTest(control=name):
+                self.select(name)
+                self.issue()
+                self.lost_receipt()
+                archive=self.seal_batch(pending=True)
+                self.state=custody.recover(*self.pending_args(archive),self.state.parent,pending=True)
+                self.assertEqual(self.send(),dict(sequence=1,state='duplicate'))
+                self.assertEqual(self.confirm_batch(self.seal_batch())[0][-1],1)
+        with txn(self.cfg,'harbor',False) as db:
+            history=[json.loads(r[0]) for r in db.execute('SELECT body FROM report_history')]
+        self.assertEqual(len(history),19)
+        self.assertEqual({r['control'] for r in history},set(self.inputs))
+        self.assertIn('unknown',{r['result'] for r in history})
+
+    def test_pending_binding_and_expiry_checked_separately(self):
+        self.issue()
+        self.reserve()
+        archive=self.seal_batch(pending=True)
+        args=self.pending_args(archive)
+        for binding in [('summit',*self.binding[1:]),('harbor','a'*64,*self.binding[2:]),
+                        ('harbor',self.plan,'host-configuration','app')]:
+            with self.subTest(binding=binding),self.assertRaises(ValueError):
+                custody.recover(self.cfg,binding,*args[2:],self.state.parent,pending=True)
+        self.assertEqual(list(self.state.parent.glob('recovered-*')),[])
+        cycle(self.cfg,'harbor',lambda:now()+1201)
+        self.state=custody.recover(*args,self.state.parent,pending=True)
+        self.pin.unlink()
+        with self.assertRaises(PermissionError):
+            self.send()
+        self.assertEqual(self.entries()[0][1:],(None,None))

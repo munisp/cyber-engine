@@ -50,8 +50,11 @@ def check_providers(report):
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue'})
         queue=row['signed_queue']
-        require(set(queue)=={'child_exit','committed_before_exit','history_rows','receipt_linked',
+        require(set(queue)=={'interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
+        stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True),
+                dict(child_exit=74,server='committed',history_rows=1,pending_preserved=True)]
+        require(json.dumps(queue['interruptions'],sort_keys=True)==json.dumps(stages,sort_keys=True))
         require(queue['restored_receipt'] is True and type(queue['restored_sequence']) is int
                 and queue['restored_sequence']==2)
         require(integers([queue['child_exit'],queue['history_rows']]) and
@@ -89,7 +92,11 @@ def check_custody(report):
                 cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')
     expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
                   independent_custody=False,customer_acceptance='pending',
-                  tenants=dict(harbor=tenant,summit=tenant))
+                  tenants=dict(
+                      harbor=tenant|dict(interruption=dict(child_exit=73,status='reserved',
+                          retry='accepted',sequence=33,stale_rejected=True)),
+                      summit=tenant|dict(interruption=dict(child_exit=74,status='committed',
+                          retry='duplicate',sequence=33,stale_rejected=True))))
     require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
 
 

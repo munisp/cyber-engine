@@ -27,7 +27,7 @@ Run `python3 -m unittest tests.test_signed_queue` for synthetic API checks and `
 
 ## Rebuild a drained journal in isolated staging
 
-Stop all writers for this binding. Finish any pending receipt using the original files and journal under a valid grant. A pending row, an extra server observation or a stale checkpoint requires investigation. Never skip ahead. A revoked worker must remain stopped.
+Stop all writers for this binding. Finish any pending receipt using the original files and journal under a valid grant. If the original pending journal must be isolated, use the interrupted procedure below. An extra server observation or a stale checkpoint requires investigation. Never skip ahead. A revoked worker must remain stopped.
 
 1. At publication the producer calls `scripts.queue_custody.attest(binding, signer, packets)` with its Ed25519 signing key and the full ordered prefix of original byte pairs `(packet, detached_signature)`. The function verifies each packet, projects its effective observation and signs the count, final hash, policy scope and rolling digest of every file and projection. Use `scripts.queue_custody.save(path, manifest)` to write that result to a new private file. Keep the producer key away from both the relay and custodian.
 2. The custodian receives the manifest and pins the producer public key separately. Use a different Ed25519 key for custody. All key files contain 32 raw bytes. Use private files and directories as above. For the example below, set the configuration and binding to the exact synthetic enrollment. The seal command takes the custodian **private** key. It checks each journal entry against the producer chain, tenant audit chain, matching observation, receipt tag and duplicate flag.
@@ -48,4 +48,34 @@ Restore validates the original tenant ledger and creates a new inactive journal 
 
 This procedure requires intact tenant history, the original policy and a complete signed prefix of at most 65,536 entries in a backup up to 32 MiB. The archive contains digests, timestamps, receipt tags and flags. Treat it as sensitive metadata. It cannot recreate reports or recover the tenant database. A separately trusted latest digest is essential if both stores can roll back. The local exercise uses two ephemeral keys under one operator. Independent custody, producer identity assurance, immutable storage and retention approval remain open.
 
-Run `make custody` as a non-root user for two concurrent synthetic queues. After 32 reports per tenant the drill restarts the API, isolates the old input and state, restores both journals, continues to 64 each, rejects earlier and other-tenant backups and reviews receipts after revocation. See [the measured record](../evidence/custody.json).
+Run `make custody` as a non-root user for two concurrent synthetic queues. After 32 reports per tenant the drill restarts the API, isolates the old input and state, restores both journals, interrupts the two workers at opposite sides of submission for report 33, recovers both pending journals, continues to 64 each, rejects earlier and other-tenant backups and reviews receipts after revocation. See [the measured record](../evidence/custody.json).
+
+## Recover an interrupted journal
+
+Use this only for a stopped synthetic queue with a readable journal, an intact tenant database, and exactly one final reservation without a receipt. Preserve the original signed packet and signature under producer custody. Obtain the producer manifest for the exact sequence through that final report. A gap, a missing earlier receipt, disagreement with tenant history or a different policy must stop recovery.
+
+Use the same private paths and separately pinned keys as in the drained procedure. Choose a new backup file. All three commands require the explicit `--pending` option for this archive type. The ordinary drained procedure rejects these archives.
+
+```sh
+python3 -m scripts.queue_custody seal "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PRIVATE" "$PENDING_BACKUP" --manifest "$MANIFEST" --state "$JOURNAL" --pending
+```
+
+Retain the printed digest independently. At recovery, obtain that record as `TRUSTED_DIGEST` and verify the public keys before running the following commands.
+
+```sh
+python3 -m scripts.queue_custody check "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$PENDING_BACKUP" --expected "$TRUSTED_DIGEST" --pending
+
+python3 -m scripts.queue_custody restore "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$PENDING_BACKUP" --expected "$TRUSTED_DIGEST" --pending --parent "$PRIVATE_DIR"
+```
+
+The check identifies the pending sequence separately from acknowledged rows. It verifies that the tenant audit chain still includes the checkpoint and that the latest matching acknowledgement has not changed. Unrelated audit entries may follow the checkpoint.
+
+| Server state | Verified tenant history | Expected worker retry while authorized |
+|---|---|---|
+| `reserved` | Only the acknowledged prefix exists | First acceptance of the original packet |
+| `committed` | The final observation and matching API acceptance also exist | Duplicate acknowledgement for the original packet |
+
+Both paths create a fresh inactive journal with the last receipt **empty**. Quarantine the old journal and review the result before starting one worker. The worker must obtain a current grant and revalidate the original signed bytes. A changed or missing packet blocks submission. Revocation, pause and expiration still block delivery. After a successful retry, retire the pending checkpoint according to the retention policy and seal a new drained checkpoint. If the worker loses another response, repeat the evidence review with a new checkpoint. Never reuse a stale backup, change a timestamp, discard a reservation or manufacture a receipt.

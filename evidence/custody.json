@@ -7,6 +7,13 @@
   "tenants": {
     "harbor": {
       "cross_tenant_rejected": true,
+      "interruption": {
+        "child_exit": 73,
+        "retry": "accepted",
+        "sequence": 33,
+        "stale_rejected": true,
+        "status": "reserved"
+      },
       "ordered_rows": 64,
       "post_revocation_review": "metadata only",
       "restored_next": 33,
@@ -16,6 +23,13 @@
     },
     "summit": {
       "cross_tenant_rejected": true,
+      "interruption": {
+        "child_exit": 74,
+        "retry": "duplicate",
+        "sequence": 33,
+        "stale_rejected": true,
+        "status": "committed"
+      },
       "ordered_rows": 64,
       "post_revocation_review": "metadata only",
       "restored_next": 33,
