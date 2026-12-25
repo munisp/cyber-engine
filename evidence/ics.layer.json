@@ -1,0 +1,92 @@
+{
+  "name": "Cyber Engine | Evidence review",
+  "domain": "ics-attack",
+  "versions": {
+    "attack": "20",
+    "navigator": "4.9.0",
+    "layer": "4.5"
+  },
+  "description": "ATT&CK 20.2. Historical context only. No assurance or attribution.",
+  "selectTechniquesAcrossTactics": true,
+  "selectSubtechniquesWithParent": false,
+  "techniques": [
+    {
+      "techniqueID": "T0814",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T0815",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T0822",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T0859",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T0881",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T0886",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1692",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1692.001",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1692.002",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1693",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1693.001",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1693.002",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    }
+  ],
+  "legendItems": [
+    {
+      "label": "Context only",
+      "color": "#7ea2ce"
+    }
+  ]
+}

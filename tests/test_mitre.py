@@ -29,11 +29,11 @@ class Mapping(unittest.TestCase):
     def test_catalog(self):
         result = self.request('analyst','mitre-coverage')
         self.assertEqual(result['artex_id'],'S9069')
-        self.assertEqual(len(MAPPED),10)
-        self.assertEqual(len(CATALOG['candidates']),19)
+        self.assertEqual(len(MAPPED),32)
+        self.assertEqual(len(CATALOG['candidates']),55)
         self.assertEqual(len(ACTIVE),706)
-        self.assertEqual(result['domains']['ics']['mapped'],0)
-        self.assertEqual(result['domains']['mobile']['mapped'],0)
+        self.assertEqual(result['domains']['ics']['mapped'],12)
+        self.assertEqual(result['domains']['mobile']['mapped'],7)
         self.assertIn('unassessed',result.values())
         self.assertNotIn('enterprise_ids',result)
 
@@ -89,7 +89,7 @@ class Mapping(unittest.TestCase):
         layer['links'] = [{'url':'https://example.invalid/'}]
         layer['techniques'][0]['enabled'] = False
         safe = extract(json.dumps(layer))
-        self.assertEqual(len(safe),9)
+        self.assertEqual(len(safe),31)
         self.assertTrue(all(set(row)=={'technique'} for row in safe))
         for change in [dict(domain='mobile-attack'),dict(customDataURL='https://example.invalid/'),
                        dict(techniques=[]),dict(techniques=[dict(techniqueID='T9999')])]:

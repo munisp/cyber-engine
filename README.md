@@ -4,9 +4,9 @@ An Apache-2.0 defensive security service for isolated local staging. The project
 
 ## MITRE alignment and exercise review
 
-[Alignment and evidence guide](ops/mitre.md) · [Navigator layer](evidence/enterprise.layer.json) · [Rule engine regression](evidence/mitre.json)
+[Alignment and evidence guide](ops/mitre.md) · [Navigator layer](evidence/enterprise.layer.json) · [Framework exercise](evidence/frameworks.json) · [Rule engine regression](evidence/mitre.json)
 
-The crosswalk references 10 Enterprise ATT&CK techniques or sub-techniques and 19 D3FEND candidates. It does not establish effectiveness or compliance. A local pySigma and YARA-X producer can flag a reported ARTEX-related header for review. Reviewers can compare selected techniques from completed exercises with tenant evidence. No offensive platform runs or receives credentials.
+The crosswalk references 32 Enterprise, seven Mobile and 12 ICS ATT&CK IDs, ten ATLAS IDs and 55 D3FEND candidates. It does not establish effectiveness or compliance. A local pySigma and YARA-X producer can flag a reported ARTEX-related header for review. Reviewers can compare selected techniques from completed exercises with tenant evidence. No offensive platform runs or receives credentials.
 
 ## Real services in isolated staging
 
@@ -18,7 +18,11 @@ Run `make full` on a provisioned disposable host for the base suite and two real
 
 [Assessment guide and enrollment workflow](ops/assessments.md) · [Policy catalog](ops/policies.yaml) · [Regression results](evidence/regression.txt)
 
-Owners can enroll specific assets for 12 recurring checks. Eight use existing security or inventory reports and four monitor evidence freshness. The service opens review cases, records follow-up evidence and pauses on scope changes. No customer network is contacted. The scheduler runs with the service and defaults to disabled until enrollment.
+Owners can enroll specific assets for 15 recurring checks. Eleven use existing security or inventory reports and four monitor evidence freshness. The service opens review cases, records follow-up evidence and pauses on scope changes. No customer network is contacted. The scheduler runs with the service and defaults to disabled until enrollment.
+
+## Measurement integrity
+
+The [paced ingestion exercise](evidence/stream.json) checks exact per-tenant event sets across an API restart. The [inventory](evidence/checkpoint.json) binds tracked inputs and evidence files. Run `python3 -m scripts.checkpoint` from the published Git checkout. See [provenance and limitations](ops/provenance.md).
 
 ## Start with a reproducible exercise
 

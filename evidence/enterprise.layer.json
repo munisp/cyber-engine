@@ -29,7 +29,49 @@
       "enabled": true
     },
     {
+      "techniqueID": "T1078.002",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1078.004",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1098",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1098.001",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1098.003",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1098.006",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
       "techniqueID": "T1110.003",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1133",
       "color": "#7ea2ce",
       "comment": "Context only",
       "enabled": true
@@ -41,13 +83,97 @@
       "enabled": true
     },
     {
+      "techniqueID": "T1195",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1195.002",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1199",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1213",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1222",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1486",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1490",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
       "techniqueID": "T1505.003",
       "color": "#7ea2ce",
       "comment": "Context only",
       "enabled": true
     },
     {
+      "techniqueID": "T1539",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
       "techniqueID": "T1552",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1552.001",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1565.001",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1566",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1566.001",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1566.002",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1566.003",
       "color": "#7ea2ce",
       "comment": "Context only",
       "enabled": true
@@ -66,6 +192,12 @@
     },
     {
       "techniqueID": "T1606",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1613",
       "color": "#7ea2ce",
       "comment": "Context only",
       "enabled": true

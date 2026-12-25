@@ -1,0 +1,19 @@
+{
+  "evidence_sha256": {
+    "evidence/acceptance.csv": "90fa0f3db428d5cb4aebac3d61752cc3583889f5bfed85811d12cf1b3c4f277e",
+    "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
+    "evidence/enterprise.layer.json": "d479c207c669e2db7ea5045eee3b3b3885ba212b28f01b0e8f74513fc3980181",
+    "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
+    "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
+    "evidence/loopback.json": "942f7fe49e1903e30e94540e91dcb7019623f3ee8e9d1986a8ea46aa04092a76",
+    "evidence/mitre.json": "36d81ba4d2f32f9b9a5fbd39735348e60065a5b1b7ec839a15d9b59f13d1ba8f",
+    "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
+    "evidence/regression.txt": "6c22f952f20ca6772d5e1e52ffdff1ea431ff52dd0a5fda86ab8f5935811c0c5",
+    "evidence/services.json": "8d228bf8cf10c92446ae6eacac3d3d75c87338fbceb0514cb601cd3f99b4178d",
+    "evidence/stream.json": "e09307039e2260690689574cb4f2cccba4e4923244ace99662347c14f47b2dcc"
+  },
+  "scope": "isolated staging",
+  "source_files": 104,
+  "source_sha256": "57e76e23755f120cd1f983405502a65b0c6f4ef22de09885f429b0277f620364",
+  "version": 1
+}

@@ -8,11 +8,12 @@ from datetime import datetime
 import yaml
 from jsonschema import Draft202012Validator
 from .catalog import SOURCES
+from . import exports
 from .store import digest, now
 from legacy.defense import unique_keys
 
 PROFILES = ['osquery', 'wazuh-sca', 'kyverno', 'opa', 'restic', 'cyclonedx',
-            'asff', 'sarif', 'heartbeat']
+            'asff', 'sarif', 'heartbeat', 'velero-restore', 'misp', 'opencti-stix']
 TAG = {'type': 'string', 'pattern': '^[a-z][a-z0-9-]{0,47}$'}
 FIELDS = {
     'id': TAG, 'profile': {'enum': PROFILES}, 'source': {'enum': SOURCES},
@@ -69,6 +70,12 @@ def project(check, asset, raw, observed_at, enrollment):
     policy = POLICIES[check]
     if asset not in policy['assets'] or type(observed_at) is not int:
         raise ValueError('Outside scope')
+    def original_time(value):
+        stamp = timestamp(value)
+        if not 0 <= stamp <= observed_at:
+            raise ValueError('Invalid provider timestamp')
+        return stamp
+
     profile = policy['profile']
     if profile == 'heartbeat':
         raise ValueError('Computed only from the bound event stream')
@@ -77,14 +84,21 @@ def project(check, asset, raw, observed_at, enrollment):
         # Named snapshot from a pre-existing policy attestation view.
         if raw.get('name') != 'approved_endpoint_baseline' or raw.get('action') != 'snapshot':
             raise ValueError('Unexpected result name')
-        observed_at = min(observed_at, timestamp(raw['unixTime']))
+        observed_at = original_time(raw['unixTime'])
         status = aggregate([{'1': 'pass', '0': 'fail'}.get(v.get('compliant'), 'unknown')
                             for v in raw['snapshot']])
+    elif profile=='velero-restore':
+        status,observed_at = exports.restore(raw,original_time)
+    elif profile=='misp':
+        status,observed_at = exports.misp(raw,original_time)
+    elif profile=='opencti-stix':
+        status,observed_at = exports.opencti(raw,original_time,timestamp,observed_at,policy['max_age'])
     elif profile == 'wazuh-sca':
         sca = raw['data']['sca']
-        if sca.get('type') != 'check':
+        if (sca.get('type')!='check' or sca.get('policy_id')!='local_baseline'
+                or str(sca['check'].get('id'))!='1001'):
             raise ValueError('Expected a single SCA check')
-        observed_at = min(observed_at, timestamp(raw['timestamp']))
+        observed_at = original_time(raw['timestamp'])
         status = {'passed': 'pass', 'failed': 'fail'}.get(sca['check']['result'], 'unknown')
     elif profile == 'kyverno':
         if raw['kind'] in ('Report','ClusterReport'):
@@ -93,11 +107,13 @@ def project(check, asset, raw, observed_at, enrollment):
         elif raw['kind'] not in ('PolicyReport', 'ClusterPolicyReport'):
             raise ValueError('Expected a policy report')
         values = []
+        oldest = observed_at
         for r in raw['results']:
             result = r.get('result')
             values.append(result if result in ('pass', 'fail') else 'unknown')
             if 'timestamp' in r:
-                observed_at = min(observed_at, timestamp(r['timestamp']['seconds']))
+                oldest = min(oldest,original_time(r['timestamp']['seconds']))
+        observed_at = oldest
         status = aggregate(values)
     elif profile == 'opa':
         if type(raw.get('result')) is bool:
@@ -118,7 +134,7 @@ def project(check, asset, raw, observed_at, enrollment):
         if raw['bomFormat'] != 'CycloneDX' or raw['specVersion'] not in ('1.4','1.5','1.6','1.7'):
             raise ValueError('Unsupported inventory')
         if raw.get('metadata', {}).get('timestamp'):
-            observed_at = min(observed_at, timestamp(raw['metadata']['timestamp']))
+            observed_at = original_time(raw['metadata']['timestamp'])
         components = raw['components']
         if type(components) is not list:
             raise ValueError('Expected component array')
@@ -128,7 +144,7 @@ def project(check, asset, raw, observed_at, enrollment):
                        for r in components)
         status = 'pass' if components and complete else 'fail'
     elif profile == 'asff':
-        observed_at = min(observed_at, timestamp(raw['UpdatedAt']))
+        observed_at = original_time(raw['UpdatedAt'])
         if raw.get('RecordState') == 'ACTIVE':
             status = {'PASSED':'pass', 'FAILED':'fail'}.get(raw['Compliance']['Status'], 'unknown')
     elif profile == 'sarif':

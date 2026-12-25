@@ -31,6 +31,22 @@ test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_a
 test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
 test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
+test_source_and_reports_are_bound (tests.test_checkpoint.CheckpointTests.test_source_and_reports_are_bound) ... ok
+test_misp_requires_explicit_flags (tests.test_exports.ExportTests.test_misp_requires_explicit_flags) ... ok
+test_original_clocks_and_unsorted_rows (tests.test_exports.ExportTests.test_original_clocks_and_unsorted_rows) ... ok
+test_stix_projection (tests.test_exports.ExportTests.test_stix_projection) ... ok
+test_velero_outcome (tests.test_exports.ExportTests.test_velero_outcome) ... ok
+test_wazuh_selector_and_status (tests.test_exports.ExportTests.test_wazuh_selector_and_status) ... ok
+test_all_attestations (tests.test_frameworks.FrameworkTests.test_all_attestations) ... ok
+test_catalog_references (tests.test_frameworks.FrameworkTests.test_catalog_references) ... ok
+test_domain_review (tests.test_frameworks.FrameworkTests.test_domain_review) ... ok
+test_expired_and_unknown_evidence_remain_unlinked (tests.test_frameworks.FrameworkTests.test_expired_and_unknown_evidence_remain_unlinked) ... ok
+test_program_context_only (tests.test_frameworks.FrameworkTests.test_program_context_only) ... ok
+test_program_integrity (tests.test_frameworks.FrameworkTests.test_program_integrity) ... ok
+test_program_rechecks_assessment_grant (tests.test_frameworks.FrameworkTests.test_program_rechecks_assessment_grant) ... ok
+test_reused_signal_denied_across_multiple_techniques (tests.test_frameworks.FrameworkTests.test_reused_signal_denied_across_multiple_techniques) ... ok
+test_scope_and_clearance_pairing (tests.test_frameworks.FrameworkTests.test_scope_and_clearance_pairing) ... ok
+test_verification_blocks_tampered_clearance (tests.test_frameworks.FrameworkTests.test_verification_blocks_tampered_clearance) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_service_only (tests.test_integrations.Issuer.test_service_only) ... ok
 test_authentication (tests.test_integrations.Receipts.test_authentication) ... ok
@@ -97,6 +113,6 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 
 ----------------------------------------------------------------------
-Ran 97 tests in 12.663s
+Ran 113 tests in 16.388s
 
 OK

@@ -31,3 +31,11 @@ DETECTION_PYTHON ?= $(PYTHON)
 .PHONY: detection
 detection:
 	$(DETECTION_PYTHON) -m scripts.validate_mitre
+
+.PHONY: stream frameworks
+stream:
+	$(PYTHON) -m scripts.stream
+
+frameworks:
+	@test -n "$(REFERENCE_DIR)"
+	$(PYTHON) -m scripts.validate_frameworks "$(REFERENCE_DIR)"

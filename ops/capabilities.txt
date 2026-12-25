@@ -1,5 +1,5 @@
 Scoped asset register and ingress discrepancies|Read-only NetBox API with two synthetic sites and one scoped result, plus local inventory checks|Continuous customer inventory reconciliation
-Threat context and priority|CISA KEV ID snapshot and expiring STIX match envelopes|Authenticated intelligence updates and feed governance
+Threat context and priority|KEV snapshot, scoped ATT&CK and ATLAS review, D3FEND references and passive intelligence exports|Authenticated intelligence updates and feed governance
 Event management|Tenant SQLite timeline, Kafka receipt delivery and OpenSearch readback|High-volume ingestion, broker failover, index permissions and retention
 Endpoint protection|osquery file permission checks, local change detection and endpoint report adapters|Live endpoint agent management and containment
 Network monitoring|Suricata EVE alert and Zeek flow derived from one offline packet|Live sensors and flow-loss measurements
@@ -11,6 +11,6 @@ Container defense|Kubernetes API server with etcd, Falco audit processing and Ky
 Database controls|PostgreSQL row security, pgAudit read and write evidence and export policy checks|Managed database change control and verified audit coverage
 Behavior analytics|Four time-bounded cross-source rules, late event handling|Workload baselines and measured detection quality
 Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
-Workflow orchestration|OPA approval path, local escalation and Temporal retry after a PostgreSQL commit|Worker restart, failover and approved remote effects
+Workflow orchestration|OPA approval, local escalation and separate Kafka consumer and Temporal worker restarts|Broker failover and approved remote effects
 Investigation and recovery|Keyed audit verification, encrypted snapshots, restic recovery and row policy verification|Managed recovery provider, immutable custody and independent drills
-Governance|Service register, gap tracker, pricing and readiness evidence|Signed review and organizational acceptance
+Governance|Service register, gap tracker, INFORM and Engage evidence inventories and readiness evidence|Signed review and organizational acceptance

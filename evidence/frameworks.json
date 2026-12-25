@@ -1,0 +1,31 @@
+{
+  "d3fend_reference_ids": 55,
+  "domains": {
+    "atlas": {
+      "context_only": 0,
+      "mapped": 10,
+      "synthetic_links": 10
+    },
+    "enterprise": {
+      "context_only": 1,
+      "mapped": 32,
+      "synthetic_links": 31
+    },
+    "ics": {
+      "context_only": 0,
+      "mapped": 12,
+      "synthetic_links": 12
+    },
+    "mobile": {
+      "context_only": 0,
+      "mapped": 7,
+      "synthetic_links": 7
+    }
+  },
+  "effectiveness": "unassessed",
+  "environment": "isolated",
+  "flow_bundles": 3,
+  "invalid_extensions_rejected": 53,
+  "schema_checked_objects": 53,
+  "synthetic": true
+}

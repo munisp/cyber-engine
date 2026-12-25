@@ -1,0 +1,62 @@
+{
+  "name": "Cyber Engine | Evidence review",
+  "domain": "mobile-attack",
+  "versions": {
+    "attack": "20",
+    "navigator": "4.9.0",
+    "layer": "4.5"
+  },
+  "description": "ATT&CK 20.2. Historical context only. No assurance or attribution.",
+  "selectTechniquesAcrossTactics": true,
+  "selectSubtechniquesWithParent": false,
+  "techniques": [
+    {
+      "techniqueID": "T1464",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1471",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1533",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1626.001",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1640",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1642",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    },
+    {
+      "techniqueID": "T1660",
+      "color": "#7ea2ce",
+      "comment": "Context only",
+      "enabled": true
+    }
+  ],
+  "legendItems": [
+    {
+      "label": "Context only",
+      "color": "#7ea2ce"
+    }
+  ]
+}

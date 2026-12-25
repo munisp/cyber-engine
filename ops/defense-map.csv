@@ -1,0 +1,25 @@
+domain,topic,techniques,defenses,signal
+enterprise,External access,T1133 T1199,D3-CAA D3-NTA D3-NTSA,trust_alert
+enterprise,Account grants,T1098 T1098.001 T1098.003,D3-UAP D3-UGPH D3-CCSA,grant_change
+enterprise,Cloud and directory sessions,T1078.002 T1078.004 T1539,D3-ANET D3-TBA D3-ANCI,identity_anomaly
+enterprise,Repository credentials,T1552.001,D3-CS D3-CH,secret_flag
+enterprise,Mail review,T1566 T1566.001 T1566.002 T1566.003,D3-MA D3-EF D3-CF D3-SRA,message_report
+enterprise,Build provenance,T1195 T1195.002,D3-SWI D3-CI D3-SU,release_anomaly
+enterprise,Container API access,T1613 T1098.006,D3-ANAA D3-SCP,container_alert
+enterprise,Repository export,T1213,D3-DI D3-FAPA,bulk_export
+enterprise,Unexpected data modification,T1565.001 T1486 T1222,D3-FCA D3-RO D3-RF,share_change
+enterprise,Continuity exception,T1490,D3-RC D3-RS,restore_failed
+mobile,Device authority,T1626.001,D3-UAP D3-UGPH,mobile_authority
+mobile,Mobile session availability,T1640,D3-RUAA,mobile_authority
+mobile,Messaging risk,T1660,D3-MA D3-CF,message_report
+mobile,Local data protection,T1533 T1471,D3-FE D3-FAPA D3-RF,mobile_data
+mobile,Mobile service availability,T1642 T1464,D3-ISVA D3-RNA,mobile_outage
+ics,Remote operator access,T0859 T0886 T0822,D3-ANAA D3-NTF D3-MFA,plant_access
+ics,Service availability,T0881 T0814 T0815,D3-RS D3-RNA D3-NTA,plant_outage
+ics,Firmware integrity,T1693 T1693.001 T1693.002,D3-RFUM D3-CI,plant_integrity
+ics,Message integrity,T1692 T1692.001 T1692.002,D3-MAN D3-APCA,plant_message
+atlas,Model provenance,AML.T0010 AML.T0031,D3-AI D3-SWI D3-FIM,model_integrity
+atlas,Dataset quality,AML.T0020 AML.T0059 AML.T0070,D3-DI D3-DLV,training_integrity
+atlas,Inference access,AML.T0040 AML.T0044,D3-UAP D3-CAA,model_access
+atlas,AI service health,AML.T0029,D3-ISVA D3-RS,model_outage
+atlas,AI input policy,AML.T0051 AML.T0080,D3-DLV D3-OLV,model_policy

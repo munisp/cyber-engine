@@ -1,7 +1,7 @@
 import json, math, statistics
 from collections import Counter
 from fastapi import HTTPException
-from .catalog import RULES, PAIRS
+from .catalog import RULES, PAIRS, ATTESTATIONS, CLEARANCES
 from .assurance import supplier_active
 from .store import now, digest, canonical, rows, audit
 
@@ -28,6 +28,10 @@ def validate(e, source, scope, stamp):
     k = e['kind']
     check(k in RULES and RULES[k][0] == source, 403)
     check(e['asset'] in scope['assets'])
+    check((e.get('remediates') is not None)==(k in CLEARANCES))
+    kind = CLEARANCES.get(k,k)
+    if kind in ATTESTATIONS:
+        check(scope['assets'][e['asset']]['type']==ATTESTATIONS[kind][2],403)
     check(stamp - 86400 * 7 <= e['at'] <= stamp + 15)
     check(e['principal'] is None or e['principal'] in scope['principals'])
     if k in ('identity_anomaly', 'secret_flag', 'grant_change', 'identity_ok'):
@@ -96,6 +100,10 @@ def ingest(db, cfg, t, who, source, batch, kev):
     for item in batch.events:
         e = item.model_dump()
         validate(e, source, scope, stamp)
+        if e['kind'] in CLEARANCES:
+            check(e['at']<=stamp and db.execute(
+                'SELECT 1 FROM event WHERE uid=? AND kind=? AND asset=? AND source=? AND at<?',
+                (e['remediates'],CLEARANCES[e['kind']],e['asset'],source,e['at'])).fetchone())
         check(not db.execute('SELECT 1 FROM event WHERE uid=?', (e['uid'],)).fetchone(), 409)
         k, p = classify(e, scope, kev)
         delay = max(delay, stamp - e['at'])
@@ -162,10 +170,14 @@ def decide(db, scope, who, role, x):
         check(role == 'reviewer' and state in ('acknowledged', 'replacement_seen'), 403)
         if action=='verify':
             proof = db.execute('SELECT kind FROM event WHERE uid=?', (x.evidence,)).fetchone()[0]
-            check(proof in ('restore_ok', 'replacement', 'process_ok', 'device_ok', 'identity_ok', 'flow_ok', 'container_ok', 'export_ok', 'route_ok', 'assessment_passed') and x.evidence not in json.loads(c['ids']))
+            check((proof in CLEARANCES or proof in ('restore_ok', 'replacement', 'process_ok', 'device_ok', 'identity_ok', 'flow_ok', 'container_ok', 'export_ok', 'route_ok', 'assessment_passed')) and x.evidence not in json.loads(c['ids']))
             allowed = {'restore_failed': ['restore_ok'], 'affected': ['replacement'],
                 'unsupported': ['device_ok'], 'patch_gap': ['device_ok'], 'trust_alert': ['flow_ok'],
                 'bulk_export': ['export_ok'], 'container_alert': ['container_ok']}
+            allowed.update({kind:[key] for key,kind in CLEARANCES.items()})
+            if proof in CLEARANCES:
+                check(db.execute("SELECT json_extract(body,'$.remediates') FROM event WHERE uid=?",
+                                 (x.evidence,)).fetchone()[0] in json.loads(c['ids']))
             allowed.update({'artex_signal':['process_ok','restore_ok'],'edge_alert':['process_ok','restore_ok'],'unexpected_public':['route_ok'],
                 'share_change':['restore_ok'],'decoy_touch':['restore_ok'],'process_alert':['process_ok','restore_ok'],
                 'identity_anomaly':['identity_ok'],'grant_change':['identity_ok'],'secret_flag':['identity_ok'],

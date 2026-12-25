@@ -66,3 +66,14 @@ def index(client, base, item):
     saved = client.get(path+'/_doc/'+item['ref']).raise_for_status().json()
     if saved.get('_source') != item:
         raise ValueError('index conflict')
+
+
+def load_receipt(connection, tenant, ref):
+    """Rehydrate only the validated, tenant-bound projection after a worker restart."""
+    if tenant not in TENANTS or type(ref) is not str or not re.fullmatch('[0-9a-f]{64}',ref):
+        raise ValueError('invalid receipt key')
+    row = connection.execute('SELECT priority,created FROM receipts WHERE tenant=%s AND ref=%s',
+                             (tenant,ref)).fetchone()
+    if not row or row[0] not in (1,2) or row[1]<=0:
+        raise ValueError('missing or invalid receipt')
+    return dict(tenant=tenant,ref=ref,priority=row[0],created=row[1])

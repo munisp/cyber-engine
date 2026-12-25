@@ -34,6 +34,26 @@ RULES = {
 "decoy_touch": ("storage",3,1,"Confirm synthetic marker access and preserve records."),
 "patch_logged": ("inventory",1,0,"Do not close on a patch receipt."),
 }
+# Existing provider attestations for isolated synthetic assets. No remote collection.
+ATTESTATIONS = {
+    'release_anomaly': ('release',9,'repository','Review the signed release inventory.'),
+    'mobile_authority': ('device',4,'mobile','Check the enrolled device authority and account history.'),
+    'mobile_data': ('device',4,'mobile','Review device encryption and approved data access.'),
+    'mobile_outage': ('device',4,'mobile','Verify device and service availability.'),
+    'plant_access': ('identity',7,'industrial','Confirm operator authorization with the site owner.'),
+    'plant_outage': ('runtime',5,'industrial','Escalate availability evidence to the site owner.'),
+    'plant_integrity': ('inventory',1,'industrial','Check the approved component baseline.'),
+    'plant_message': ('network',5,'industrial','Review passive message integrity evidence.'),
+    'model_integrity': ('release',9,'ai','Verify model provenance and deployment approval.'),
+    'training_integrity': ('storage',11,'ai','Validate dataset authorization and lineage.'),
+    'model_access': ('identity',7,'ai','Review model access and policy exceptions.'),
+    'model_outage': ('runtime',4,'ai','Verify inference service health.'),
+    'model_policy': ('gateway',6,'ai','Review the upstream guardrail decision without payloads.'),
+}
+RULES.update({k:(source,cap,2,text) for k,(source,cap,_,text) in ATTESTATIONS.items()})
+CLEARANCES = {k+'_cleared':k for k in ATTESTATIONS}
+RULES.update({key:(*ATTESTATIONS[kind][:2],0,'Verify the provider correction with the reviewer.')
+              for key,kind in CLEARANCES.items()})
 SOURCES = sorted({x[0] for x in RULES.values()})
 # Internal events can never be submitted through a collector role.
 RULES.update({

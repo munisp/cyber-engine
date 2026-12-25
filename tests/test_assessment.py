@@ -16,7 +16,7 @@ def fixtures(at):
         'access-policy': ('app', {'result':False, 'message':'DROP_THIS'}),
         'workload-policy': ('node', {'kind':'PolicyReport', 'results':[{'result':'warn'}]}),
         'sbom-inventory': ('repo',json.loads(Path('ops/sbom.json').read_text())),
-        'host-configuration': ('app',{'timestamp':at,'data':{'sca':{'type':'check','check':{'result':'passed'}}}}),
+        'host-configuration': ('app',{'timestamp':at,'data':{'sca':{'type':'check','policy_id':'local_baseline','check':{'id':'1001','result':'passed'}}}}),
         'endpoint-baseline': ('branch',{'unixTime':at,'action':'snapshot','name':'approved_endpoint_baseline',
                                        'snapshot':[{'compliant':'1', 'user':'DROP_THIS'}]}),
         'backup-current': ('backup',[{'time':at-86410}]),

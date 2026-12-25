@@ -41,7 +41,8 @@ def bootstrap(root):
         contacts = {k: t + '-' + k + '-inbox' for k in ('duty', 'alternate', 'owner', 'counsel')}
         assets={k:{'type':kind,'owner':owner,'restore_order':n,'criticality':'high' if n<4 else 'medium'} for k,kind,owner,n in [
             ('db','database','data',1),('app','api','apps',2),('web','gateway','apps',3),('backup','storage','data',1),
-            ('repo','repository','dev',4),('branch','desktop','it',5),('phone','mobile','it',5),('node','container','dev',3)]}
+            ('repo','repository','dev',4),('branch','desktop','it',5),('phone','mobile','it',5),('node','container','dev',3),
+            ('plant','industrial','it',5),('model','ai','dev',4)]}
         scope={'access':ids,'assets':assets,'principals':['svc1','operator','partner'],'owners':['it','data','apps','dev','risk'],
          'sources':SOURCES,'contacts':contacts,'public_routes':['web'],'allowed_paths':[['web','app'],['app','db']],
          'components':{'demo':['1.0','2.0']},'fixes':{'demo':{'DEMO-1':'2.0'}},'advisories':['DEMO-1'],

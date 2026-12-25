@@ -4,7 +4,7 @@ The assessment worker runs inside the isolated Cyber Engine service. It evaluate
 
 ## Exercise the complete path
 
-Run `make verify` using the environment described in the README. The HTTPS exercise enrolls one tenant, relays eight locally produced report examples and checks four telemetry streams. It waits for the scheduler to evaluate the inputs, replaces one failing decision with a new passing decision, verifies that a human still needs to close the case and revokes the plan. It checks the other tenant remains disabled. Both listeners stop when the test ends. The controlled exercise is repeatable with `python3 -m scripts.exercise`.
+Run `make verify` using the environment described in the README. The HTTPS exercise enrolls one tenant, relays eleven locally produced report examples and checks four telemetry streams. It waits for the scheduler to evaluate the inputs, replaces one failing decision with a new passing decision, verifies that a human still needs to close the case and revokes the plan. It checks the other tenant remains disabled. Both listeners stop when the test ends. The controlled exercise is repeatable with `python3 -m scripts.exercise`.
 
 ## Operating model
 
@@ -43,7 +43,10 @@ These are bounded subsets of existing producer outputs. The mapping tests do not
 | Control | Source contract | Interpretation |
 |---|---|---|
 | endpoint-baseline | [osquery](https://osquery.readthedocs.io/en/stable/deployment/logging/) snapshot named approved_endpoint_baseline | An existing approved result exposes a compliant column with string values 1 or 0. Other values are unknown. |
-| host-configuration | [Wazuh SCA](https://documentation.wazuh.com/current/user-manual/capabilities/sec-config-assessment/how-it-works.html) | One preselected check result for a bound host. No detailed configuration text leaves the relay. |
+| host-configuration | [Wazuh SCA](https://documentation.wazuh.com/current/user-manual/capabilities/sec-config-assessment/how-it-works.html) | One preselected check for a bound host. The synthetic selector requires policy_id local_baseline and check.id 1001. An unexpected selector is rejected. No detailed configuration text leaves the relay. |
+| restore-report | [Velero Restore](https://velero.io/docs/main/api-types/restore/) | A completed record must explicitly report zero errors and warnings and a completion time. A partial failure fails. Other incomplete or ambiguous results remain unknown. It does not verify recovery. |
+| misp-attribute | [MISP attribute](https://www.misp-standard.org/rfc/misp-standard-core.html) | One Attribute envelope with a UUID and epoch string. Only explicit to_ids true and deleted false pass the metadata check. A missing flag cannot establish a pass. |
+| indicator-lifetime | [OpenCTI](https://docs.opencti.io/5.12.X/usage/indicators-lifecycle/) | One STIX 2.1 indicator. Verify identity format, version timestamps, explicit revocation state and sufficient validity through the freshness window. No pattern is evaluated. |
 | workload-policy | [Kyverno](https://kyverno.io/docs/guides/reports/) | PolicyReport or ClusterPolicyReport results. Failure dominates. Empty, skipped, error and warning results cannot establish a pass. |
 | access-policy | [OPA](https://www.openpolicyagent.org/docs/rest-api) | A boolean policy result whose positive sense means approved. An undefined decision is unknown. |
 | backup-current | [restic](https://restic.readthedocs.io/en/stable/075_scripting.html) | Snapshot timestamps for an asset. Empty is a failure. Stale is unknown. Freshness alone does not establish recoverability. |
@@ -61,3 +64,9 @@ The policy list is a reviewed local YAML artifact parsed with a SafeLoader subcl
 ## Actual producer compatibility
 
 The [native service suite](services.md) separately exercises six scheduled observations. It checks osquery against a single disposable file, accepts Kyverno OpenReports v1alpha1 Report and ClusterReport outputs, and excludes CycloneDX file references from package version checks. A file-only inventory still fails. The Gitleaks runner requires its isolated process to succeed before attaching a missing SARIF invocation status. An externally supplied SARIF file without completion evidence remains unknown. The assessment worker has no ability to run these executables.
+
+## Report provenance and limits
+
+The new metadata checks use synthetic exported records. They establish neither a server connection nor independent source authenticity. The local relay checks the grant before reading the bound file. It rejects provider timestamps later than collection and projects the original timestamp or the oldest result in a policy batch. A rejected file cannot replace an earlier observation. When the last accepted result ages out the worker reports unknown. The source account can still misreport the underlying data. An operator must verify selection and custody independently.
+
+The sample intelligence checks consume preselected metadata only. They do not evaluate an indicator or infer a match, threat or compromise. A passed restore record describes provider status only. The separate PostgreSQL recovery exercise compares restored rows and database permissions.

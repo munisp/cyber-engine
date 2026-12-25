@@ -40,10 +40,30 @@ def main(target):
             cluster['duplicate']!=409 or cluster['cross_tenant']!=403):
         raise ValueError('review native service evidence')
     scan = r['assessments']
+    delivery = native['delivery']
+    if (delivery['restarted_consumer_offsets']!=[0,1] or not delivery['committed_before_exit']
+            or not delivery['temporal_worker_replaced'] or delivery['postgres_rows']!=1
+            or delivery['indexed_receipts']!=1 or delivery['cross_tenant_read_rows']!=0
+            or delivery['cross_tenant_write']!='denied' or cluster['workloads']!=0):
+        raise ValueError('review recovery evidence')
+    stream = json.loads(p('evidence/stream.json').read_text())
+    if (stream['missing_or_extra_rows'] or stream['verified_ledgers']!=2 or
+            stream['rows_per_tenant']*2!=stream['batch_size']*stream['batches']):
+        raise ValueError('review ingestion evidence')
     for value,title in [(count,'Python tests passed'),(scan['checks'],'scheduled checks exercised'),(r['sampled_reads']['completed'],'successful HTTPS reads'),(r['business_recovery']['lost_committed_rows'],'lost synthetic settlement rows')]:
         html_out += f'<article><strong>{value}</strong>{title}</article>'
     catalog = json.loads(p('config/mitre.json').read_text())
     detection = json.loads(p('evidence/mitre.json').read_text())
+    review = json.loads(p('evidence/frameworks.json').read_text())
+    linked = sum(v['synthetic_links'] for v in review['domains'].values())
+    for domain,ids in catalog['mapped_by_domain'].items():
+        stats = review['domains'][domain]
+        if stats['mapped']!=len(ids) or stats['synthetic_links']+stats['context_only']!=len(ids):
+            raise ValueError('review domain evidence')
+    if (review['schema_checked_objects']!=review['invalid_extensions_rejected'] or
+            review['effectiveness']!='unassessed' or not review['synthetic'] or
+            review['d3fend_reference_ids']!=len(catalog['candidates'])):
+        raise ValueError('review reference evidence')
     if detection['certification'] or detection['tool_execution'] or detection['raw_header_retained']:
         raise ValueError('review the security boundary')
     html_out += f'''</section><h2 id="mitre">MITRE alignment and evidence</h2>
@@ -52,12 +72,13 @@ def main(target):
     for name,values in catalog['domains'].items():
         title = name.upper() if name=='ics' else name.title()
         html_out += f"<tr><td>ATT&amp;CK {title} {catalog['attack_version']}</td><td>{values['mapped']}</td><td>{values['active']} active IDs</td></tr>"
-    html_out += f'''<tr><td>D3FEND {catalog['d3fend_version']}</td><td>{len(catalog['candidates'])} candidates</td><td>{catalog['d3fend_ids']} reference IDs</td></tr></tbody></table>
+    html_out += f'''<tr><td>ATLAS {catalog['atlas_version']}</td><td>{len(catalog['mapped_by_domain']['atlas'])}</td><td>{len(catalog['atlas_ids'])} reference IDs</td></tr>
+    <tr><td>D3FEND {catalog['d3fend_version']}</td><td>{len(catalog['candidates'])} candidates</td><td>{catalog['d3fend_ids']} reference IDs</td></tr></tbody></table>
     <h3>ARTEX defensive review</h3><p>pySigma and YARA-X checked {detection['gateway_observations']} synthetic gateway observations. The same header indicator triggered both rules and opened {detection['review_cases']} review case. The header can be forged. No raw header was retained. No offensive software ran.</p>
-    <p>A completed exercise comparison linked one signal, found one mapped item without evidence and identified one unmapped item. No case was automatically closed. A draft executive brief draws on CTI Blueprints. INFORM, ATLAS and Engage still need separate assessments.</p>
-    <details><summary>Inspect the nine context mappings</summary><table><thead><tr><th>Topic</th><th>Enterprise ATT&amp;CK</th><th>D3FEND candidates</th></tr></thead><tbody>'''
+    <p>A completed exercise comparison linked one signal, found one mapped item without evidence and identified one unmapped item. No case was automatically closed. A separate exercise linked {linked} synthetic signals across four domains and validated {review['schema_checked_objects']} Attack Flow objects. Four draft reports draw on CTI Blueprints. INFORM and Engage inventories require independent assessment.</p>
+    <details><summary>Inspect the {len(catalog["contexts"])} context mappings</summary><table><thead><tr><th>Domain</th><th>Topic</th><th>Technique IDs</th><th>D3FEND candidates</th></tr></thead><tbody>'''
     for row in catalog['contexts']:
-        html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in [row['topic'],', '.join(row['attack']) or 'Context only',', '.join(row['d3fend'])])+'</tr>'
+        html_out += '<tr>'+''.join('<td>'+escape(x)+'</td>' for x in [row['domain'].upper(),row['topic'],', '.join(row['attack']) or 'Context only',', '.join(row['d3fend'])])+'</tr>'
     html_out += f'''</tbody></table></details>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/mitre.md">Assessment method and sources</a> &nbsp; / &nbsp; <a href="https://attack.mitre.org/software/S9069/">MITRE S9069</a> &nbsp; / &nbsp; <a href="https://ctid.mitre.org/projects/cti-blueprints/">CTI Blueprints</a></p>
     <h2 id="services">{components} components exercised locally</h2>
@@ -72,6 +93,9 @@ def main(target):
     html_out += f"""<p>Of the {len(summary)} deliberately mixed test inputs, {totals['pass']} passed, {totals['fail']} failed and {totals['unknown']} were unknown. The failed controls test whether the service can identify issues. All results apply to synthetic tenants.</p>
     <table><thead><tr><th>Check</th><th>Initial result</th><th>Interpretation</th></tr></thead><tbody>"""
     notes = {
+        'misp-attribute':'The synthetic attribute lacked an explicit deletion flag.',
+        'indicator-lifetime':'The synthetic STIX indicator covered the freshness interval.',
+        'restore-report':'A synthetic Velero record reported partial failure.',
         'access-policy':'A new passing OPA decision triggered a recheck. The case remained open for a reviewer.',
         'backup-current':'The snapshot exceeded the freshness limit.',
         'workload-policy':'A warning in the sample policy report cannot establish a pass.',
@@ -83,9 +107,10 @@ def main(target):
         color = {'pass':'#006359','fail':'#962a38','unknown':'#8a4800','deferred':'#345568'}[outcome]
         explanation = notes.get(control,'An event was received within the coverage window.' if control.endswith('reporting') else 'The test attestation met this policy.')
         html_out += f'<tr><td>{escape(control.replace("-"," ").capitalize())}</td><td style="color:{color}"><strong style="color:inherit;font-size:14px">{outcome.upper()}</strong></td><td>{explanation}</td></tr>'
-    html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. Revoking the plan blocked new collection. The second tenant stayed disabled. Eight report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
+    html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. Revoking the plan blocked new collection. The second tenant stayed disabled. Eleven report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/assessments.md">Enrollment and workflow guide</a></p>
     <h2>Fixture and recovery test details</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
+<p>Across two synthetic tenants, {stream['batches']} paced batches delivered {stream['rows_per_tenant']} events per tenant in {stream['duration_seconds']} seconds with one clean API restart. The 95th percentile batch duration was {stream['p95_batch_ms']} ms. Both ledgers verified.</p>
 <p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. The separate fixture run used local test responses for provider endpoints.</p>
 <h2 id="limits">Release conditions</h2><ul>"""
     for reason in r['readiness']['pending'].values():

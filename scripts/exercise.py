@@ -11,6 +11,7 @@ from cyberengine.collect import local_files, changes, poll, local_inventory, del
 from cyberengine.catalog import RULES, NAMES, PAIRS
 from tests.test_providers import samples
 from tests.test_assessment import fixtures
+from tests.test_exports import exports
 from cyberengine.reports import POLICIES
 from cyberengine.relay import relay
 from tests.test_service import ev
@@ -147,7 +148,7 @@ def run(root):
         require(api('custodian', 'evidence?id=' + cid)['case']['state'] == 'closed', 'case closure')
         require(len(api('reviewer', 'gaps')) == 32, 'tracking')
         # Use the background timer. The exercise never calls the run-now command.
-        observations = fixtures(now()-10)
+        observations = fixtures(now()-10) | exports(now()-10)
         pairs = [(name, sample[0]) for name, sample in observations.items()]
         pairs += [('network-reporting','app'),('database-reporting','db'),
                   ('gateway-reporting','web'),('storage-reporting','backup')]
@@ -182,6 +183,9 @@ def run(root):
         for name,(_,data) in observations.items():
             require(publish_input(name,data,collected)['accepted'],'report delivery')
         first_status, initial = await_result(lambda x: all(x[k]['reason']!='missing' for k in observations))
+        for key,outcome in [('restore-report','fail'),('indicator-lifetime','pass'),
+                            ('misp-attribute','unknown'),('host-configuration','pass')]:
+            require(initial[key]['result']==outcome,'provider projection')
         require(initial['access-policy']['result']=='fail','fail result')
         require(initial['backup-current']['reason']=='stale','backup freshness')
         require(initial['database-reporting']['reason']=='missing','missing telemetry')

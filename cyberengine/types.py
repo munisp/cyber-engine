@@ -13,6 +13,7 @@ class Event(Strict):
     at: Small
     asset: Id
     kind: Id
+    remediates: Annotated[str, Field(pattern='^[0-9a-f]{64}$')] | None = None
     principal: Id | None = None
     peer: Id | None = None
     version: Id | None = None
@@ -93,14 +94,25 @@ class Observation(Binding):
 
 
 class TechniqueReview(Strict):
-    technique: Annotated[str,Field(pattern=r'^T[0-9]{4}(\.[0-9]{3})?$')]
+    technique: Annotated[str,Field(pattern=r'^(AML\.)?T[0-9]{4}(\.[0-9]{3})?$')]
     evidence: HashId | None = None
 
 
 class ExerciseReview(Strict):
     origin: Literal['navigator','caldera','atomic-red-team','artex','internal']
-    release: Literal['20.2']
+    domain: Literal['enterprise','mobile','ics','atlas'] = 'enterprise'
+    release: Literal['20.2','2026.12']
     asset: Id
     start: Small
     end: Small
     expected: list[TechniqueReview] = Field(min_length=1,max_length=200)
+
+
+class ProgramItem(Strict):
+    reference: Id
+    evidence: HashId
+
+
+class ProgramReview(Strict):
+    framework: Literal['inform','engage']
+    items: list[ProgramItem] = Field(min_length=1,max_length=81)

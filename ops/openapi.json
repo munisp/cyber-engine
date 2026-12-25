@@ -248,6 +248,19 @@
             "title": "Kind",
             "type": "string"
           },
+          "remediates": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Remediates"
+          },
           "principal": {
             "anyOf": [
               {
@@ -380,7 +393,7 @@
         "additionalProperties": false,
         "properties": {
           "technique": {
-            "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$",
+            "pattern": "^(AML\\.)?T[0-9]{4}(\\.[0-9]{3})?$",
             "title": "Technique",
             "type": "string"
           },
@@ -418,8 +431,22 @@
             "title": "Origin",
             "type": "string"
           },
+          "domain": {
+            "default": "enterprise",
+            "enum": [
+              "enterprise",
+              "mobile",
+              "ics",
+              "atlas"
+            ],
+            "title": "Domain",
+            "type": "string"
+          },
           "release": {
-            "const": "20.2",
+            "enum": [
+              "20.2",
+              "2026.12"
+            ],
             "title": "Release",
             "type": "string"
           },
@@ -569,6 +596,55 @@
           "expires"
         ],
         "title": "Maintenance",
+        "type": "object"
+      },
+      "ProgramItem": {
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Reference",
+            "type": "string"
+          },
+          "evidence": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Evidence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "evidence"
+        ],
+        "title": "ProgramItem",
+        "type": "object"
+      },
+      "ProgramReview": {
+        "additionalProperties": false,
+        "properties": {
+          "framework": {
+            "enum": [
+              "inform",
+              "engage"
+            ],
+            "title": "Framework",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramItem"
+            },
+            "maxItems": 81,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "framework",
+          "items"
+        ],
+        "title": "ProgramReview",
         "type": "object"
       },
       "Proposal": {
@@ -1719,6 +1795,42 @@
           },
           "default": {
             "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/program-review": {
+      "post": {
+        "operationId": "program-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgramReview"
+              }
+            }
           }
         }
       }

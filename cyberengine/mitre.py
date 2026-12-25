@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from .engine import check
+from . import frameworks
 from .store import now, verify
 
 CATALOG = json.loads((Path(__file__).resolve().parents[1]/'config/mitre.json').read_text())
@@ -19,23 +20,33 @@ SIGNALS = {
     'T1021': {'trust_alert'},
     'T1505.003': {'share_change','process_alert'},
 }
+DOMAINS = {'enterprise':None,'ics':'industrial','mobile':'mobile','atlas':'ai'}
+for row in CATALOG['contexts']:
+    if 'signal' in row:
+        for code in row['attack']:
+            SIGNALS.setdefault(code,set()).add(row['signal'])
 COLORS = {'unmapped':'#dadfe5','mapped':'#7ea2ce','no_link':'#f6c86d','linked':'#40b9af'}
 LABELS = {'unmapped':'Outside crosswalk','mapped':'Context only',
           'no_link':'No evidence supplied','linked':'Reviewer-linked signal only'}
 
 
 def coverage(db):
-    public = {k:v for k,v in CATALOG.items() if k not in ('enterprise_ids','sha256')}
+    public = {k:v for k,v in CATALOG.items() if not k.endswith('_ids') and k!='sha256' or k=='d3fend_ids'}
     stamp = now()
     count = db.execute("SELECT count(*) FROM event WHERE kind='artex_signal' AND at BETWEEN ? AND ?",
                        (stamp-7*86400,stamp)).fetchone()[0]
     return dict(**public, artex_signals_7d=count, executive_brief=brief(count,stamp),
                 effectiveness='unassessed',
-                compliance='unassessed', scope='isolated', navigator=layer({k:'mapped' for k in MAPPED}))
+                compliance='unassessed', scope='isolated',
+                atlas_references=len(CATALOG['atlas_ids']),
+                program_evidence_groups={k:sorted(v) for k,v in frameworks.ELIGIBLE.items()},
+                navigator=layer({k:'mapped' for k in MAPPED}))
 
 
-def layer(states):
-    return dict(name='Cyber Engine | Evidence review',domain='enterprise-attack',
+def layer(states,domain='enterprise'):
+    if domain not in ('enterprise','mobile','ics'):
+        raise ValueError('unsupported Navigator domain')
+    return dict(name='Cyber Engine | Evidence review',domain=domain+'-attack',
         versions=dict(attack='20',navigator='4.9.0',layer='4.5'),
         description='ATT&CK 20.2. Historical context only. No assurance or attribution.',
         selectTechniquesAcrossTactics=True,selectSubtechniquesWithParent=False,
@@ -49,16 +60,21 @@ def compare(db,cfg,tenant,request):
     stamp = now()
     check(request.asset in scope['assets'],403)
     check(stamp-7*86400 <= request.start <= request.end <= stamp)
+    domain = request.domain
+    check(request.release==CATALOG['atlas_version' if domain=='atlas' else 'attack_version'])
+    typ = scope['assets'][request.asset]['type']
+    check((typ not in ('mobile','industrial','ai') if domain=='enterprise' else typ==DOMAINS[domain]),403)
     techniques = [row.technique for row in request.expected]
-    check(len(set(techniques))==len(techniques) and set(techniques)<=ACTIVE)
+    check(len(set(techniques))==len(techniques) and set(techniques)<=set(CATALOG[domain+'_ids']))
     linked = [row.evidence for row in request.expected if row.evidence]
     check(len(set(linked))==len(linked))
     if linked:
         verify(db,cfg,tenant)
-    states = {}
+    states,observations = {},{}
+    mapped = CATALOG['mapped_by_domain'][domain]
     for row in request.expected:
         tid = row.technique
-        state = 'no_link' if tid in MAPPED else 'unmapped'
+        state = 'no_link' if tid in mapped else 'unmapped'
         if row.evidence:
             event = db.execute('''SELECT e.kind,e.source FROM event e WHERE e.uid=? AND e.asset=?
                 AND e.at BETWEEN ? AND ? AND EXISTS
@@ -66,12 +82,16 @@ def compare(db,cfg,tenant,request):
                  AND json_extract(i.ids,'$[0]')=e.uid AND i.state IN ('open','acknowledged'))''',
                 (row.evidence,request.asset,request.start,request.end)).fetchone()
             check(event and event['source'] in scope['sources'] and
-                  event['kind'] in SIGNALS.get(tid,set()) and tid in MAPPED,422)
+                  event['kind'] in SIGNALS.get(tid,set()) and tid in mapped,422)
+            observations[tid] = event['kind']
             state = 'linked'
         states[tid] = state
     return dict(origin=request.origin,release=request.release,results=states,
                 linked=len(linked),expected=len(states),effectiveness='unassessed',
-                navigator=layer(states))
+                domain=domain,
+                blueprints=frameworks.drafts(domain,states,observations,CATALOG['contexts'],request.start,request.end),
+                attack_flow=frameworks.flow(observations) if domain!='atlas' else None,
+                navigator=layer(states,domain) if domain!='atlas' else None)
 
 
 def brief(count,stamp):

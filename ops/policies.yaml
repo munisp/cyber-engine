@@ -97,3 +97,27 @@ checks:
     priority: 2
     label: Storage evidence continuity
     review: Confirm collection at the storage origin.
+  - id: restore-report
+    profile: velero-restore
+    source: backup
+    assets: [backup]
+    max_age: 86400
+    priority: 1
+    label: Existing Velero restore record
+    review: Confirm the reported restore independently and reconcile the restored data.
+  - id: misp-attribute
+    profile: misp
+    source: intel
+    assets: [web]
+    max_age: 3600
+    priority: 2
+    label: MISP attribute publication state
+    review: Check the preselected attribute lifecycle and its distribution approval.
+  - id: indicator-lifetime
+    profile: opencti-stix
+    source: intel
+    assets: [web]
+    max_age: 3600
+    priority: 2
+    label: OpenCTI indicator validity interval
+    review: Reconcile indicator expiration and revocation with the intelligence owner.

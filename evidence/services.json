@@ -14,16 +14,22 @@
       "INSERT",
       "SELECT"
     ],
+    "committed_before_exit": true,
     "cross_tenant_read_rows": 0,
     "cross_tenant_write": "denied",
     "indexed_receipts": 1,
     "kafka_messages": 2,
     "postgres_rows": 1,
     "redis": "expiring marker",
+    "restarted_consumer_offsets": [
+      0,
+      1
+    ],
     "temporal_attempts": [
       2,
       1
-    ]
+    ],
+    "temporal_worker_replaced": true
   },
   "keycloak": [
     "scoped collector",

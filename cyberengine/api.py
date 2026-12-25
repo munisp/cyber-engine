@@ -19,6 +19,7 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'program-review':({'reviewer'},m.ProgramReview),
  'mitre-coverage':(READ,None),
  'exercise-comparison':({'reviewer'},m.ExerciseReview),
  'assessment-policies':(READ,None),
@@ -91,6 +92,8 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         db.execute('DELETE FROM revoked WHERE expires<=?', (now(),))
         db.execute('INSERT INTO revoked VALUES(?,?)', (token['jti'], token['exp']))
         return {'revoked': True}
+    if op == 'program-review':
+        return mitre.frameworks.program(db,cfg,t,x,mitre.CATALOG)
     if op == 'mitre-coverage':
         return mitre.coverage(db)
     if op == 'exercise-comparison':
@@ -149,6 +152,8 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     if op == 'decision':
         if x.action == 'correct':
             check(x.basis in ('identity', 'runtime', 'network', 'storage'))
+        if x.action in ('verify','false_positive','close'):
+            verify(db,cfg,t)
         return decide(db, scope, who, role, x)
     if op == 'source-health':
         return health(db, scope)

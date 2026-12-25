@@ -7,10 +7,13 @@
       "cloud-compliance",
       "endpoint-baseline",
       "host-configuration",
+      "indicator-lifetime",
+      "misp-attribute",
+      "restore-report",
       "sbom-inventory",
       "workload-policy"
     ],
-    "checks": 12,
+    "checks": 15,
     "first": {
       "access-policy": "fail",
       "backup-current": "unknown",
@@ -20,7 +23,10 @@
       "endpoint-baseline": "pass",
       "gateway-reporting": "unknown",
       "host-configuration": "pass",
+      "indicator-lifetime": "pass",
+      "misp-attribute": "unknown",
       "network-reporting": "pass",
+      "restore-report": "fail",
       "sbom-inventory": "pass",
       "storage-reporting": "pass",
       "workload-policy": "unknown"
@@ -58,12 +64,12 @@
   "live_vendor_services": [],
   "paired_rules": 4,
   "metrics": {
-    "events": 26,
-    "event_bytes": 7618,
+    "events": 28,
+    "event_bytes": 8928,
     "p95_seconds": 22,
     "by_state": {
       "closed": 1,
-      "open": 26
+      "open": 28
     },
     "p1_ack_missed": 0,
     "pending": 0
@@ -81,7 +87,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000287,
+    "restore_seconds": 0.000441,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -112,7 +118,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "e11f1bdb565aac101ae9303eb58a4a280d03312554be17dd589273120f1d630b",
+    "scope_version": "e80f5fd854e11c00c426bbed9d0557befbe3cc97a1f89c7ebc05ca9c39f617e1",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -121,7 +127,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 63.38,
+    "p95_ms": 96.27,
     "errors": 0
   }
 }
