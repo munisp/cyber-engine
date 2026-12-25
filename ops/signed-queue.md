@@ -24,3 +24,28 @@ The SQLite journal reserves the packet and projection digests before submission,
 Retain original signed packets under producer custody through reconciliation. Keep a separate expected count and final file digest. After draining and stopping the relay, the local custodian can call `scripts.receipt_review.reconcile(cfg, binding, public, state, expected_count, expected_head)` with the staging configuration, four binding values in command order, raw public key bytes and journal directory Path. It checks the metadata chain, tenant audit integrity, exact observation history and each receipt reference including duplicate status. It opens no producer files. Independently verify retained signatures and hashes before archival. The journal alone cannot prove file contents, detect rollback of both stores and the external count, or enforce retention against a privileged operator. Retention policy, independent custody and provider signing authority remain pending.
 
 Run `python3 -m unittest tests.test_signed_queue` for synthetic API checks and `make providers` with the [service prerequisites](services.md) for four actual disposable provider paths. The latter exits a child after HTTPS acceptance and before receipt commit, restarts the API and checks a single retained observation and reconciled duplicate. Provider state is disposable. These are local recovery tests with no production approval.
+
+## Rebuild a drained journal in isolated staging
+
+Stop all writers for this binding. Finish any pending receipt using the original files and journal under a valid grant. A pending row, an extra server observation or a stale checkpoint requires investigation. Never skip ahead. A revoked worker must remain stopped.
+
+1. At publication the producer calls `scripts.queue_custody.attest(binding, signer, packets)` with its Ed25519 signing key and the full ordered prefix of original byte pairs `(packet, detached_signature)`. The function verifies each packet, projects its effective observation and signs the count, final hash, policy scope and rolling digest of every file and projection. Use `scripts.queue_custody.save(path, manifest)` to write that result to a new private file. Keep the producer key away from both the relay and custodian.
+2. The custodian receives the manifest and pins the producer public key separately. Use a different Ed25519 key for custody. All key files contain 32 raw bytes. Use private files and directories as above. For the example below, set the configuration and binding to the exact synthetic enrollment. The seal command takes the custodian **private** key. It checks each journal entry against the producer chain, tenant audit chain, matching observation, receipt tag and duplicate flag.
+3. Retain the printed digest in a separately controlled record along with the binding and key identities. Retain the sealed file outside worker storage. The check and restore commands take only **public** keys and the previously trusted digest. Never derive the expected digest from a backup presented for recovery.
+
+```sh
+python3 -m scripts.queue_custody seal "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PRIVATE" "$BACKUP" --manifest "$MANIFEST" --state "$JOURNAL"
+
+python3 -m scripts.queue_custody check "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$BACKUP" --expected "$TRUSTED_DIGEST"
+
+python3 -m scripts.queue_custody restore "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$BACKUP" --expected "$TRUSTED_DIGEST" --parent "$PRIVATE_DIR"
+```
+
+Restore validates the original tenant ledger and creates a new inactive journal in the printed directory. It never switches a running worker or reads the producer inbox. Preserve the old journal for review. Only after a successful restore, operator review and confirmation of active authorization may a single worker use the new directory. The normal worker repeats the grant check. Metadata review after revocation grants no collection rights.
+
+This procedure requires intact tenant history, the original policy and a complete signed prefix of at most 65,536 entries in a backup up to 32 MiB. The archive contains digests, timestamps, receipt tags and flags. Treat it as sensitive metadata. It cannot recreate reports or recover the tenant database. A separately trusted latest digest is essential if both stores can roll back. The local exercise uses two ephemeral keys under one operator. Independent custody, producer identity assurance, immutable storage and retention approval remain open.
+
+Run `make custody` as a non-root user for two concurrent synthetic queues. After 32 reports per tenant the drill restarts the API, isolates the old input and state, restores both journals, continues to 64 each, rejects earlier and other-tenant backups and reviews receipts after revocation. See [the measured record](../evidence/custody.json).

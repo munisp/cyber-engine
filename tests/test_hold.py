@@ -287,7 +287,8 @@ class PreflightTests(unittest.TestCase):
         for service in ('wazuh','opencti','misp','velero'):
             for field,value in [('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
                                 ('reconciled','accepted'),('history_rows',True),('history_rows',2),
-                                ('revoked_before_read',False)]:
+                                ('revoked_before_read',False),('restored_sequence',2.0),
+                                ('restored_sequence',1),('restored_receipt',1),('restored_receipt',False)]:
                 with self.subTest(service=service,field=field):
                     report=json.loads(original)
                     report['checks'][service]['signed_queue'][field]=value
@@ -295,6 +296,23 @@ class PreflightTests(unittest.TestCase):
                     self.seal()
                     with self.assertRaises(ValueError):
                         inspect(self.data)
+
+    def test_rehashed_custody_claims(self):
+        from scripts.preflight import inspect
+        path='evidence/custody.json'
+        original=self.data[path]
+        for key,bad in [('api_restarts',True),('independent_custody',True),('customer_acceptance','accepted'),
+                        ('production','approved'),('tenants',{}),('ordered_rows',63),('verified_receipts',65),
+                        ('restored_next',1),('stale_rejected',1),('cross_tenant_rejected',False),
+                        ('revoked_before_read',False),('post_revocation_review','producer files')]:
+            with self.subTest(key=key):
+                report=json.loads(original)
+                target=report if key in report else report['tenants']['summit']
+                target[key]=bad
+                self.data[path]=json.dumps(report).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
 
     def test_both_delivery_paths_required(self):
         from scripts.preflight import inspect

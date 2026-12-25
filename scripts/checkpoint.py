@@ -8,7 +8,7 @@ from legacy.defense import unique_keys
 from scripts.release import contents
 
 NAME = 'evidence/checkpoint.json'
-REPORTS = {'acceptance.csv','desk.json','cluster.json','enterprise.layer.json','frameworks.json','ics.layer.json',
+REPORTS = {'acceptance.csv','desk.json','cluster.json','custody.json','enterprise.layer.json','frameworks.json','ics.layer.json',
            'loopback.json','mitre.json','mobile.layer.json','regression.txt','providers.json','resilience.json','services.json','stream.json'}
 
 

@@ -10,6 +10,7 @@ from contextlib import closing
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS
 from scripts.receipt_review import reconcile
+from scripts import queue_custody as custody
 from hashlib import sha256
 from cyberengine.store import canonical,digest,load,txn
 import tempfile
@@ -81,7 +82,9 @@ def exercise(lab,home,service,control,asset,expected):
     pin.write_bytes(signer.public_key().public_bytes_raw())
     packet=canonical(json.loads(export.read_bytes())|dict(
         sequence=1,previous=GENESIS,enrollment=enrollment)).encode()
-    (inbox/'00000001.sig').write_bytes(signer.sign(packet))
+    signature=signer.sign(packet)
+    producer=custody.attest(binding,signer,[(packet,signature)])
+    (inbox/'00000001.sig').write_bytes(signature)
     (inbox/'00000001.json').write_bytes(packet)
     crash=subprocess.run([sys.executable,'-m','scripts.queue_interruption'],
         input=json.dumps(dict(root=str(lab.root),binding=binding,port=lab.api.split(':')[-1])).encode(),
@@ -104,7 +107,21 @@ def exercise(lab,home,service,control,asset,expected):
     require(duplicate==1 and tag,'no durable receipt')
     checked=reconcile(load(lab.path),binding,signer.public_key().public_bytes_raw(),
                       state,1,sha256(packet).hexdigest())
-    require(resume()==dict(state='waiting',sequence=2),'journal did not advance')
+    # Quarantine the original journal. Rebuild solely from signed metadata
+    # and the tenant ledger, with no retained producer packet available.
+    custodian=Ed25519PrivateKey.generate()
+    public=signer.public_key().public_bytes_raw()
+    backup=custody.seal(load(lab.path),binding,public,producer,state,custodian)
+    archive=lab.root/'receipts.json'
+    expected_digest=custody.save(archive,backup)
+    state.rename(lab.root/'prior')
+    (inbox/'00000001.json').unlink()
+    (inbox/'00000001.sig').unlink()
+    state=custody.recover(load(lab.path),binding,public,custodian.public_key().public_bytes_raw(),
+        json.loads(archive.read_bytes()),expected_digest,lab.root)
+    require(pending()==(tag,1),'restored receipt mismatch')
+    next_item=resume()
+    require(next_item==dict(state='waiting',sequence=2),'journal did not advance')
     require(forward()==dict(accepted=False,duplicate=True),'durable replay')
     with txn(load(lab.path),'harbor',False) as db:
         stored=db.execute('SELECT body FROM report_history').fetchall()
@@ -143,7 +160,8 @@ def exercise(lab,home,service,control,asset,expected):
                 revoked_grant=403,revoked_report=404,audit_verified=True,
                 signed_queue=dict(child_exit=crash.returncode,committed_before_exit=True,
                     reconciled='duplicate',history_rows=len(stored),receipt_linked=checked==1,
-                    revoked_before_read=True))
+                    revoked_before_read=True,restored_sequence=next_item['sequence'],
+                    restored_receipt=pending()==(tag,1)))
 
 
 def main():

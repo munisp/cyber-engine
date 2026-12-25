@@ -1,0 +1,27 @@
+{
+  "api_restarts": 1,
+  "customer_acceptance": "pending",
+  "independent_custody": false,
+  "production": "held",
+  "scope": "isolated synthetic HTTPS",
+  "tenants": {
+    "harbor": {
+      "cross_tenant_rejected": true,
+      "ordered_rows": 64,
+      "post_revocation_review": "metadata only",
+      "restored_next": 33,
+      "revoked_before_read": true,
+      "stale_rejected": true,
+      "verified_receipts": 64
+    },
+    "summit": {
+      "cross_tenant_rejected": true,
+      "ordered_rows": 64,
+      "post_revocation_review": "metadata only",
+      "restored_next": 33,
+      "revoked_before_read": true,
+      "stale_rejected": true,
+      "verified_receipts": 64
+    }
+  }
+}

@@ -22,7 +22,7 @@ services:
 
 # Serialize the large disposable stacks even under make -j.
 .NOTPARALLEL: full
-full: verify services cluster detection providers resilience
+full: verify services cluster detection providers resilience custody
 
 .PHONY: cluster
 cluster:
@@ -69,3 +69,7 @@ desk:
 desk-demo:
 	@test -n "$(SVC)"
 	$(PYTHON) -m scripts.desk_lab --interactive
+
+.PHONY: custody
+custody:
+	$(PYTHON) -m scripts.custody_drill

@@ -51,7 +51,9 @@ def check_providers(report):
                            'revoked_grant','revoked_report','signed_queue'})
         queue=row['signed_queue']
         require(set(queue)=={'child_exit','committed_before_exit','history_rows','receipt_linked',
-                             'reconciled','revoked_before_read'})
+                             'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
+        require(queue['restored_receipt'] is True and type(queue['restored_sequence']) is int
+                and queue['restored_sequence']==2)
         require(integers([queue['child_exit'],queue['history_rows']]) and
                 queue['child_exit']==74 and queue['history_rows']==1 and
                 queue['committed_before_exit'] is True and queue['receipt_linked'] is True and
@@ -79,6 +81,16 @@ def check_providers(report):
     require(restore['controller'] is False and restore['restored_data'] is False and
             restore['phase']=='unreported' and restore['crds']==13 and restore['workloads']==0 and
             restore['list_denied']==restore['other_resource']==403)
+
+
+def check_custody(report):
+    # Keep this expectation independent of the drill and distinguish 1 from true.
+    tenant=dict(restored_next=33,ordered_rows=64,verified_receipts=64,stale_rejected=True,
+                cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')
+    expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
+                  independent_custody=False,customer_acceptance='pending',
+                  tenants=dict(harbor=tenant,summit=tenant))
+    require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
 
 
 def check_resilience(report):
@@ -180,6 +192,7 @@ def inspect(files):
     require(services['production']=='held' and services['customer_acceptance']=='pending')
     check_delivery(services['delivery'])
     check_providers(report('providers'))
+    check_custody(report('custody'))
     check_console(report('desk'))
     check_resilience(report('resilience'))
     cluster = report('cluster')

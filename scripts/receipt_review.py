@@ -1,6 +1,7 @@
 """Offline custodian check of one stopped synthetic relay against its local tenant ledger."""
 from contextlib import closing
 import json
+import os
 import sqlite3
 
 from cyberengine.store import digest,txn,verify
@@ -17,16 +18,25 @@ def reconcile(cfg,binding,public,state,expected_count,expected_head):
     private(state)
     path=state/'delivery.sqlite'
     check(path.is_file() and not path.is_symlink() and path.stat().st_nlink==1)
+    meta=path.stat()
+    check(meta.st_uid==os.geteuid() and not meta.st_mode & 0o077)
+    with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as journal:
+        records=journal.execute('SELECT * FROM delivery ORDER BY seq')
+        return validate(cfg,binding,scope,records,expected_count,expected_head)
+
+
+def validate(cfg,binding,scope,records,expected_count,expected_head):
+    """Verify one consistent ledger snapshot for either a journal or an offline recovery."""
+    tenant,plan,control,asset=binding
     previous=GENESIS
     stamp=-1
     count=0
-    with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as journal, \
-            txn(cfg,tenant,False) as db:
+    with txn(cfg,tenant,False) as db:
         verify(db,cfg,tenant)
         total=db.execute('''SELECT count(*) FROM report_history
             WHERE plan=? AND control=? AND asset=?''',(plan,control,asset)).fetchone()[0]
         check(total==expected_count)
-        for row in journal.execute('SELECT * FROM delivery ORDER BY seq'):
+        for row in records:
             seq,owner,parent,fingerprint,observation,observed,tag,duplicate=row
             count+=1
             check(seq==count and owner==scope and parent==previous and observed>stamp

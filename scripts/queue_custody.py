@@ -1,0 +1,207 @@
+"""Recover a drained signed-report journal from independently signed metadata in staging."""
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import tempfile
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+from cyberengine.relay import read_file
+from cyberengine.store import canonical, digest, load
+from legacy.defense import unique_keys
+from scripts.anchor import binding as tenant_scope
+from scripts.receipt_review import validate
+from scripts.signed_queue import GENESIS, POLICIES, SUPPORTED, check, connect, private, verified_packet
+
+MAX_ROWS = 65536
+LIMIT = 32 * 1024 * 1024
+PRODUCER = 'cyber-engine/producer-batch/v1'
+CUSTODY = 'cyber-engine/delivery-backup/v1'
+
+
+def scope_id(binding, public):
+    tenant, enrollment, control, asset = binding
+    check(re.fullmatch('[a-z][a-z0-9-]{1,39}',tenant) and re.fullmatch('[0-9a-f]{64}',enrollment)
+          and control in SUPPORTED and asset in POLICIES[control]['assets'] and len(public)==32)
+    return digest([binding,public.hex(),POLICIES[control]])
+
+
+def sign(key, body):
+    return dict(body=body, signature=key.sign(canonical(body).encode()).hex())
+
+
+def authenticate(public, document, purpose, fields):
+    check(type(document) is dict and set(document)=={'body','signature'}
+          and type(document['signature']) is str and re.fullmatch('[0-9a-f]{128}',document['signature']))
+    body=document['body']
+    check(type(body) is dict and set(body)==fields|{'purpose'} and body['purpose']==purpose)
+    Ed25519PublicKey.from_public_bytes(public).verify(bytes.fromhex(document['signature']),
+                                                     canonical(body).encode())
+    return body
+
+
+def attest(binding, signer, packets):
+    """Producer side only. Take ordered (bytes, detached signature) pairs at publication."""
+    key=signer.public_key()
+    scope=scope_id(binding,key.public_bytes_raw())
+    previous=chain=GENESIS
+    count=0
+    stamp=-1
+    for count,(packet,signature) in enumerate(packets,1):
+        check(count<=MAX_ROWS)
+        obs,previous=verified_packet(binding,key,count,previous,packet,signature)
+        check(obs['observed_at']>stamp)
+        stamp=obs['observed_at']
+        chain=digest([chain,count,previous,digest(obs),stamp])
+    check(count)
+    return sign(signer,dict(purpose=PRODUCER,scope=scope,count=count,head=previous,chain=chain))
+
+
+def check_manifest(binding, public, manifest):
+    producer=authenticate(public,manifest,PRODUCER,{'scope','count','head','chain'})
+    check(producer['scope']==scope_id(binding,public) and type(producer['count']) is int
+          and 1<=producer['count']<=MAX_ROWS)
+    return producer
+
+
+def rows_from(binding, public, manifest, entries):
+    proof=check_manifest(binding,public,manifest)
+    check(type(entries) is list and len(entries)==proof['count'])
+    previous=chain=GENESIS
+    records=[]
+    for seq,item in enumerate(entries,1):
+        check(type(item) is list and len(item)==5)
+        fingerprint,observation,stamp,receipt,duplicate=item
+        check(all(type(x) is str and re.fullmatch('[0-9a-f]{64}',x)
+                  for x in (fingerprint,observation,receipt)))
+        check(type(stamp) is int and 0<=stamp<2**31 and type(duplicate) is int and duplicate in (0,1))
+        chain=digest([chain,seq,fingerprint,observation,stamp])
+        records.append((seq,proof['scope'],previous,*item))
+        previous=fingerprint
+    check(chain==proof['chain'] and previous==proof['head'])
+    return records
+
+
+def seal(cfg,binding,public,manifest,state,custodian):
+    """Custodian side. Reject partial, substituted or unacknowledged deliveries."""
+    tenant=binding[0]
+    scoped=tenant_scope(cfg,tenant)
+    check(public!=custodian.public_key().public_bytes_raw())
+    proof=check_manifest(binding,public,manifest)
+    private(state)
+    path=state/'delivery.sqlite'
+    meta=path.lstat()
+    check(path.is_file() and not path.is_symlink() and meta.st_nlink==1
+          and meta.st_uid==os.geteuid() and not meta.st_mode & 0o077)
+    entries=[]
+    expected=GENESIS
+    with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        cursor=db.execute('''SELECT seq,binding,previous,fingerprint,observation,stamp,receipt,duplicate
+                             FROM delivery ORDER BY seq''')
+        for seq,scope,prev,*item in cursor:
+            check(len(entries)<proof['count'] and seq==len(entries)+1 and scope==proof['scope']
+                  and prev==expected)
+            expected=item[0]
+            entries.append(item)
+    rows=rows_from(binding,public,manifest,entries)
+    validate(cfg,binding,proof['scope'],rows,proof['count'],proof['head'])
+    return sign(custodian,dict(purpose=CUSTODY,tenant_scope=scoped,manifest=manifest,entries=entries))
+
+
+def confirm(cfg,binding,public,custodian,backup,expected):
+    """No access to the producer inbox or relay token, even after revocation."""
+    check(public!=custodian and digest(backup)==expected)
+    body=authenticate(custodian,backup,CUSTODY,{'tenant_scope','manifest','entries'})
+    check(body['tenant_scope']==tenant_scope(cfg,binding[0]))
+    rows=rows_from(binding,public,body['manifest'],body['entries'])
+    validate(cfg,binding,scope_id(binding,public),rows,len(rows),rows[-1][3])
+    return rows
+
+
+def sync_dir(path):
+    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def recover(cfg,binding,public,custodian,backup,expected,parent):
+    """Build a new inactive journal only. Never replace a worker's existing state."""
+    private(parent)
+    rows=confirm(cfg,binding,public,custodian,backup,expected)
+    # Publish only after a durable write and independent readback. The caller
+    # gets a fresh directory, never a reused or user-selected database file.
+    state=Path(tempfile.mkdtemp(dir=parent,prefix='recovered-'))
+    try:
+        with closing(connect(state)) as db:
+            with db:
+                db.executemany('INSERT INTO delivery VALUES(?,?,?,?,?,?,?,?)',rows)
+        with closing(connect(state)) as db:
+            check(db.execute('PRAGMA integrity_check').fetchall()==[('ok',)])
+            check(db.execute('SELECT * FROM delivery ORDER BY seq').fetchall()==rows)
+        sync_dir(state)
+        sync_dir(parent)
+        return state
+    except BaseException:
+        shutil.rmtree(state)
+        raise
+
+
+def save(path,document):
+    private(path.parent)
+    content=canonical(document).encode()
+    check(len(content)<=LIMIT)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        source=Path(tmp)/'receipt'
+        with source.open('xb') as f:
+            os.fchmod(f.fileno(),0o600)
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(source,path)
+    sync_dir(path.parent)
+    return digest(document)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('command',choices=('seal','check','restore'))
+    p.add_argument('config',type=Path)
+    p.add_argument('binding',nargs=4,metavar='SCOPE')
+    for name in ('producer_public','custodian_key','backup'):
+        p.add_argument(name,type=Path)
+    p.add_argument('--manifest',type=Path)
+    p.add_argument('--state',type=Path)
+    p.add_argument('--parent',type=Path)
+    p.add_argument('--expected')
+    opts=p.parse_args()
+    cfg=load(opts.config)
+    public=read_file(opts.producer_public,32)
+    key=read_file(opts.custodian_key,32)
+    if opts.command=='seal':
+        if not opts.manifest or not opts.state or opts.expected or opts.parent:
+            p.error('sealing needs a manifest and existing state')
+        proof=json.loads(read_file(opts.manifest,4096),object_pairs_hook=unique_keys)
+        backup=seal(cfg,opts.binding,public,proof,opts.state,Ed25519PrivateKey.from_private_bytes(key))
+        print(save(opts.backup,backup))
+    else:
+        if opts.state or opts.manifest or not opts.expected or bool(opts.parent)!=(opts.command=='restore'):
+            p.error('use a trusted digest and supply a private parent only for restore')
+        backup=json.loads(read_file(opts.backup,LIMIT),object_pairs_hook=unique_keys)
+        args=(cfg,opts.binding,public,key,backup,opts.expected)
+        if opts.command=='check':
+            print(json.dumps(dict(verified_rows=len(confirm(*args)),release='held')))
+        else:
+            print(recover(*args,opts.parent))
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    main()

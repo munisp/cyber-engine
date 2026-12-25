@@ -76,6 +76,22 @@ def connect(folder):
     return db
 
 
+def verified_packet(binding,key,seq,previous,raw,signature):
+    """Project only the bytes authenticated by the independently pinned producer."""
+    tenant,plan,control,asset=binding
+    check(type(raw) is bytes and len(raw)<=4194304)
+    key.verify(signature,raw)
+    envelope=json.loads(raw.decode('utf8'),object_pairs_hook=unique_keys)
+    check(set(envelope)=={'tenant','enrollment','control','asset','sequence','previous','observed_at','report'})
+    check((envelope['tenant'],envelope['enrollment'],envelope['control'],envelope['asset'])==tuple(binding))
+    check(type(envelope['sequence']) is int and envelope['sequence']==seq
+          and envelope['previous']==previous and type(envelope['observed_at']) is int
+          and 0<=envelope['observed_at']<=now())
+    observation=project(control,asset,envelope['report'],envelope['observed_at'],plan)
+    fingerprint=sha256(raw).hexdigest()
+    return observation,fingerprint
+
+
 def step(client,binding,token,pin,inbox,state):
     """Attempt at most one sequence number. Never read ahead or discard a pending entry."""
     tenant,plan,control,asset=binding
@@ -109,16 +125,9 @@ def step(client,binding,token,pin,inbox,state):
                 if pending:
                     raise ValueError('Missing pending input') from None
                 return dict(state='waiting',sequence=seq)
-            key.verify(read_file(path.with_suffix('.sig'),64),raw)
-            envelope=json.loads(raw.decode('utf8'),object_pairs_hook=unique_keys)
-            check(set(envelope)=={'tenant','enrollment','control','asset','sequence','previous','observed_at','report'})
-            check((envelope['tenant'],envelope['enrollment'],envelope['control'],envelope['asset'])==tuple(binding))
-            check(type(envelope['sequence']) is int and envelope['sequence']==seq
-                  and envelope['previous']==previous and type(envelope['observed_at']) is int
-                  and 0<=envelope['observed_at']<=now())
-            observation=project(control,asset,envelope['report'],envelope['observed_at'],plan)
+            observation,fingerprint=verified_packet(binding,key,seq,previous,raw,
+                read_file(path.with_suffix('.sig'),64))
             stamp=observation['observed_at']
-            fingerprint=sha256(raw).hexdigest()
             entry=(seq,scope,previous,fingerprint,digest(observation),stamp)
             if pending:
                 check(last[:6]==entry)

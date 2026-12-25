@@ -5,6 +5,8 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,6 +17,7 @@ import httpx
 
 from cyberengine.assessment import cycle
 from cyberengine.store import now,txn
+from scripts import queue_custody as custody
 from scripts.signed_queue import SUPPORTED, POLICIES, step
 from scripts.receipt_review import reconcile
 from tests import test_service as base
@@ -88,6 +91,8 @@ class Intake(unittest.TestCase):
                 (fingerprint,tag,duplicate),=self.entries()
                 self.assertEqual((fingerprint,duplicate),(digest,0))
                 self.assertRegex(tag,r'^[0-9a-f]{64}$')
+                backup=self.seal_batch()
+                self.assertEqual(self.confirm_batch(backup)[0][6],tag)
                 journal=(self.state/'delivery.sqlite').read_bytes()
                 for forbidden in (b'REDACT',b'DROP_THIS',self.auth.read_bytes()):
                     self.assertNotIn(forbidden,journal)
@@ -251,3 +256,124 @@ class Intake(unittest.TestCase):
                 self.send()
         self.assertEqual(self.entries(),[(packet,None,None)])
         self.assertEqual(self.send()['state'],'accepted')
+
+    def packets(self):
+        return [(p.read_bytes(),p.with_suffix('.sig').read_bytes())
+                for p in sorted(self.inbox.glob('*.json'))]
+
+    def seal_batch(self):
+        self.signer=Ed25519PrivateKey.generate()
+        self.proof=custody.attest(self.binding,self.key,self.packets())
+        self.public=self.pin.read_bytes()
+        self.second=self.signer.public_key().public_bytes_raw()
+        return custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,self.signer)
+
+    def confirm_batch(self,archive):
+        return custody.confirm(self.cfg,self.binding,self.public,self.second,archive,custody.digest(archive))
+
+    def test_producer_attests_only_complete_valid_sequences(self):
+        first=self.issue()
+        self.issue(2,previous=first)
+        a,b=self.packets()
+        for invalid in ([],[b],[a,a],[b,a]):
+            with self.assertRaises(ValueError):
+                custody.attest(self.binding,self.key,invalid)
+        with self.assertRaises(InvalidSignature):
+            custody.attest(self.binding,self.key,[a,(b[0]+b' ',b[1])])
+        self.issue(2,previous=first,observed_at=self.at+1)
+        with self.assertRaises(ValueError):
+            custody.attest(self.binding,self.key,self.packets())
+
+    def test_relinked_interior_packet_cannot_be_sealed(self):
+        first=self.issue()
+        self.send()
+        self.issue(2,previous=first)
+        self.send()
+        self.seal_batch()
+        args=(self.cfg,self.binding,self.public,self.proof,self.state)
+        with self.assertRaises(ValueError):
+            custody.seal(*args,self.key)
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('UPDATE delivery SET fingerprint=? WHERE seq=1',('a'*64,))
+            db.execute('UPDATE delivery SET previous=? WHERE seq=2',('a'*64,))
+        with self.assertRaises(ValueError):
+            custody.seal(*args,self.signer)
+
+    def test_custodian_cannot_override_producer_or_ledger(self):
+        first=self.issue()
+        self.send()
+        backup=self.seal_batch()
+        for position,bad in enumerate(('a'*64,'b'*64,self.at,'c'*64,1)):
+            with self.subTest(position=position):
+                body=json.loads(json.dumps(backup['body']))
+                body['entries'][0][position]=bad
+                with self.assertRaises(ValueError):
+                    self.confirm_batch(custody.sign(self.signer,body))
+        body=json.loads(json.dumps(backup['body']))
+        body['manifest']['body']['chain']='0'*64
+        with self.assertRaises(InvalidSignature):
+            self.confirm_batch(custody.sign(self.signer,body))
+        with self.assertRaises(InvalidSignature):
+            self.confirm_batch(backup|dict(signature='0'*128))
+        self.issue(2,previous=first)
+        self.send()
+        with self.assertRaises(ValueError):
+            self.confirm_batch(backup)
+
+    def test_recovery_requires_receipts_and_preserves_prior_state(self):
+        self.issue()
+        self.lost_receipt()
+        with self.assertRaises(ValueError):
+            self.seal_batch()
+        self.assertEqual(self.send()['state'],'duplicate')
+        archive=self.seal_batch()
+        parent=self.state.parent
+        target=parent/'archive'
+        expected=custody.save(target,archive)
+        with self.assertRaises(FileExistsError):
+            custody.save(target,archive)
+        args=(self.cfg,self.binding,self.public,self.second,archive)
+        with self.assertRaises(ValueError):
+            custody.recover(*args,'0'*64,parent)
+        with patch.object(custody,'sync_dir',side_effect=OSError),self.assertRaises(OSError):
+            custody.recover(*args,expected,parent)
+        self.assertEqual(list(parent.glob('recovered-*')),[])
+        before=self.entries()
+        old=self.state
+        self.act(self.plan,'revoke')
+        self.pin.unlink()
+        for path in self.inbox.iterdir():
+            path.unlink()
+        self.state=custody.recover(*args,expected,parent)
+        self.assertNotEqual(old,self.state)
+        self.assertTrue((old/'delivery.sqlite').exists())
+        self.assertEqual(before,self.entries())
+        with self.assertRaises(PermissionError):
+            self.send()
+
+    def test_custody_cli_offline_roundtrip(self):
+        self.issue()
+        self.send()
+        self.seal_batch()
+        root=self.state.parent
+        secret,second,proof,target=[root/name for name in ('secret','public','proof','archive')]
+        self.write(secret,self.signer.private_bytes_raw())
+        self.write(second,self.second)
+        custody.save(proof,self.proof)
+        def invoke(cmd,key,*extra):
+            return subprocess.run([sys.executable,'-m','scripts.queue_custody',cmd,self.path,
+                *self.binding,self.pin,key,target,*extra],capture_output=True,check=True,text=True).stdout.strip()
+        expected=invoke('seal',secret,'--manifest',proof,'--state',self.state)
+        self.assertEqual(expected,sha256(target.read_bytes()).hexdigest())
+        self.assertEqual(target.stat().st_mode&0o777,0o600)
+        self.assertNotIn(self.auth.read_bytes(),target.read_bytes())
+        secret.unlink()
+        self.assertEqual(json.loads(invoke('check',second,'--expected',expected)),
+                         dict(verified_rows=1,release='held'))
+        state=Path(invoke('restore',second,'--expected',expected,'--parent',root))
+        self.assertEqual(state.parent,root)
+        self.state=state
+        self.assertEqual(self.send(),dict(state='waiting',sequence=2))
+        target.chmod(0o644)
+        with self.assertRaises(subprocess.CalledProcessError):
+            invoke('check',second,'--expected',expected)
