@@ -13,4 +13,4 @@ Behavior analytics|Four time-bounded cross-source rules, late event handling|Wor
 Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
 Workflow orchestration|OPA approval, local escalation and separate Kafka consumer and Temporal worker restarts|Broker failover and approved remote effects
 Investigation and recovery|Keyed audit verification, encrypted snapshots, restic recovery and row policy verification|Managed recovery provider, immutable custody and independent drills
-Governance|Service register, gap tracker, INFORM and Engage evidence inventories and readiness evidence|Signed review and organizational acceptance
+Governance|Independent local gate reviews, evidence version checks, audited withdrawal and mandatory production hold|Signed review and organizational acceptance

@@ -2,6 +2,10 @@
 
 An Apache-2.0 defensive security service for isolated local staging. The project connects inventory, identity, runtime, storage and network events to scoped investigations, approval decisions and recovery evidence. All data used in the included exercise is synthetic or derived from local test files and package metadata. Production and customer acceptance are pending.
 
+## Production release hold
+
+Run `make release-review` for the offline inventory check. Run `make production-check` to test the release block. It must return a nonzero exit status. The [review guide](ops/release-hold.md) covers the two-person local review, invalidation, audit history and independent acceptance requirements. No local decision can approve production.
+
 ## MITRE alignment and exercise review
 
 [Alignment and evidence guide](ops/mitre.md) · [Navigator layer](evidence/enterprise.layer.json) · [Framework exercise](evidence/frameworks.json) · [Rule engine regression](evidence/mitre.json)

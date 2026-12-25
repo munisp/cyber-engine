@@ -31,7 +31,7 @@ LABELS = {'unmapped':'Outside crosswalk','mapped':'Context only',
 
 
 def coverage(db):
-    public = {k:v for k,v in CATALOG.items() if not k.endswith('_ids') and k!='sha256' or k=='d3fend_ids'}
+    public = {k:v for k,v in CATALOG.items() if (not k.endswith('_ids') and k!='sha256') or k=='d3fend_ids'}
     stamp = now()
     count = db.execute("SELECT count(*) FROM event WHERE kind='artex_signal' AND at BETWEEN ? AND ?",
                        (stamp-7*86400,stamp)).fetchone()[0]
@@ -111,3 +111,37 @@ def brief(count,stamp):
         feedback='Record confirmed exceptions with the incident owner.',
         sources=['Tenant gateway events','https://attack.mitre.org/software/S9069/',
                  'https://ctid.mitre.org/projects/cti-blueprints/'])
+
+
+def gateway_review(db,cfg,tenant,uid):
+    """Review a recorded marker with independent source classes, never infer attribution."""
+    verify(db,cfg,tenant)
+    scope = cfg['tenants'][tenant]
+    stamp = now()
+    row = db.execute("""SELECT e.asset,e.at FROM event e JOIN incident i
+        ON i.asset=e.asset AND i.title=e.kind AND json_extract(i.ids,'$[0]')=e.uid
+        WHERE e.uid=? AND e.kind='artex_signal' AND e.source='gateway'
+        AND i.state IN ('open','acknowledged') AND e.at BETWEEN ? AND ?""",
+        (uid,stamp-604800,stamp)).fetchone()
+    check(row and row['asset'] in scope['assets'] and 'gateway' in scope['sources'])
+    start,end = max(stamp-604800,row['at']-900),min(stamp,row['at']+900)
+    classes = {'identity':('identity_anomaly','grant_change'),
+               'runtime':('process_alert',),'network':('trust_alert',)}
+    counts = {}
+    for source,kinds in classes.items():
+        if source not in scope['sources']:
+            counts[source] = None
+            continue
+        paused = db.execute('SELECT 1 FROM health WHERE source=? AND until>?',(source,stamp)).fetchone()
+        if paused:
+            counts[source] = None
+            continue
+        counts[source] = db.execute("""SELECT count(DISTINCT e.uid) FROM event e JOIN incident i
+            ON i.asset=e.asset AND i.title=e.kind AND json_extract(i.ids,'$[0]')=e.uid
+            WHERE e.asset=? AND e.source=? AND e.at BETWEEN ? AND ?
+            AND e.kind IN (SELECT value FROM json_each(?)) AND i.state IN ('open','acknowledged')""",
+            (row['asset'],source,start,end,json.dumps(kinds))).fetchone()[0]
+    return dict(software_reference=CATALOG['artex_id'],additional_open_alerts=counts,
+                context='related alerts for review' if any(counts.values()) else 'unknown',
+                window_complete=row['at']+900<=stamp and row['at']-900>=stamp-604800,
+                attribution='unknown',authorization='unknown',automated_action=False)

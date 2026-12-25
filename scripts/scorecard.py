@@ -40,6 +40,10 @@ def main(target):
             cluster['duplicate']!=409 or cluster['cross_tenant']!=403):
         raise ValueError('review native service evidence')
     scan = r['assessments']
+    decisions = r['release_review']
+    if (decisions['release']!='held' or decisions['production_accepted']!=0 or
+            decisions['examined_locally']!=len(r['readiness']['pending'])):
+        raise ValueError('inconsistent release hold')
     delivery = native['delivery']
     if (delivery['restarted_consumer_offsets']!=[0,1] or not delivery['committed_before_exit']
             or not delivery['temporal_worker_replaced'] or delivery['postgres_rows']!=1
@@ -74,7 +78,7 @@ def main(target):
         html_out += f"<tr><td>ATT&amp;CK {title} {catalog['attack_version']}</td><td>{values['mapped']}</td><td>{values['active']} active IDs</td></tr>"
     html_out += f'''<tr><td>ATLAS {catalog['atlas_version']}</td><td>{len(catalog['mapped_by_domain']['atlas'])}</td><td>{len(catalog['atlas_ids'])} reference IDs</td></tr>
     <tr><td>D3FEND {catalog['d3fend_version']}</td><td>{len(catalog['candidates'])} candidates</td><td>{catalog['d3fend_ids']} reference IDs</td></tr></tbody></table>
-    <h3>ARTEX defensive review</h3><p>pySigma and YARA-X checked {detection['gateway_observations']} synthetic gateway observations. The same header indicator triggered both rules and opened {detection['review_cases']} review case. The header can be forged. No raw header was retained. No offensive software ran.</p>
+    <h3>ARTEX defensive review</h3><p>pySigma and YARA-X checked {detection['gateway_observations']} synthetic gateway observations. The same header indicator triggered both rules and opened {detection['review_cases']} review case. A second review counted one open synthetic runtime alert on the same asset and excluded the alert on another asset. A header can be forged and timestamps cannot establish attribution. No raw header was retained. No offensive software ran.</p>
     <p>A completed exercise comparison linked one signal, found one mapped item without evidence and identified one unmapped item. No case was automatically closed. A separate exercise linked {linked} synthetic signals across four domains and validated {review['schema_checked_objects']} Attack Flow objects. Four draft reports draw on CTI Blueprints. INFORM and Engage inventories require independent assessment.</p>
     <details><summary>Inspect the {len(catalog["contexts"])} context mappings</summary><table><thead><tr><th>Domain</th><th>Topic</th><th>Technique IDs</th><th>D3FEND candidates</th></tr></thead><tbody>'''
     for row in catalog['contexts']:
@@ -112,10 +116,12 @@ def main(target):
     <h2>Fixture and recovery test details</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
 <p>Across two synthetic tenants, {stream['batches']} paced batches delivered {stream['rows_per_tenant']} events per tenant in {stream['duration_seconds']} seconds with one clean API restart. The 95th percentile batch duration was {stream['p95_batch_ms']} ms. Both ledgers verified.</p>
 <p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. The separate fixture run used local test responses for provider endpoints.</p>
-<h2 id="limits">Release conditions</h2><ul>"""
-    for reason in r['readiness']['pending'].values():
-        html_out += '<li>' + escape(reason) + '</li>'
-    html_out += '</ul><h2 id="caps">Capability coverage</h2><table><thead><tr><th>Function</th><th>Local implementation</th><th>Remaining work</th></tr></thead><tbody>'
+<h2 id="limits">Release conditions</h2>
+<p>All {decisions['examined_locally']} evidence reviews were exercised with separate synthetic owner and reviewer identities. Zero gates received production acceptance. The service rejected an outdated decision and kept the second tenant independent.</p>
+<table><thead><tr><th>Gate</th><th>Required evidence or decision</th><th>Acceptance</th></tr></thead><tbody>"""
+    for name,reason in r['readiness']['pending'].items():
+        html_out += '<tr><td>'+escape(name.replace('_',' ').title())+'</td><td>'+escape(reason)+'</td><td>Pending</td></tr>'
+    html_out += '</tbody></table><h2 id="caps">Capability coverage</h2><table><thead><tr><th>Function</th><th>Local implementation</th><th>Remaining work</th></tr></thead><tbody>'
     for cap in caps:
         html_out += '<tr>' + ''.join(('<td>' + escape(s) + '</td>' for s in cap)) + '</tr>'
     html_out += '</tbody></table><h2 id="tasks">Acceptance register</h2><p>Open a row to inspect its test, owner and outstanding requirement. Passing a scoped test does not confer production acceptance.</p>'

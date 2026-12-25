@@ -1,0 +1,84 @@
+"""Offline consistency checks. A valid staging inventory always remains held for production."""
+import argparse
+import csv
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+
+from cyberengine.assurance import GATES
+from scripts.checkpoint import verify
+from scripts.release import contents
+
+
+def require(condition):
+    if not condition:
+        raise ValueError('inconsistent staging evidence')
+
+
+def inspect(files):
+    verify(files)
+
+    def report(name):
+        return json.loads(files['evidence/'+name+'.json'])
+
+    loop = report('loopback')
+    readiness = loop['readiness']
+    require(readiness['production_ready'] is False and readiness['customer_acceptance']=='pending'
+            and readiness['environment']=='isolated' and readiness['pending']==GATES)
+    require(loop['capabilities']==16 and loop['tenants']==2 and not loop['live_vendor_services'])
+    require(loop['release_review']==dict(examined_locally=len(GATES),production_accepted=0,
+            stale_replay=409,other_tenant='unreviewed',release='held'))
+    require(loop['business_recovery']['customer_signoff']=='pending' and
+            loop['business_recovery']['lost_committed_rows']==0 and loop['sampled_reads']['errors']==0)
+    assessments = loop['assessments']
+    require(assessments['revoked'] is True and assessments['other_tenant']=='disabled' and
+            assessments['human_review_required'] is True and len(assessments['first'])==assessments['checks'])
+    services = report('services')
+    require(services['production']=='held' and services['customer_acceptance']=='pending')
+    route = services['delivery']
+    require(route['committed_before_exit'] is True and route['temporal_worker_replaced'] is True and
+            route['restarted_consumer_offsets']==[0,1] and route['temporal_attempts']==[2,1] and
+            route['cross_tenant_read_rows']==0 and route['cross_tenant_write']=='denied' and
+            route['postgres_rows']==route['indexed_receipts']==1)
+    cluster = report('cluster')
+    require(cluster['workloads']==0 and cluster['rbac_denial']==cluster['cross_tenant']==403
+            and cluster['duplicate']==409 and cluster['audit']=='metadata')
+    stream = report('stream')
+    require(stream['missing_or_extra_rows']==0 and stream['verified_ledgers']==stream['tenants']==2
+            and stream['batches']*stream['batch_size']==stream['rows_per_tenant']*2>0)
+    detection = report('mitre')
+    require(detection['tool_execution'] is False and detection['certification'] is False and
+            detection['raw_header_retained'] is False and detection['gateway_review']['attribution']=='unknown'
+            and detection['gateway_review']['automated_action'] is False)
+    require(report('frameworks')['effectiveness']=='unassessed')
+    tests = files['evidence/regression.txt'].decode()
+    passed = re.findall(r'^(test_\w+) \([^)]+\) \.\.\. ok$',tests,re.M)
+    require(len(passed)==len(re.findall('^test_',tests,re.M)) and
+            re.search(rf'Ran {len(passed)} tests in [0-9.]+s\s+OK\s*\Z',tests))
+    table = list(csv.DictReader(io.StringIO(files['evidence/acceptance.csv'].decode())))
+    require(len(table)==32)
+    for i,row in enumerate(table,1):
+        name = row['Passing scoped test']
+        require(row['ID']==f'NW-{i:03d}' and row['Remaining acceptance'].strip()
+                and name.startswith(f'test_{i:02d}_') and name in passed)
+    return dict(release='held',production_ready=False,customer_acceptance='pending',
+                pending=GATES,inventory='consistent',local_tests=len(passed))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--require-production',action='store_true')
+    args = parser.parse_args()
+    try:
+        outcome = inspect(contents(Path.cwd()))
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,csv.Error,subprocess.SubprocessError):
+        print(json.dumps(dict(release='held',production_ready=False,inventory='invalid')))
+        return 2
+    print(json.dumps(outcome,indent=2,sort_keys=True))
+    return 3 if args.require_production else 0
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

@@ -39,3 +39,10 @@ stream:
 frameworks:
 	@test -n "$(REFERENCE_DIR)"
 	$(PYTHON) -m scripts.validate_frameworks "$(REFERENCE_DIR)"
+
+.PHONY: release-review production-check
+release-review:
+	$(PYTHON) -m scripts.preflight
+
+production-check:
+	$(PYTHON) -m scripts.preflight --require-production

@@ -1,4 +1,11 @@
 {
+  "release_review": {
+    "examined_locally": 8,
+    "production_accepted": 0,
+    "stale_replay": 409,
+    "other_tenant": "unreviewed",
+    "release": "held"
+  },
   "assessments": {
     "profiles": [
       "access-policy",
@@ -87,7 +94,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000441,
+    "restore_seconds": 0.000312,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -118,7 +125,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "e80f5fd854e11c00c426bbed9d0557befbe3cc97a1f89c7ebc05ca9c39f617e1",
+    "scope_version": "1bacd49b5519cffe23f4c64e829a2d91273e0551df8399235dd4d2012469bd2a",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -127,7 +134,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 96.27,
+    "p95_ms": 60.18,
     "errors": 0
   }
 }

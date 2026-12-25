@@ -47,6 +47,20 @@ test_program_rechecks_assessment_grant (tests.test_frameworks.FrameworkTests.tes
 test_reused_signal_denied_across_multiple_techniques (tests.test_frameworks.FrameworkTests.test_reused_signal_denied_across_multiple_techniques) ... ok
 test_scope_and_clearance_pairing (tests.test_frameworks.FrameworkTests.test_scope_and_clearance_pairing) ... ok
 test_verification_blocks_tampered_clearance (tests.test_frameworks.FrameworkTests.test_verification_blocks_tampered_clearance) ... ok
+test_concurrent_decisions (tests.test_hold.HoldTests.test_concurrent_decisions) ... ok
+test_config_cannot_assert_acceptance (tests.test_hold.HoldTests.test_config_cannot_assert_acceptance) ... ok
+test_deleted_reviews_detected_after_restart (tests.test_hold.HoldTests.test_deleted_reviews_detected_after_restart) ... ok
+test_expiry_and_stale_checkpoint (tests.test_hold.HoldTests.test_expiry_and_stale_checkpoint) ... ok
+test_gateway_closed_and_untrusted_inputs (tests.test_hold.HoldTests.test_gateway_closed_and_untrusted_inputs) ... ok
+test_gateway_time_scope_and_privacy (tests.test_hold.HoldTests.test_gateway_time_scope_and_privacy) ... ok
+test_independent_reviewer_and_no_production_operation (tests.test_hold.HoldTests.test_independent_reviewer_and_no_production_operation) ... ok
+test_modified_review_blocked (tests.test_hold.HoldTests.test_modified_review_blocked) ... ok
+test_no_evidence_on_missing_files (tests.test_hold.HoldTests.test_no_evidence_on_missing_files) ... ok
+test_revocation_and_corrections (tests.test_hold.HoldTests.test_revocation_and_corrections) ... ok
+test_tenant_and_current_scope (tests.test_hold.HoldTests.test_tenant_and_current_scope) ... ok
+test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
+test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
+test_rehashed_failed_regression (tests.test_hold.PreflightTests.test_rehashed_failed_regression) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_service_only (tests.test_integrations.Issuer.test_service_only) ... ok
 test_authentication (tests.test_integrations.Receipts.test_authentication) ... ok
@@ -113,6 +127,6 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 
 ----------------------------------------------------------------------
-Ran 113 tests in 16.388s
+Ran 127 tests in 17.012s
 
 OK

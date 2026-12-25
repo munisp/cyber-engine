@@ -116,3 +116,14 @@ class ProgramItem(Strict):
 class ProgramReview(Strict):
     framework: Literal['inform','engage']
     items: list[ProgramItem] = Field(min_length=1,max_length=81)
+
+
+class ReleaseReview(Strict):
+    gate: Id
+    version: HashId
+    action: Literal['submit','withdraw','examine','request_changes']
+    previous: HashId | None = None
+
+
+class GatewayReview(Strict):
+    evidence: HashId

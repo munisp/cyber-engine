@@ -1,7 +1,7 @@
 """Private API. Paths, signed claims and trusted subject registry must agree."""
 import json, threading, asyncio
 from contextlib import asynccontextmanager
-from . import assessment as scans, mitre
+from . import assessment as scans, mitre, release_review
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -19,6 +19,9 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'release-status':(READ|{'admin'},None),
+ 'release-review':({'owner','reviewer'},m.ReleaseReview),
+ 'gateway-review':({'reviewer'},m.GatewayReview),
  'program-review':({'reviewer'},m.ProgramReview),
  'mitre-coverage':(READ,None),
  'exercise-comparison':({'reviewer'},m.ExerciseReview),
@@ -92,6 +95,12 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         db.execute('DELETE FROM revoked WHERE expires<=?', (now(),))
         db.execute('INSERT INTO revoked VALUES(?,?)', (token['jti'], token['exp']))
         return {'revoked': True}
+    if op == 'release-status':
+        return release_review.status(db,cfg,t)
+    if op == 'release-review':
+        return release_review.record(db,cfg,t,who,role,x)
+    if op == 'gateway-review':
+        return mitre.gateway_review(db,cfg,t,x.evidence)
     if op == 'program-review':
         return mitre.frameworks.program(db,cfg,t,x,mitre.CATALOG)
     if op == 'mitre-coverage':
@@ -203,7 +212,7 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
 
 def create(path):
     cfg = load(path)
-    check(cfg['mode'] == 'isolated')
+    check(cfg['mode'] == 'isolated' and all(s.get('acceptance')=='pending' for s in cfg['tenants'].values()))
     cfg['_pub'] = (cfg['_root'] / 'issuer.pub').read_bytes()
     kev = json.loads((Path(__file__).parents[1] / 'config/kev.json').read_text())
     cfg['_kev'] = set(kev['ids'])

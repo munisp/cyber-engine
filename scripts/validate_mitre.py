@@ -56,11 +56,23 @@ def exercise(lab):
                 'incorrect links')
         require(signal['uid'] not in json.dumps(result['navigator']),'layer privacy')
     require(len(call('analyst','cases'))==1,'case count')
+    request = dict(evidence=signal['uid'])
+    call('analyst','gateway-review',request,403)
+    call('reviewer','gateway-review',request,403,'summit')
+    before = call('reviewer','gateway-review',request)
+    require(before['context']=='unknown','absence of evidence')
+    call('runtime','events',dict(events=[
+        dict(schema_version='1.0',uid=digest(['context',asset]),kind='process_alert',at=stamp,asset=asset)
+        for asset in ['app','web']]))
+    context = call('reviewer','gateway-review',request)
+    require(context['additional_open_alerts']==dict(identity=0,runtime=1,network=0)
+            and context['attribution']=='unknown' and not context['automated_action'],'passive correlation')
+    require(signal['uid'] not in json.dumps(context),'unnecessary identifier')
     call('custodian','audit')
     require(not call('reviewer','readiness')['production_ready'],'unexpected promotion')
     for path in lab.path.parent.glob('*/state.db*'):
         require(b'synthetic-marker' not in path.read_bytes(),'raw marker retained')
-    return dict(environment='isolated',synthetic=True,tool_execution=False,
+    return dict(environment='isolated',gateway_review=context,synthetic=True,tool_execution=False,
                 detection_engines=['pySigma SQLite','YARA-X'],gateway_observations=len(records),
                 matching_signals=1,review_cases=1,invalid_batches_rejected=6,
                 duplicate=409,cross_tenant=403,raw_header_retained=False,

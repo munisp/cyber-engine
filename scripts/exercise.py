@@ -206,6 +206,24 @@ def run(root):
                      first={k:v['result'] for k,v in initial.items()},
                      runs=after['generation'],retest=latest['access-policy']['result'],
                      human_review_required=True,revoked=True,other_tenant='disabled')
+        # These are local evidence reviews only. Even a complete set cannot lift a gate.
+        release = api('owner','release-status')
+        for gate in release['gates']:
+            request = dict(gate=gate,version=release['version'],action='submit')
+            receipt = api('owner','release-review',request)
+            review = dict(request,previous=receipt['tag'],action='examine')
+            api('owner','release-review',review,expect=403)
+            api('reviewer','release-review',review)
+        api('reviewer','release-review',review,expect=409)
+        reviewed = api('reviewer','release-status')
+        separate = api('reviewer','release-status',t='summit')
+        require(all(row['local_review']=='unreviewed' for row in separate['gates'].values()),'shared review')
+        require(len(reviewed['gates'])==8 and all(row['local_review']=='examined'
+                and row['acceptance']=='pending' for row in reviewed['gates'].values()),'review states')
+        require(not reviewed['production_ready'] and reviewed['release']=='held','release hold')
+        api('custodian','audit')
+        review_summary = dict(examined_locally=len(reviewed['gates']),production_accepted=0,
+                              stale_replay=409,other_tenant='unreviewed',release=reviewed['release'])
         timings = []
 
         def call(i):
@@ -216,7 +234,7 @@ def run(root):
             return round((time.perf_counter() - start) * 1000, 2)
         with ThreadPoolExecutor(8) as pool:
             timings = list(pool.map(call, range(80)))
-        return dict(assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
+        return dict(release_review=review_summary,assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
            synthetic_profiles=sorted(payloads),live_vendor_services=[],paired_rules=4,metrics=api('analyst','metrics'),capabilities=len(NAMES),
            policy='test decision, approved local effect, replay, rollback, verified close',
            recovery=recovered,business_recovery=reconcile(root/'business',scope),readiness=api('owner','readiness'),

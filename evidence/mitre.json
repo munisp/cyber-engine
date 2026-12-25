@@ -14,6 +14,19 @@
   "effectiveness": "unassessed",
   "environment": "isolated",
   "gateway_observations": 6,
+  "gateway_review": {
+    "additional_open_alerts": {
+      "identity": 0,
+      "network": 0,
+      "runtime": 1
+    },
+    "attribution": "unknown",
+    "authorization": "unknown",
+    "automated_action": false,
+    "context": "related alerts for review",
+    "software_reference": "S9069",
+    "window_complete": false
+  },
   "invalid_batches_rejected": 6,
   "matching_signals": 1,
   "raw_header_retained": false,

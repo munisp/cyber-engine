@@ -4,7 +4,7 @@
   "clean_restarts": 1,
   "duration_seconds": 60.0,
   "missing_or_extra_rows": 0,
-  "p95_batch_ms": 30.97,
+  "p95_batch_ms": 46.59,
   "rejected_mixed_batches": 2,
   "rows_per_tenant": 5000,
   "scope": "isolated synthetic API",

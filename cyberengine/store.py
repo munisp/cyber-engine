@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS review(seq INTEGER PRIMARY KEY,incident TEXT,actor TE
 CREATE TABLE IF NOT EXISTS gap(task TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,verb TEXT,ref TEXT,prev TEXT,tag TEXT);
 CREATE TABLE IF NOT EXISTS revoked(jti TEXT PRIMARY KEY,expires INTEGER);
+CREATE TABLE IF NOT EXISTS release_review(seq INTEGER PRIMARY KEY,body TEXT NOT NULL,tag TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY,v INTEGER);
 """
 
@@ -105,6 +106,7 @@ def verify(db, cfg, t):
     secret = key(cfg, t, 'audit')
     signed_events = set()
     signed_runs = set()
+    release_records = []
     for i,row in enumerate(db.execute('SELECT * FROM audit ORDER BY seq'),1):
         values = list(row)
         tag = hmac.digest(secret, canonical([t, values[:-1]]).encode(), 'sha256').hex()
@@ -112,9 +114,18 @@ def verify(db, cfg, t):
             raise ValueError('audit integrity')
         if values[3] == 'ingest':
             signed_events.add(values[4])
+        if values[3]=='release_record':
+            release_records.append((tag,values[4]))
         if values[3] == 'assess':
             signed_runs.add(values[4])
         prev = tag
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='release_review'").fetchone():
+        actual = [(tag,digest(json.loads(body))) for tag,body in
+                  db.execute('SELECT tag,body FROM release_review ORDER BY seq')]
+        if actual!=release_records:
+            raise ValueError('release history integrity')
+    elif release_records:
+        raise ValueError('missing release history')
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessment'").fetchone():
         for identifier,plan,stamp,generation,results in db.execute('SELECT * FROM assessment'):
             receipt = digest([identifier,stamp,json.loads(results)])

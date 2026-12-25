@@ -66,7 +66,10 @@ if __name__=='__main__':
         if any((f.exists() for f in [sig, pub, archive])):
             p.error('choose fresh paths')
         k = Ed25519PrivateKey.generate()
-        signature = build(contents(Path.cwd()), archive, k)
+        from scripts.preflight import inspect
+        files = contents(Path.cwd())
+        inspect(files)
+        signature = build(files,archive,k)
         sig.write_bytes(signature)
         pub.write_bytes(k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
     print(verify(archive, sig.read_bytes(), Ed25519PublicKey.from_public_bytes(pub.read_bytes())))

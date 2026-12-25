@@ -80,3 +80,9 @@ The same folder must also contain these pinned public reference files. A moving 
 | stix.tgz | [OASIS STIX schema archive](https://codeload.github.com/oasis-open/cti-stix2-json-schemas/tar.gz/refs/heads/stix2.1) |
 
 Run `python3 -m scripts.validate_frameworks "$REFERENCE_DIR"` from the repository root in the core Python environment. This validates the catalog, compares all three reference layers, starts a disposable HTTPS service, exercises all four domains and checks both valid and malformed objects against the local schemas. No reference retrieval occurs at runtime.
+
+## Passive gateway correlation
+
+A reviewer can send only an existing event identifier as the `evidence` field of `POST /v1/{tenant}/gateway-review`. The event must be a recorded gateway marker from an open or acknowledged case in the last seven days. The service verifies the tenant ledger and counts open identity, runtime and network alerts for the same asset within 15 minutes on either side. It excludes dismissed cases. An unavailable or paused source yields a null count. Zero means there were no qualifying local records. Neither result establishes safety. The time window flag only describes the interval available for review.
+
+The service returns counts without raw headers or identifiers. No target, command, credentials, execution option or external callback is accepted. The marker and nearby alerts cannot identify an actor or prove whether activity was authorized. The operation cannot launch an exercise, change a policy or modify a case.

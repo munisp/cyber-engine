@@ -570,6 +570,21 @@
         "title": "Gap",
         "type": "object"
       },
+      "GatewayReview": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Evidence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence"
+        ],
+        "title": "GatewayReview",
+        "type": "object"
+      },
       "Strict": {
         "additionalProperties": false,
         "properties": {},
@@ -734,6 +749,51 @@
           "margin_percent"
         ],
         "title": "Cost",
+        "type": "object"
+      },
+      "ReleaseReview": {
+        "additionalProperties": false,
+        "properties": {
+          "gate": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Gate",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "submit",
+              "withdraw",
+              "examine",
+              "request_changes"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Previous"
+          }
+        },
+        "required": [
+          "gate",
+          "version",
+          "action"
+        ],
+        "title": "ReleaseReview",
         "type": "object"
       },
       "Vote": {
@@ -1524,6 +1584,42 @@
         }
       }
     },
+    "/v1/{tenant}/gateway-review": {
+      "post": {
+        "operationId": "gateway-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayReview"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/{tenant}/hold": {
       "post": {
         "operationId": "hold",
@@ -1910,6 +2006,73 @@
     "/v1/{tenant}/readiness": {
       "get": {
         "operationId": "readiness",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/release-review": {
+      "post": {
+        "operationId": "release-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseReview"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/release-status": {
+      "get": {
+        "operationId": "release-status",
         "parameters": [
           {
             "in": "path",
