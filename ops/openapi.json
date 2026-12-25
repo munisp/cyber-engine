@@ -1,0 +1,1432 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Cyber Engine isolated staging",
+    "version": "0.2.0"
+  },
+  "servers": [
+    {
+      "url": "https://127.0.0.1:8443"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Case",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "ack",
+              "escalate",
+              "false_positive",
+              "verify",
+              "close",
+              "reopen",
+              "correct"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "approved_change",
+              "service_owner",
+              "telemetry",
+              "recovery_drill",
+              "policy",
+              "identity",
+              "runtime",
+              "network",
+              "storage"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "evidence": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Evidence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case",
+          "action",
+          "basis",
+          "evidence"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
+      "Dispatch": {
+        "additionalProperties": false,
+        "properties": {
+          "action_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "scope": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "scope"
+        ],
+        "title": "Dispatch",
+        "type": "object"
+      },
+      "Event": {
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "uid": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Uid",
+            "type": "string"
+          },
+          "at": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "At",
+            "type": "integer"
+          },
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "kind": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "principal": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Principal"
+          },
+          "peer": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Peer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version"
+          },
+          "advisory": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Advisory"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Count"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Change"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Component"
+          }
+        },
+        "required": [
+          "schema_version",
+          "uid",
+          "at",
+          "asset",
+          "kind"
+        ],
+        "title": "Event",
+        "type": "object"
+      },
+      "Batch": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "maxItems": 200,
+            "title": "Events",
+            "type": "array"
+          },
+          "dropped": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Dropped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
+      "Hold": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "Hold",
+        "type": "object"
+      },
+      "Gap": {
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "pattern": "^NW-(00[1-9]|0[12][0-9]|03[0-2])$",
+            "title": "Task",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "owner": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Owner",
+            "type": "string"
+          },
+          "due": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Due",
+            "type": "integer"
+          },
+          "retest": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Retest",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "retest",
+              "verified_local"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Evidence"
+          }
+        },
+        "required": [
+          "task",
+          "severity",
+          "owner",
+          "due",
+          "retest",
+          "state"
+        ],
+        "title": "Gap",
+        "type": "object"
+      },
+      "Strict": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Strict",
+        "type": "object"
+      },
+      "Maintenance": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Source",
+            "type": "string"
+          },
+          "expires": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Expires",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "expires"
+        ],
+        "title": "Maintenance",
+        "type": "object"
+      },
+      "Proposal": {
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Case",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "temporary_gate",
+              "ticket"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "ttl": {
+            "maximum": 1800,
+            "minimum": 5,
+            "title": "Ttl",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case",
+          "action",
+          "ttl"
+        ],
+        "title": "Proposal",
+        "type": "object"
+      },
+      "Cost": {
+        "additionalProperties": false,
+        "properties": {
+          "staff_cents": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Staff Cents",
+            "type": "integer"
+          },
+          "standby_cents": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Standby Cents",
+            "type": "integer"
+          },
+          "support_cents": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Support Cents",
+            "type": "integer"
+          },
+          "storage_cents_gb": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Storage Cents Gb",
+            "type": "integer"
+          },
+          "ingest_cents_million": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Ingest Cents Million",
+            "type": "integer"
+          },
+          "monthly_multiplier": {
+            "maximum": 100000,
+            "minimum": 1,
+            "title": "Monthly Multiplier",
+            "type": "integer"
+          },
+          "margin_percent": {
+            "maximum": 90,
+            "minimum": 0,
+            "title": "Margin Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "staff_cents",
+          "standby_cents",
+          "support_cents",
+          "storage_cents_gb",
+          "ingest_cents_million",
+          "monthly_multiplier",
+          "margin_percent"
+        ],
+        "title": "Cost",
+        "type": "object"
+      },
+      "Vote": {
+        "additionalProperties": false,
+        "properties": {
+          "action_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "scope": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Scope",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject",
+              "rollback"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "scope",
+          "decision"
+        ],
+        "title": "Vote",
+        "type": "object"
+      }
+    }
+  },
+  "paths": {
+    "/v1/{tenant}/access": {
+      "get": {
+        "operationId": "access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/assist": {
+      "get": {
+        "operationId": "assist",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/audit": {
+      "get": {
+        "operationId": "audit",
+        "parameters": [
+          {
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "custodian"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/case": {
+      "get": {
+        "operationId": "case",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/cases": {
+      "get": {
+        "operationId": "cases",
+        "parameters": [
+          {
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "asset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/controls": {
+      "get": {
+        "operationId": "controls",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/decision": {
+      "post": {
+        "operationId": "decision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/dispatch": {
+      "post": {
+        "operationId": "dispatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "worker"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Dispatch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/events": {
+      "post": {
+        "operationId": "events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "collector"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/evidence": {
+      "get": {
+        "operationId": "evidence",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "custodian"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/expire": {
+      "post": {
+        "operationId": "expire",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "custodian"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Hold"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/gap": {
+      "post": {
+        "operationId": "gap",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Gap"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/gaps": {
+      "get": {
+        "operationId": "gaps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/hold": {
+      "post": {
+        "operationId": "hold",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "custodian"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Hold"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/inbox": {
+      "get": {
+        "operationId": "inbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/logout": {
+      "post": {
+        "operationId": "logout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "collector",
+          "custodian",
+          "owner",
+          "reviewer",
+          "worker"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Strict"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/maintenance": {
+      "post": {
+        "operationId": "maintenance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Maintenance"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/metrics": {
+      "get": {
+        "operationId": "metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/operations": {
+      "get": {
+        "operationId": "operations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer",
+          "worker"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/policy-test": {
+      "get": {
+        "operationId": "policy-test",
+        "parameters": [
+          {
+            "name": "asset",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "category",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "reviewer",
+          "worker"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/propose": {
+      "post": {
+        "operationId": "propose",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/quote": {
+      "post": {
+        "operationId": "quote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Cost"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/readiness": {
+      "get": {
+        "operationId": "readiness",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/scope": {
+      "get": {
+        "operationId": "scope",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/source-health": {
+      "get": {
+        "operationId": "source-health",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/timeline": {
+      "get": {
+        "operationId": "timeline",
+        "parameters": [
+          {
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "asset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/vote": {
+      "post": {
+        "operationId": "vote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Vote"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+# Cyber Engine
+
+An Apache-2.0 defensive security service for isolated local staging. The project connects inventory, identity, runtime, storage and network events to scoped investigations, approval decisions and recovery evidence. All data used in the included exercise is synthetic or derived from local test files and package metadata. Production and customer acceptance are pending.
+
+## Start with a reproducible exercise
+
+Use Linux, CPython 3.12 and Node.js 20 or later for the retained offline report test. Install the dependencies from a trusted index or an approved offline wheelhouse. Versions reflect the measured build environment. Run from the repository root.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements.txt
+make verify
+```
+
+The exercise starts two local HTTPS listeners on ephemeral ports and disposes of the working directory when finished. It creates two synthetic tenants and a test issuer, delivers source records, detects a real change to a temporary file, checks tenant isolation, matches the four correlation rules, rehearses an approved local action, retries it, restores the case store into quarantine and reconciles a synthetic application backup. A failed check exits nonzero. No customer or external provider connection is required.
+
+## Explore the service
+
+Create a new private directory outside the checkout. Keep the process on its loopback listener. The test issuer must never be deployed.
+
+```sh
+umask 077
+export LAB="$(mktemp -d)/stage"
+python3 -m cyberengine.stage init "$LAB"
+python3 -m cyberengine.stage token "$LAB" --subject analyst --out "$LAB/view.token"
+python3 -m cyberengine.stage token "$LAB" --subject gateway --out "$LAB/feed.token"
+python3 -m cyberengine.stage serve "$LAB" &
+SERVER=$!
+sleep 2
+python3 -m scripts.client "$LAB" "$LAB/view.token" readiness
+python3 -c 'import time,json,uuid; print(json.dumps({"events":[{"schema_version":"1.0","uid":uuid.uuid4().hex+uuid.uuid4().hex,"at":int(time.time()),"asset":"app","kind":"edge_alert"}]}))' | python3 -m scripts.client "$LAB" "$LAB/feed.token" events
+python3 -m scripts.client "$LAB" "$LAB/view.token" cases
+python3 -m scripts.client "$LAB" "$LAB/view.token" source-health
+kill "$SERVER"
+wait "$SERVER"
+```
+
+The human token lasts ten minutes and includes a simulated authentication claim. The default tenant is harbor. Supply `--tenant summit` when issuing and using a token for the second tenant. For the rest of the commands see [the API schema](ops/openapi.json) and [operator notes](ops/runbook.md). Each access response contains the tenant and a receipt tag. Never paste a token into a public issue.
+
+## Evidence and scope
+
+- [32 acceptance items](evidence/acceptance.csv) pair each scoped test with its remaining work. [Original backlog](pilot-backlog.csv) and [MITRE crosswalk](control-map.csv) preserve the design inputs.
+- [16 capabilities](ops/capabilities.txt) distinguish implemented paths from vendor integrations. [Regression evidence](evidence/regression.txt) and [HTTPS drill](evidence/loopback.json) describe a measured run. Regenerate the offline report with `python3 -m scripts.scorecard /tmp/scorecard.html`.
+- [Security limitations](SECURITY.md), [component provenance](ops/provenance.md), [CycloneDX dependency inventory](ops/sbom.json) and [license](LICENSE).
+- The [original offline report](legacy/examples/clinic.html) is a standalone exercise. Its checklist does not write to the service. The service retains individual event cases when it also records a paired hypothesis, so counts differ.
+- The application uses FastAPI, local SQLite and a Python policy implementation. The separate HTTPS policy endpoint in the drill is a test double. No dedicated Wazuh, OpenCTI, Kafka, Temporal, OpenSearch, PostgreSQL, OPA or Keycloak server is installed by this package. No container deployment, billable runner or public service is created.
+
+## Contributing
+
+Keep changes defensive and synthetic. Include a positive and negative example for every connector and check tenant boundaries in regression. Run tests locally. The repository contains no auto-deploy workflow.

@@ -1,0 +1,9 @@
+{"tenant":"harbor-demo","id":"e01","at":"2026-12-20T08:12:00Z","asset":"portal-02","principal":null,"source":"inventory","kind":"unexpected_public"}
+{"tenant":"harbor-demo","id":"e02","at":"2026-12-20T08:18:00Z","asset":"billing-code","principal":"svc-billing","source":"repository","kind":"secret_flag"}
+{"tenant":"harbor-demo","id":"e03","at":"2026-12-20T08:24:00Z","asset":"claims-api","principal":"svc-billing","source":"identity","kind":"identity_anomaly"}
+{"tenant":"harbor-demo","id":"e04","at":"2026-12-20T08:31:00Z","asset":"portal-02","principal":null,"source":"gateway","kind":"edge_alert"}
+{"tenant":"harbor-demo","id":"e05","at":"2026-12-20T08:34:00Z","asset":"portal-02","principal":null,"source":"runtime","kind":"process_alert"}
+{"tenant":"harbor-demo","id":"e06","at":"2026-12-20T08:42:00Z","asset":"vault-01","principal":null,"source":"storage","kind":"share_change"}
+{"tenant":"harbor-demo","id":"e07","at":"2026-12-20T08:47:00Z","asset":"vault-01","principal":null,"source":"runtime","kind":"process_alert"}
+{"tenant":"harbor-demo","id":"e08","at":"2026-12-20T08:55:00Z","asset":"portal-02","principal":null,"source":"inventory","kind":"patch_logged"}
+{"tenant":"harbor-demo","id":"e09","at":"2026-12-20T09:12:00Z","asset":"claims-data","principal":null,"source":"backup","kind":"restore_failed"}

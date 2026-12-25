@@ -1,0 +1,13 @@
+# Security boundary
+
+This repository is an isolated engineering exercise. Run as a non-root user on an isolated workstation with invented data. Do not point it at a customer network, trust its demonstration signing keys, share its local files, or expose the test issuer. No remote action or live customer deployment is supported. Keep real credentials and confidential assessments outside this public repository. Use an authorized private reporting channel for any security issue. Do not post real event payloads in issues.
+
+## Residual risks
+
+- Tenants have independent database files and keys under one operating-system account and one process. A compromised host or privileged administrator could affect all tenants. Active SQLite files contain plaintext normalized metadata. Backups are encrypted. Use managed identity, separate security boundaries and protected storage in a supported deployment.
+- The staging issuer generates synthetic MFA claims. Real MFA is not performed. A local allowlist binds signed subjects to roles and source types. There is no external IdP lifecycle, managed key rotation or production session service. The test issuer exists solely to make deterministic authorization tests possible.
+- The audit chain and signed ingestion records help identify inconsistent stored content. The chain needs an independent anchor for rollback detection. Rejections and host-level access need external monitoring. Do not infer complete tamper resistance or legal custody.
+- Requests have byte and event limits, plus a per-process budget for authenticated subjects. Search, deduplication, correlation volume caps, tenant quotas, collector backpressure, clock drift, large exports and recovery need capacity testing. SQLite serializes changes per tenant including read receipts. This design does not provide clustered failover.
+- All allowed outbound HTTP destinations are configured loopback URLs and should be controlled by the operator. Enforce egress outside the process as well. The TLS identity used for the exercise expires in seven days. The human and service profiles expire after one day. Generate fresh disposable state for new tests.
+- A classifier offers an advisory queue and cannot issue commands. Human verification requires an authorized role. Technical evidence cannot independently attest that recovery succeeded or that an incident was a false positive. No automatic customer closure, remediation or external notification is allowed.
+- Ingestion accepts opaque IDs. A caller must never encode sensitive material in an ID. The sample retention job excludes referenced evidence. Deletion of cases, backups, audit logs and external holds requires separately approved policy. Source fixtures and measurement records are synthetic.

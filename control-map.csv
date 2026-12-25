@@ -1,0 +1,10 @@
+video_topic,ATT&CK_context,D3FEND_candidates,customer_evidence
+3:45  Exposure,"T1595, T1590","D3-NNI, D3-ISVA",Reconcile DNS and approved ingress with the service register. Assign an owner to a new public record.
+4:28  Application,T1190,"D3-ITF, D3-DQSA",Join gateway decisions to query telemetry. Test a temporary policy against allowed business requests.
+5:09  Credentials,T1552,"D3-LFP, D3-CRO, D3-CR",Review permissions. Show that the retired credential fails and the replacement works.
+5:59  Identity,"T1110.003, T1078, T1606","D3-MFA, D3-DAM, D3-WSAA","Test strong human login, access checks per resource, session invalidation and restricted application grants."
+6:35  Execution,T1059,"D3-EAL, D3-FIM",Review runtime ancestry. Verify that a routine deployment succeeds within the application role.
+7:07  Movement,T1021,"D3-NTF, D3-NI",Check network and database trust separately. Demonstrate approved service paths and rejected unauthorized paths in a test environment.
+7:45  Persistence,T1505.003,"D3-FIM, D3-PLA",Observe the file at its storage origin and inspect host events. Record whether anything actually ran.
+8:11  Recovery,T1190 as entry context,"D3-CR, D3-RDI, D3-RD","Preserve evidence, replace affected trust, restore clean systems and reconcile business data."
+1:02  Decoys,Context only,"D3-DF, D3-DUC",Use isolated synthetic markers with no privileges. Verify a test touch creates a restricted alert.

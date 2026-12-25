@@ -1,0 +1,95 @@
+{
+  "environment": "isolated TLS loopback",
+  "tenants": 2,
+  "local_integrations": [
+    "filesystem changes",
+    "package inventory",
+    "API",
+    "SQLite backup",
+    "TLS policy contract fixture"
+  ],
+  "synthetic_profiles": [
+    "coraza",
+    "falco",
+    "gitleaks",
+    "ingress-review",
+    "keycloak",
+    "kubernetes",
+    "netbox",
+    "pgaudit",
+    "restic",
+    "stix-match",
+    "suricata",
+    "wazuh",
+    "zeek"
+  ],
+  "live_vendor_services": [],
+  "paired_rules": 4,
+  "metrics": {
+    "events": 19,
+    "event_bytes": 4818,
+    "p95_seconds": 32,
+    "by_state": {
+      "closed": 1,
+      "open": 20
+    },
+    "p1_ack_missed": 0,
+    "pending": 0
+  },
+  "capabilities": 16,
+  "policy": "test decision, approved local effect, replay, rollback, verified close",
+  "recovery": {
+    "incident": 21,
+    "operation": 1,
+    "event": 18,
+    "audit": 42,
+    "receipt": 0,
+    "revoked": 0,
+    "policy_matches": true,
+    "pending_reconciliation": 1
+  },
+  "business_recovery": {
+    "restore_seconds": 0.000253,
+    "lost_committed_rows": 0,
+    "totals": {
+      "STN": [
+        1,
+        990
+      ],
+      "USD": [
+        2,
+        2480
+      ]
+    },
+    "replay_idempotent": true,
+    "appointment_reconciled": true,
+    "unauthorized_read_denied": true,
+    "scope": "synthetic only",
+    "customer_signoff": "pending"
+  },
+  "readiness": {
+    "environment": "isolated",
+    "production_ready": false,
+    "pending": {
+      "client_scope": "Customer-approved service boundary, risk owner and data agreement",
+      "real_sources": "Vendor integration acceptance, traffic quality and privacy tests",
+      "security_review": "Independent tenant-isolation and release review",
+      "availability": "Redundancy, outage recovery, load and durability targets",
+      "operations": "Staffed coverage, escalation and support economics",
+      "continuity": "Business owner approves measured restore and rollback results",
+      "identity": "Managed identity, MFA, secrets lifecycle and key custody",
+      "distribution": "Reviewed dependency, image, license and provenance evidence"
+    },
+    "scope_version": "27d8dd88ad1aa849dee9a2a2d38e125758db38035216663f11a47fa3f014e852",
+    "supplier_access_current": true,
+    "expired_subjects": [],
+    "unowned_assets": [],
+    "customer_acceptance": "pending"
+  },
+  "sampled_reads": {
+    "concurrency": 8,
+    "completed": 80,
+    "p95_ms": 62.32,
+    "errors": 0
+  }
+}

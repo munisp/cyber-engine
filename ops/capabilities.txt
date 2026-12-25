@@ -1,0 +1,16 @@
+Scoped asset register and ingress discrepancies|NetBox-shaped fixture and local package metadata|Continuous customer inventory reconciliation
+Threat context and priority|CISA KEV ID snapshot and expiring STIX match envelopes|Authenticated intelligence updates and feed governance
+Event management|Searchable, tenant-specific SQLite timeline and cases|Durable high-volume ingestion, search and alerting
+Endpoint protection|Device posture and runtime signals, local file change detection|Live endpoint agent management and containment
+Network monitoring|Suricata and Zeek profiles, approved-path comparisons|Live sensors and flow-loss measurements
+Web and API protection|Coraza envelope, local temporary decision, expiry and rollback|Real gateway and WAF policy rollout
+Identity and access|JWT claims, role separation, expiry, revocation and identity events|Trusted issuer integration and verified MFA
+Credential protection|Gitleaks profile and identity correlations using opaque references|Managed secret rotation and downstream verification
+Supply chain|SBOM, signed package test, release findings and scoped replacements|Trusted build provenance and actual deployment inventory
+Container defense|Kubernetes audit and Falco profiles|Cluster runtime and admission enforcement
+Database controls|Scheduled export policy and row-count checks|Real database and audit pipeline
+Behavior analytics|Four time-bounded cross-source rules, late event handling|Workload baselines and measured detection quality
+Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
+Workflow orchestration|Transactional local approval, work receipts, replay and escalation|Remote execution, external idempotency and resilient delivery
+Investigation and recovery|Keyed audit verification, encrypted snapshot and isolated restore drills|Managed recovery provider, immutable custody and independent drills
+Governance|Service register, gap tracker, pricing and readiness evidence|Signed review and organizational acceptance

@@ -1,0 +1,20 @@
+test_ambiguous (test_defense.DefenseTests.test_ambiguous) ... ok
+test_conflict (test_defense.DefenseTests.test_conflict) ... ok
+test_dedup (test_defense.DefenseTests.test_dedup) ... ok
+test_every_pair (test_defense.DefenseTests.test_every_pair) ... ok
+test_latest_event (test_defense.DefenseTests.test_latest_event) ... ok
+test_no_signals (test_defense.DefenseTests.test_no_signals) ... ok
+test_order (test_defense.DefenseTests.test_order) ... ok
+test_patch_is_context (test_defense.DefenseTests.test_patch_is_context) ... ok
+test_pilot (test_defense.DefenseTests.test_pilot) ... ok
+test_redaction_boundary (test_defense.DefenseTests.test_redaction_boundary) ... ok
+test_render (test_defense.DefenseTests.test_render) ... ok
+test_reversed_time (test_defense.DefenseTests.test_reversed_time) ... ok
+test_tenant (test_defense.DefenseTests.test_tenant) ... ok
+test_times (test_defense.DefenseTests.test_times) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.007s
+
+OK
+Report logic smoke test passed using a minimal DOM.

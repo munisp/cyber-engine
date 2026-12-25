@@ -1,0 +1,72 @@
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal, Annotated
+
+Id = Annotated[str, Field(pattern='^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')]
+Small = Annotated[int, Field(ge=0, le=2 ** 31 - 1)]
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+class Event(Strict):
+    schema_version: Literal['1.0']
+    uid: Annotated[str, Field(pattern='^[0-9a-f]{64}$')]
+    at: Small
+    asset: Id
+    kind: Id
+    principal: Id | None = None
+    peer: Id | None = None
+    version: Id | None = None
+    advisory: Id | None = None
+    count: Small | None = None
+    change: Id | None = None
+    component: Id | None = None
+
+class Batch(Strict):
+    events: list[Event] = Field(max_length=200)
+    dropped: Small = 0
+
+class Decision(Strict):
+    case: Id
+    action: Literal['ack', 'escalate', 'false_positive', 'verify', 'close', 'reopen', 'correct']
+    basis: Literal['approved_change', 'service_owner', 'telemetry', 'recovery_drill',
+        'policy', 'identity', 'runtime', 'network', 'storage']
+    evidence: Id
+
+class Proposal(Strict):
+    case: Id
+    action: Literal['temporary_gate', 'ticket']
+    ttl: int = Field(ge=5, le=1800)
+
+class Vote(Strict):
+    action_id: Id
+    scope: Id
+    decision: Literal['approve', 'reject', 'rollback']
+
+class Dispatch(Strict):
+    action_id: Id
+    scope: Id
+
+class Hold(Strict):
+    enabled: bool
+
+class Gap(Strict):
+    task: Annotated[str, Field(pattern='^NW-(00[1-9]|0[12][0-9]|03[0-2])$')]
+    severity: Literal['critical', 'high', 'medium', 'low']
+    owner: Id
+    due: Small
+    retest: Id
+    state: Literal['open', 'retest', 'verified_local']
+    evidence: Id | None = None
+
+class Maintenance(Strict):
+    source: Id
+    expires: Small
+
+class Cost(Strict):
+    staff_cents: Small
+    standby_cents: Small
+    support_cents: Small
+    storage_cents_gb: Small
+    ingest_cents_million: Small
+    monthly_multiplier: int = Field(ge=1, le=100000)
+    margin_percent: int = Field(ge=0, le=90)

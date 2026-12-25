@@ -1,0 +1,177 @@
+"""Read-only local collectors. Only scoped normalized attributes cross the boundary."""
+import hashlib, json, os, platform, sys, importlib.metadata, ssl
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+import httpx
+from .store import digest, now, canonical
+from .types import Event
+from .catalog import RULES
+
+def stamp(raw):
+    if type(raw) is int:
+        return raw
+    d = datetime.fromisoformat(raw)
+    if d.tzinfo is None:
+        raise ValueError('timezone required')
+    return int(d.timestamp())
+
+def normalize(provider, raw, asset, *, principal=None, peer=None):
+    """Profile per connector and approved asset, never infer scope from an untrusted payload."""
+    extra = {}
+    if provider=='wazuh':
+        if 'syscheck' not in raw:
+            raise ValueError('expected FIM')
+        k = 'share_change'
+        at = raw['timestamp']
+        identifier = raw['id']
+    elif provider=='falco':
+        k = 'process_alert'
+        at = raw['time']
+        identifier = [at, raw['rule'], raw.get('output_fields', {}).get('evt.num')]
+    elif provider=='suricata':
+        if raw['event_type'] != 'alert':
+            raise ValueError('expected EVE alert')
+        k = 'trust_alert'
+        at = raw['timestamp']
+        identifier = [at, raw['flow_id'], raw['alert']['signature_id']]
+        extra['peer'] = peer
+    elif provider=='keycloak':
+        k = {'LOGIN_ERROR': 'identity_anomaly', 'LOGIN': 'identity_ok', 'GRANT_CONSENT': 'grant_change'}[raw['type']]
+        at = raw['time'] // 1000
+        identifier = raw['id']
+        extra['principal'] = principal
+    elif provider=='gitleaks':
+        k = 'secret_flag'
+        at = raw['Date']
+        identifier = raw['Fingerprint']
+        extra['principal'] = principal
+    elif provider=='coraza':
+        tx = raw['transaction']
+        if not tx.get('messages'):
+            raise ValueError('expected WAF message')
+        k = 'edge_alert'
+        at = tx['time_stamp']
+        identifier = tx['unique_id']
+    elif provider=='ingress-review':
+        k = 'unexpected_public' if raw['public'] is True and raw['approved'] is False else 'route_ok'
+        if type(raw['public']) is not bool or type(raw['approved']) is not bool:
+            raise ValueError('route status')
+        at = raw['at']
+        identifier = raw['id']
+    elif provider=='netbox':
+        k = 'inventory'
+        at = raw['last_updated']
+        identifier = [raw['id'], at]
+    elif provider=='kubernetes':
+        k = 'container_alert' if int(raw['responseStatus']['code']) in (401, 403) else 'container_ok'
+        at = raw['requestReceivedTimestamp']
+        identifier = raw['auditID']
+    elif provider=='restic':
+        k = 'restore_ok' if raw['success'] is True else 'restore_failed'
+        at = raw['completed_at']
+        identifier = raw['run_id']
+    elif provider=='pgaudit':
+        k = 'export_ok'
+        at = raw['at']
+        identifier = raw['statement_id']
+        extra = dict(principal=principal, count=raw['row_count'], change=raw.get('approved_batch'))
+    elif provider=='stix-match':
+        if raw['indicator']['type'] != 'indicator' or raw['indicator'].get('revoked', False) or stamp(raw['indicator']['valid_until']) <= now():
+            raise ValueError('inactive indicator')
+        k = 'intel_match'
+        at = raw['observed_at']
+        identifier = [raw['indicator']['id'], raw['observation_id']]
+    elif provider=='zeek':
+        k = 'flow_ok'
+        at = int(raw['ts'])
+        identifier = raw['uid']
+        extra['peer'] = peer
+    else:
+        raise ValueError('unknown profile')
+    return Event(schema_version='1.0', uid=digest([provider, asset, identifier]),
+        at=stamp(at), asset=asset, kind=k, **extra).model_dump(exclude_none=True)
+
+def local_files(root, asset='backup'):
+    # Run against an explicitly mounted synthetic directory, never follow symlinks.
+    p = Path(root)
+    if p.is_symlink() or not p.is_dir():
+        raise ValueError('invalid root')
+    out = {}
+    for f in p.iterdir():
+        if f.is_symlink() or not f.is_file():
+            continue
+        with os.fdopen(os.open(f,os.O_RDONLY|os.O_NOFOLLOW),'rb') as stream:
+            out[digest([asset, f.name])] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return out
+
+def changes(before, after, asset='backup', at=None):
+    at = at or now()
+    return [dict(schema_version='1.0',uid=digest([k,before.get(k),after.get(k),at]),at=at,asset=asset,kind='share_change')
+        for k in sorted(set(before)|set(after)) if before.get(k)!=after.get(k)]
+
+def local_inventory(asset='app'):
+    # Aggregate package metadata digest only. No host or package names leave this function.
+    packages = sorted(((x.metadata['Name'], x.version) for x in importlib.metadata.distributions() if x.metadata['Name']))
+    t = now()
+    return dict(schema_version='1.0', uid=digest([asset, t, platform.system(), packages]),
+        at=t, asset=asset, kind='inventory')
+
+def url_check(url):
+    u = urlsplit(url)
+    if u.scheme != 'https' or u.hostname not in ('127.0.0.1', 'localhost') or u.username or u.password or u.fragment or u.query:
+        raise ValueError('loopback HTTPS required')
+
+def poll(url, ca, token, profile, asset, **bindings):
+    url_check(url)
+    with httpx.Client(verify=ssl.create_default_context(cafile=str(ca)),trust_env=False,follow_redirects=False,timeout=4) as c:
+        with c.stream('GET',url,headers={'Authorization':'Bearer '+token}) as r:
+            if r.status_code != 200:
+                raise ValueError('source unavailable')
+            body = bytearray()
+            for chunk in r.iter_bytes():
+                if len(body) + len(chunk) > 1048576:
+                    raise ValueError('source page too large')
+                body.extend(chunk)
+    data = json.loads(body)
+    if isinstance(data, dict):
+        data = data.get('results', [data])
+    if type(data) != list or len(data) > 200:
+        raise ValueError('invalid page')
+    return [normalize(profile, r, asset, **bindings) for r in data]
+
+def deliver(url, ca, token, events, dropped=0):
+    url_check(url)
+    with httpx.Client(verify=ssl.create_default_context(cafile=str(ca)),trust_env=False,timeout=5,follow_redirects=False) as c:
+        r = c.post(url, headers={'Authorization': 'Bearer ' + token}, json={'events': events, 'dropped': dropped})
+        if r.status_code != 200:
+            raise RuntimeError('batch rejected ' + str(r.status_code))
+        return r.json()['data']
+
+if __name__=='__main__':
+    import argparse
+    p = argparse.ArgumentParser(description='One-shot local ingestion from an approved source page or local NDJSON on stdin')
+    for field in ('target','ca','token','asset','profile'):
+        p.add_argument('--' + field, required=True)
+    for field in ('source','source-ca','source-token','principal','peer'):
+        p.add_argument('--' + field)
+    a = p.parse_args()
+
+    def secret(path):
+        f = Path(path)
+        if f.stat().st_mode & 0o077:
+            raise ValueError()
+        return f.read_text().strip()
+    try:
+        bindings = {'principal': a.principal, 'peer': a.peer}
+        if a.source:
+            events = poll(a.source, a.source_ca, secret(a.source_token), a.profile, a.asset, **bindings)
+        else:
+            events = []
+            for line in sys.stdin.buffer:
+                if len(line) > 1048576 or len(events) >= 200:
+                    raise ValueError()
+                events.append(normalize(a.profile, json.loads(line), a.asset, **bindings))
+        print(canonical(deliver(a.target, a.ca, secret(a.token), events)))
+    except Exception:
+        sys.exit('Collector failed. Check source format, permissions and batch receipt locally.')

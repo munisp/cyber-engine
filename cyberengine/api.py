@@ -1,0 +1,211 @@
+"""Private API. Paths, signed claims and trusted subject registry must agree."""
+import json, math, time, os, threading
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from pydantic import ValidationError
+import jwt
+from . import types as m
+from .store import txn, init, canonical, now, digest, verify, audit, rows, load
+from .engine import check, get_case, ingest, decide, metrics, quote, health
+from .workflow import propose, vote, dispatch, gate
+from .assist import suggest
+from .assurance import readiness, seed_gaps
+from .catalog import RULES, NAMES, SOURCES
+from legacy.defense import unique_keys
+
+READ = {'analyst', 'owner', 'reviewer', 'custodian'}
+ACCESS={
+ 'readiness':(READ|{'admin'},None),
+ 'events':({'collector'},m.Batch),'cases':(READ,None),'timeline':(READ,None),'case':(READ,None),
+ 'assist':(READ,None),'decision':({'analyst','owner','reviewer'},m.Decision),
+ 'propose':({'analyst'},m.Proposal),'vote':({'owner'},m.Vote),'dispatch':({'worker'},m.Dispatch),
+ 'operations':(READ|{'worker'},None),'inbox':(READ,None),'metrics':(READ|{'admin'},None),
+ 'source-health':(READ|{'admin'},None),'maintenance':({'admin'},m.Maintenance),
+ 'policy-test':({'worker','reviewer'},None),'evidence':({'custodian'},None),
+ 'hold':({'custodian'},m.Hold),'expire':({'custodian'},m.Hold),
+ 'gaps':(READ,None),'gap':({'owner','reviewer'},m.Gap),'scope':(READ|{'admin'},None),
+ 'quote':({'owner'},m.Cost),'logout':(READ|{'collector','worker','admin'},m.Strict),
+ 'controls':(READ,None),'access':({'admin'},None),'audit':({'custodian'},None)
+}
+
+def authenticate(cfg, t, header):
+    check(t in cfg['tenants'] and header.startswith('Bearer ') and (len(header) < 8192), 401)
+    try:
+        token = jwt.decode(header[7:], cfg['_pub'], algorithms=['RS256'], issuer=cfg['issuer'],
+            audience='cyber-engine', options={'require': ['exp', 'iat', 'nbf', 'iss', 'aud', 'sub', 'jti', 'tenant'], 'strict_aud': True})
+        check(all((type(token[k]) is int for k in ('exp', 'iat', 'nbf'))) and 0 < token['exp'] - token['iat'] <= 900,
+            401)
+        check(token['tenant'] == t, 403)
+        check(type(token['jti']) is str and 1 <= len(token['jti']) <= 128, 401)
+        who = token['sub']
+        profile = cfg['tenants'][t]['access'].get(who)
+        check(profile and profile['until'] > now(), 403)
+        role = profile['role']
+        if role not in ('worker','collector'):
+            check(type(token.get('amr')) is list and 'mfa' in token['amr'], 403)
+        return (who, role, profile.get('source'), token)
+    except (jwt.PyJWTError,KeyError,TypeError,ValueError):
+        raise HTTPException(401, 'invalid credentials') from None
+
+def retention(db, cfg, t, x):
+    check(x.enabled and (not db.execute("SELECT v FROM flags WHERE k='hold' AND v=1").fetchone()), 409)
+    cutoff = now() - cfg['tenants'][t]['retention_days'] * 86400
+    # Event-only pruning. Preserve referenced evidence including secondary reviews.
+    n=db.execute("""DELETE FROM event WHERE received<? AND uid NOT IN
+     (SELECT j.value FROM incident i,json_each(i.ids) j UNION SELECT json_extract(body,'$.evidence') FROM review WHERE json_extract(body,'$.evidence') IS NOT NULL)""",(cutoff,)).rowcount
+    return {'pruned': n, 'retained_case_evidence': True}
+
+def handle(db, cfg, t, who, role, source, token, op, x, q):
+    scope = cfg['tenants'][t]
+    check(not db.execute('SELECT 1 FROM revoked WHERE jti=?', (token['jti'],)).fetchone(), 401)
+    cid = q.get('id', '')
+    if op == 'logout':
+        db.execute('DELETE FROM revoked WHERE expires<=?', (now(),))
+        db.execute('INSERT INTO revoked VALUES(?,?)', (token['jti'], token['exp']))
+        return {'revoked': True}
+    if op == 'readiness':
+        return readiness(scope)
+    if op == 'access':
+        return scope['access']
+    if op == 'events':
+        check(source in scope['sources'], 403)
+        return ingest(db, cfg, t, who, source, x, cfg['_kev'])
+    if op == 'scope':
+        return {k: v for k, v in scope.items() if k not in ('access', 'exports', 'principals')}
+    if op == 'controls':
+        return {'capabilities': NAMES, 'event_types': RULES, 'catalog_version': cfg['_version'], 'mode': cfg['mode']}
+    if op in ('cases','timeline','audit'):
+        off = q.get('offset', '0')
+        check(off.isascii() and off.isdigit() and (len(off) <= 8))
+        offset = int(off)
+        if op == 'cases':
+            return rows(db, 'SELECT * FROM incident WHERE (?="" OR asset=?) ORDER BY p,created,id LIMIT 200 OFFSET ?',
+                q.get('asset', ''), q.get('asset', ''), offset)
+        if op == 'timeline':
+            return rows(db, 'SELECT uid,kind,at,asset,source,received FROM event WHERE (?="" OR asset=?) ORDER BY at,uid LIMIT 200 OFFSET ?',
+                q.get('asset', ''), q.get('asset', ''), offset)
+        return dict(head=verify(db, cfg, t), audit=rows(db, 'SELECT * FROM audit ORDER BY seq LIMIT 200 OFFSET ?', offset))
+    if op == 'case':
+        return dict(case=get_case(db, cid), reviews=rows(db, 'SELECT * FROM review WHERE incident=? ORDER BY seq', cid))
+    if op == 'assist':
+        return suggest(db, cid)
+    if op == 'decision':
+        if x.action == 'correct':
+            check(x.basis in ('identity', 'runtime', 'network', 'storage'))
+        return decide(db, scope, who, role, x)
+    if op == 'source-health':
+        return health(db, scope)
+    if op == 'maintenance':
+        check(x.source in scope['sources'] and now() <= x.expires <= now() + 3600)
+        db.execute('INSERT INTO health VALUES(?,0,0,0,?) ON CONFLICT(source) DO UPDATE SET until=excluded.until',
+            (x.source, x.expires))
+        return {'until': x.expires}
+    if op == 'metrics':
+        return metrics(db)
+    if op == 'quote':
+        return quote(db, x, scope)
+    if op == 'propose':
+        return propose(db, t, scope, who, x)
+    if op == 'vote':
+        return vote(db, t, scope, who, x)
+    if op == 'dispatch':
+        return dispatch(db, cfg, t, scope, who, x)
+    if op == 'operations':
+        return rows(db, 'SELECT *,expires<=? AS expired FROM operation ORDER BY rowid DESC LIMIT 200', now())
+    if op == 'policy-test':
+        check(q.get('asset') in scope['assets'] and q.get('category') in ('normal', 'restricted'))
+        return gate(db, q['asset'], q['category'])
+    if op == 'hold':
+        db.execute("INSERT OR REPLACE INTO flags VALUES('hold',?)", (int(x.enabled),))
+        return {'hold': x.enabled}
+    if op == 'expire':
+        return retention(db, cfg, t, x)
+    if op == 'evidence':
+        c = get_case(db, cid)
+        events = rows(db, "SELECT * FROM event WHERE uid IN (SELECT value FROM json_each(?) UNION SELECT json_extract(body,'$.evidence') FROM review WHERE incident=?)",
+            c['ids'], cid)
+        return dict(tenant=t, case=c, events=events, head=verify(db, cfg, t),
+            records=rows(db, 'SELECT * FROM review WHERE incident=?', cid))
+    if op == 'inbox':
+        return rows(db, 'SELECT * FROM notice ORDER BY created DESC LIMIT 200')
+    if op == 'gap':
+        check(x.owner in scope['owners'])
+        if x.state == 'verified_local':
+            check(role == 'reviewer' and x.evidence and db.execute('SELECT 1 FROM event WHERE uid=?', (x.evidence,)).fetchone(),
+                403)
+        db.execute('INSERT OR REPLACE INTO gap VALUES(?,?)', (x.task, canonical(x.model_dump())))
+        return x.model_dump()
+    if op == 'gaps':
+        return [json.loads(r[0]) for r in db.execute('SELECT body FROM gap ORDER BY task')]
+    raise HTTPException(404, 'unknown operation')
+
+def create(path):
+    cfg = load(path)
+    check(cfg['mode'] == 'isolated')
+    cfg['_pub'] = (cfg['_root'] / 'issuer.pub').read_bytes()
+    kev = json.loads((Path(__file__).parents[1] / 'config/kev.json').read_text())
+    cfg['_kev'] = set(kev['ids'])
+    cfg['_version'] = kev['catalogVersion']
+    check(len(cfg['_kev']) == kev['count'])
+    init(cfg)
+    for t in cfg['tenants']:
+        with txn(cfg,t) as db:
+            seed_gaps(db)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.cfg = cfg
+    rates = {}
+    lock = threading.Lock()
+
+    def run(t, op, auth, raw, params):
+        who, role, source, token = authenticate(cfg, t, auth)
+        check(op in ACCESS, 404)
+        roles, model = ACCESS[op]
+        check(role in roles, 403)
+        with lock:
+            minute = now() // 60
+            n, window = rates.get((t, who), (0, minute))
+            n = n + 1 if minute == window else 1
+            rates[t, who] = (n, minute)
+            check(n <= cfg.get('requests_per_minute', 600), 429)
+        x = None
+        if model:
+            try:
+                x = model.model_validate(json.loads(raw, object_pairs_hook=unique_keys))
+            except (ValidationError,ValueError,RecursionError,OverflowError):
+                raise HTTPException(422, 'invalid record') from None
+        with txn(cfg,t) as db:
+            data = handle(db, cfg, t, who, role, source, token, op, x, params)
+            tag = audit(db, cfg, t, who, op, digest([params, x.model_dump() if x else None, data]))
+            return {'tenant': t, 'data': data, 'audit_tag': tag}
+    @app.middleware('http')
+    async def headers(request, next_handler):
+        try:
+            r = await next_handler(request)
+        except Exception:
+            r = JSONResponse({'detail': 'operation unavailable'}, 503)
+        r.headers['Cache-Control'] = 'no-store, private'
+        r.headers['X-Content-Type-Options'] = 'nosniff'
+        r.headers['Content-Security-Policy'] = "default-src 'none'; frame-ancestors 'none'"
+        return r
+    @app.get('/healthz')
+    def ready():
+        return {'mode': 'isolated', 'status': 'running'}
+    @app.api_route('/v1/{tenant}/{op}',methods=['GET','POST'])
+    async def route(request: Request, tenant: str, op: str):
+        check(op in ACCESS, 404)
+        check(request.method == ('POST' if ACCESS[op][1] else 'GET'), 405)
+        check(len(request.headers.getlist('authorization')) == 1, 401)
+        check(not request.headers.get('origin'), 403)
+        check(set(request.query_params) <= {'id', 'offset', 'asset', 'category'})
+        check(len(request.url.query) < 256)
+        raw = bytearray()
+        if request.method=='POST':
+            check(request.headers.get('content-type', '').split(';')[0] == 'application/json', 415)
+            async for chunk in request.stream():
+                check(len(raw) + len(chunk) <= 131072, 413)
+                raw.extend(chunk)
+        return await run_in_threadpool(run, tenant, op, request.headers['authorization'],
+            bytes(raw), dict(request.query_params))
+    return app

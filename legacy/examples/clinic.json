@@ -1,0 +1,298 @@
+{
+  "tenant": "harbor-demo",
+  "cutoff": "2026-12-20T10:00:00Z",
+  "cases": [
+    {
+      "id": "3_e02-3_e03",
+      "priority": "P1",
+      "title": "Exposed credential and unusual access",
+      "owner": "Identity lead",
+      "steps": [
+        "Preserve sign-in records and confirm the affected service identity",
+        "Obtain approval for session and credential changes",
+        "Verify replacement access and rejection of old sessions",
+        "Review downstream activity and confirm service health"
+      ],
+      "events": [
+        {
+          "tenant": "harbor-demo",
+          "id": "e02",
+          "at": "2026-12-20T08:18:00Z",
+          "asset": "billing-code",
+          "principal": "svc-billing",
+          "source": "repository",
+          "kind": "secret_flag"
+        },
+        {
+          "tenant": "harbor-demo",
+          "id": "e03",
+          "at": "2026-12-20T08:24:00Z",
+          "asset": "claims-api",
+          "principal": "svc-billing",
+          "source": "identity",
+          "kind": "identity_anomaly"
+        }
+      ]
+    },
+    {
+      "id": "3_e04-3_e05",
+      "priority": "P1",
+      "title": "Gateway and runtime anomaly",
+      "owner": "Incident lead",
+      "steps": [
+        "Preserve volatile evidence and record the service dependency map",
+        "Obtain approval for scoped containment and fallback",
+        "Verify the repaired build, trust changes and access revocation",
+        "Check application health and complete independent review"
+      ],
+      "events": [
+        {
+          "tenant": "harbor-demo",
+          "id": "e04",
+          "at": "2026-12-20T08:31:00Z",
+          "asset": "portal-02",
+          "principal": null,
+          "source": "gateway",
+          "kind": "edge_alert"
+        },
+        {
+          "tenant": "harbor-demo",
+          "id": "e05",
+          "at": "2026-12-20T08:34:00Z",
+          "asset": "portal-02",
+          "principal": null,
+          "source": "runtime",
+          "kind": "process_alert"
+        }
+      ]
+    },
+    {
+      "id": "3_e06-3_e07",
+      "priority": "P1",
+      "title": "Storage change and runtime anomaly",
+      "owner": "Recovery lead",
+      "steps": [
+        "Preserve storage and host evidence",
+        "Approve containment and identify a clean recovery point",
+        "Verify persistence removal and credential replacement",
+        "Rehearse restore, reconcile data and obtain owner acceptance"
+      ],
+      "events": [
+        {
+          "tenant": "harbor-demo",
+          "id": "e06",
+          "at": "2026-12-20T08:42:00Z",
+          "asset": "vault-01",
+          "principal": null,
+          "source": "storage",
+          "kind": "share_change"
+        },
+        {
+          "tenant": "harbor-demo",
+          "id": "e07",
+          "at": "2026-12-20T08:47:00Z",
+          "asset": "vault-01",
+          "principal": null,
+          "source": "runtime",
+          "kind": "process_alert"
+        }
+      ]
+    },
+    {
+      "id": "3_e01",
+      "priority": "P2",
+      "title": "Unapproved public service",
+      "owner": "Service owner",
+      "steps": [
+        "Check the approved inventory and identify the service owner.",
+        "Document the disposition and approval",
+        "Verify the result independently"
+      ],
+      "events": [
+        {
+          "tenant": "harbor-demo",
+          "id": "e01",
+          "at": "2026-12-20T08:12:00Z",
+          "asset": "portal-02",
+          "principal": null,
+          "source": "inventory",
+          "kind": "unexpected_public"
+        }
+      ]
+    },
+    {
+      "id": "3_e09",
+      "priority": "P2",
+      "title": "Recovery test failed",
+      "owner": "Recovery lead",
+      "steps": [
+        "Record the failed restore step and test the alternative recovery point.",
+        "Review the dependency order and recovery point",
+        "Record measured restore time and data loss",
+        "Get business owner sign-off on the restored workflow"
+      ],
+      "events": [
+        {
+          "tenant": "harbor-demo",
+          "id": "e09",
+          "at": "2026-12-20T09:12:00Z",
+          "asset": "claims-data",
+          "principal": null,
+          "source": "backup",
+          "kind": "restore_failed"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "tenant": "harbor-demo",
+      "id": "e01",
+      "at": "2026-12-20T08:12:00Z",
+      "asset": "portal-02",
+      "principal": null,
+      "source": "inventory",
+      "kind": "unexpected_public"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e02",
+      "at": "2026-12-20T08:18:00Z",
+      "asset": "billing-code",
+      "principal": "svc-billing",
+      "source": "repository",
+      "kind": "secret_flag"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e03",
+      "at": "2026-12-20T08:24:00Z",
+      "asset": "claims-api",
+      "principal": "svc-billing",
+      "source": "identity",
+      "kind": "identity_anomaly"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e04",
+      "at": "2026-12-20T08:31:00Z",
+      "asset": "portal-02",
+      "principal": null,
+      "source": "gateway",
+      "kind": "edge_alert"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e05",
+      "at": "2026-12-20T08:34:00Z",
+      "asset": "portal-02",
+      "principal": null,
+      "source": "runtime",
+      "kind": "process_alert"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e06",
+      "at": "2026-12-20T08:42:00Z",
+      "asset": "vault-01",
+      "principal": null,
+      "source": "storage",
+      "kind": "share_change"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e07",
+      "at": "2026-12-20T08:47:00Z",
+      "asset": "vault-01",
+      "principal": null,
+      "source": "runtime",
+      "kind": "process_alert"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e08",
+      "at": "2026-12-20T08:55:00Z",
+      "asset": "portal-02",
+      "principal": null,
+      "source": "inventory",
+      "kind": "patch_logged"
+    },
+    {
+      "tenant": "harbor-demo",
+      "id": "e09",
+      "at": "2026-12-20T09:12:00Z",
+      "asset": "claims-data",
+      "principal": null,
+      "source": "backup",
+      "kind": "restore_failed"
+    }
+  ],
+  "absent": [
+    "network"
+  ],
+  "catalog": {
+    "unexpected_public": [
+      "inventory",
+      "Unapproved public service",
+      "T1595 / T1590",
+      "D3-NNI",
+      "Check the approved inventory and identify the service owner."
+    ],
+    "edge_alert": [
+      "gateway",
+      "Unexpected request pattern",
+      "T1190",
+      "D3-ITF",
+      "Compare the gateway decision with application and query logs."
+    ],
+    "secret_flag": [
+      "repository",
+      "Possible credential exposure",
+      "T1552",
+      "D3-LFP",
+      "Validate the opaque credential reference with the custodian."
+    ],
+    "identity_anomaly": [
+      "identity",
+      "Unexpected identity use",
+      "T1078",
+      "D3-WSAA",
+      "Confirm the principal, token issuer and independent access decision."
+    ],
+    "process_alert": [
+      "runtime",
+      "Unapproved process lineage",
+      "T1059",
+      "D3-PLA",
+      "Validate parent, child and deployment record with the system owner."
+    ],
+    "trust_alert": [
+      "network",
+      "Unexpected service connection",
+      "T1021",
+      "D3-NTF",
+      "Compare both ends of this connection with the service allowlist."
+    ],
+    "share_change": [
+      "storage",
+      "Protected file changed",
+      "T1505.003",
+      "D3-FIM",
+      "Check storage-side records and reachability before attributing persistence."
+    ],
+    "restore_failed": [
+      "backup",
+      "Recovery test failed",
+      "Recovery",
+      "D3-RD",
+      "Record the failed restore step and test the alternative recovery point."
+    ],
+    "patch_logged": [
+      "inventory",
+      "Patch receipt recorded",
+      "Recovery",
+      "D3-RS",
+      "Confirm running version and independently verify recovery."
+    ]
+  }
+}

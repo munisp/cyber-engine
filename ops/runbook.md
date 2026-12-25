@@ -1,0 +1,44 @@
+# Isolated operations
+
+## Boundaries
+
+Use the README setup on a disposable local account. The two built-in organizations share no tenant database or collector credentials. The test issuer and data services otherwise share one trust boundary. Separate them before any live use. Only loopback HTTPS and static local test files are permitted in this stage.
+
+The API requires an RS256 bearer token with the configured issuer, exact audience cyber-engine, sub, tenant, jti, iat, exp and nbf. A trusted local configuration supplies role and organization membership. A tenant mismatch fails before database access. A collector role is valid only for its assigned source. Customer federation, a managed JWKS lifecycle and real MFA are outstanding.
+
+Use the local CLI from README for requests. For POST operations pass one JSON document on standard input. For a GET with a case ID add --id with the ID of the case. The schema in ops/openapi.json records role gates and required parameters. All endpoints use /v1/{tenant}/{operation} except /healthz. Access and event times are integer Unix seconds, UTC.
+
+## Ingestion
+
+Send a batch of at most 200 normalized events and 131,072 bytes. Send empty arrays only as authenticated heartbeats. A batch is atomic. Duplicate IDs return 409 and roll back the entire batch. Keep an upstream checkpoint only after acknowledgement. Reconcile a timeout against the timeline with an authorized reviewer before retrying. A review account can paginate timeline and cases with --offset in steps of 200. These limits and manual reconciliation are for the exercise.
+
+Fields admitted for every record are schema_version 1.0, uid (64 lowercase hex characters), at, asset and kind. The optional fields are principal, peer, version, advisory, component, count and change. Use only registered opaque aliases. Source comes from the credential. The engine validates identifiers and exact fields, rejects future times beyond 15 seconds and events older than seven days. Do not send patient names, payment details, email bodies, tokens, raw commands or raw database statements. Never configure a collector to receive an unbounded raw stream. Use short pages from a trusted local source.
+
+The one-shot collector reads NDJSON from stdin or one bounded HTTPS page. Its --target must be the full local event endpoint, --ca the local TLS certificate, --token a private collector token file, --profile the format and --asset the local alias. Use --principal or --peer for an independently approved binding. For HTTPS input supply --source, --source-ca and --source-token. It does not persist raw failures. Record suspected lost events in the dropped field on the next batch. No real vendor service credentials belong in this lab.
+
+The supported test contracts are implemented in cyberengine/collect.py and illustrated in tests/test_providers.py. Each row is a limited field subset. Coraza uses a normalized timestamp. The ingress-review, pgaudit, restic and stix-match formats require upstream decision or result envelopes. Other provider versions may require adaptation. A network event must bind to the correct peer. The trusted-path decision is separate from an IDS verdict. The test Zeek or Suricata record alone does not establish compromise.
+
+## Decision and recovery
+
+1. Analyst uses cases, case and assist. An analyst records ack with an event ID. Escalation writes four role-addressed local inbox receipts. A correction records a suggested queue. No communications leave the exercise.
+2. Analyst proposes a temporary_gate or ticket for a specific case and TTL. Copy the returned id into action_id and preserve the scope digest. The owner votes approve or reject. A different worker dispatches the same scope. No customer environment changes. A temporary gate only changes the result of policy-test for restricted synthetic traffic on that asset.
+3. Retry a completed local dispatch using the same reference. A stored receipt prevents duplicate effects. If the result is uncertain, reconcile the receipt before considering another operation. The owner can roll back. A missing or failed external decision denies the operation. A sample Rego policy is supplied separately. Real provider acknowledgement and idempotency remain to be validated.
+4. The reviewer verifies follow-up evidence or explicitly documents an approved change. The owner closes verified cases. A patch receipt alone is insufficient. A custodian can retrieve case evidence and audit receipts, place a tenant-wide hold or explicitly prune unreferenced events beyond the configured retention period.
+5. For the encrypted recovery exercise, scripts/exercise.py calls snapshot with the tenant and new file path, then recover with the independent head value and a new quarantine directory. Preserve a trusted copy of the head and encryption keys separately. The restored database and policy are restricted local plaintext. Compare policy, reconcile outstanding actions, revalidate credentials and obtain release authority before resuming any service. No restored worker is started.
+
+## Software and reporting
+
+Use python3 -m scripts.update_feed with an approved KEV JSON export and verified upstream blob SHA. Review the change and restart the disposable service to load the new ID set. The loader validates structure and monotonic release date. Source authenticity must be verified independently. Use make contracts to rebuild the dependency inventory and API schema in the selected environment.
+
+Run python3 -m scripts.release stage /tmp/cyber.zip in a clean Git checkout to build an ephemeral test signature for tracked files. Run python3 -m scripts.release verify /tmp/cyber.zip with its .sig and .pub sidecars. Signature verification is local exercise evidence. An independent release authority must manage the signing identity and trust root before production.
+
+To refresh evidence, run the commands below from the repository root, inspect the output and commit only synthetic results. Check that the Python suite finishes with OK. Never include local paths or real operational information in public evidence.
+
+```sh
+set -e
+python3 -m unittest discover -v 2> /tmp/engine-tests.txt
+sed -n '/^test_/,$p' /tmp/engine-tests.txt > evidence/regression.txt
+node legacy/test_report.mjs legacy/examples/clinic.html
+python3 -m scripts.exercise > evidence/loopback.json
+python3 -m scripts.scorecard /tmp/scorecard.html
+```

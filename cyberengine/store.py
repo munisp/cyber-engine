@@ -1,0 +1,164 @@
+"""One database per configured organization. No caller-supplied filesystem names."""
+import base64, hashlib, hmac, sqlite3, json, time, os, secrets
+from contextlib import contextmanager
+from pathlib import Path
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+def canonical(x):
+    return json.dumps(x, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+def digest(x):
+    return hashlib.sha256(canonical(x).encode()).hexdigest()
+
+def now():
+    return int(time.time())
+
+DDL="""
+CREATE TABLE IF NOT EXISTS meta(t TEXT PRIMARY KEY,version INTEGER);
+CREATE TABLE IF NOT EXISTS event(uid TEXT PRIMARY KEY,at INTEGER,asset TEXT,principal TEXT,kind TEXT,source TEXT,received INTEGER,body TEXT,hash TEXT);
+CREATE INDEX IF NOT EXISTS assetkind ON event(asset,kind,at);
+CREATE INDEX IF NOT EXISTS subjectkind ON event(principal,kind,at);
+CREATE TABLE IF NOT EXISTS health(source TEXT PRIMARY KEY,beat INTEGER,delay INTEGER,dropped INTEGER,until INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS incident(id TEXT PRIMARY KEY,title TEXT,asset TEXT,owner TEXT,p INTEGER,state TEXT,ids TEXT,created INTEGER,due INTEGER,updated INTEGER,verifier TEXT,ack INTEGER);
+CREATE TABLE IF NOT EXISTS operation(id TEXT PRIMARY KEY,incident TEXT,requester TEXT,approver TEXT,action TEXT,scope TEXT,expires INTEGER,state TEXT,created INTEGER,revision TEXT);
+CREATE TABLE IF NOT EXISTS receipt(id TEXT PRIMARY KEY,scope TEXT,created INTEGER,until INTEGER,kind TEXT,asset TEXT);
+CREATE TABLE IF NOT EXISTS notice(id TEXT PRIMARY KEY,recipient TEXT,incident TEXT,created INTEGER,mode TEXT);
+CREATE TABLE IF NOT EXISTS review(seq INTEGER PRIMARY KEY,incident TEXT,actor TEXT,body TEXT,at INTEGER);
+CREATE TABLE IF NOT EXISTS gap(task TEXT PRIMARY KEY,body TEXT);
+CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,verb TEXT,ref TEXT,prev TEXT,tag TEXT);
+CREATE TABLE IF NOT EXISTS revoked(jti TEXT PRIMARY KEY,expires INTEGER);
+CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY,v INTEGER);
+"""
+
+def load(path):
+    path = Path(path).resolve()
+    cfg = json.loads(path.read_text())
+    cfg['_root'] = path.parent
+    return cfg
+
+def key(cfg, t, purpose):
+    f = cfg['_root'] / t / (purpose + '.key')
+    if f.stat().st_mode & 0o077:
+        raise PermissionError('private key permissions')
+    return f.read_bytes()
+
+def init(cfg):
+    for t,scope in cfg['tenants'].items():
+        import re
+        if not re.fullmatch('[a-z][a-z0-9-]{1,39}', t):
+            raise ValueError('tenant')
+        base = cfg['_root'] / t
+        base.mkdir(mode=0o700, exist_ok=True)
+        if base.is_symlink() or base.stat().st_mode & 0o077:
+            raise PermissionError('private tenant directory')
+        for purpose in ('audit','backup'):
+            k = base / (purpose + '.key')
+            if not k.exists():
+                if (base / 'state.db').exists():
+                    raise ValueError('missing key')
+                with k.open('xb') as f:
+                    os.chmod(k, 0o600)
+                    f.write(secrets.token_bytes(32))
+            key(cfg, t, purpose)
+        db = sqlite3.connect(base / 'state.db')
+        try:
+            db.executescript('PRAGMA journal_mode=WAL;' + DDL)
+            if not db.execute('SELECT 1 FROM meta').fetchone():
+                db.execute('INSERT INTO meta VALUES(?,1)', (t,))
+            if db.execute('SELECT * FROM meta').fetchall() != [(t, 1)]:
+                raise ValueError('database binding mismatch')
+            db.commit()
+        finally:db.close()
+
+@contextmanager
+def txn(cfg, t, write=True):
+    if t not in cfg['tenants']:
+        raise PermissionError()
+    p = cfg['_root'] / t / 'state.db'
+    db = sqlite3.connect(p.as_uri() + '?mode=rw', uri=True, timeout=5)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute('PRAGMA synchronous=FULL')
+        db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+        if [tuple(r) for r in db.execute('SELECT * FROM meta')] != [(t, 1)]:
+            raise PermissionError()
+        yield db
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    finally:db.close()
+
+def rows(db, sql, *params):
+    return [dict(x) for x in db.execute(sql, params)]
+
+def audit(db, cfg, t, actor, verb, ref):
+    prev = db.execute('SELECT seq,tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
+    seq, prev = (prev[0] + 1, prev[1]) if prev else (1, 'genesis')
+    data = [seq, now(), actor, verb, ref, prev]
+    tag = hmac.digest(key(cfg, t, 'audit'), canonical([t, data]).encode(), 'sha256').hex()
+    db.execute('INSERT INTO audit VALUES(?,?,?,?,?,?,?)', data + [tag])
+    return tag
+
+def verify(db, cfg, t):
+    prev = 'genesis'
+    secret = key(cfg, t, 'audit')
+    signed_events = set()
+    for i,row in enumerate(db.execute('SELECT * FROM audit ORDER BY seq'),1):
+        values = list(row)
+        tag = hmac.digest(secret, canonical([t, values[:-1]]).encode(), 'sha256').hex()
+        if values[0] != i or prev != values[-2] or (not hmac.compare_digest(tag, values[-1])):
+            raise ValueError('audit integrity')
+        if values[3] == 'ingest':
+            signed_events.add(values[4])
+        prev = tag
+    for row in db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event'):
+        uid, at, asset, principal, kind, source, received, body, tag = row
+        e = json.loads(body)
+        if (uid,at,asset,principal)!=(e['uid'],e['at'],e['asset'],e['principal']) or digest(e)!=tag or digest([source,kind,e,received]) not in signed_events:
+            raise ValueError('event integrity')
+    if db.execute('SELECT 1 FROM incident i, json_each(i.ids) j WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.uid=j.value)').fetchone():
+        raise ValueError('missing evidence')
+    return prev
+
+def snapshot(cfg, t, path):
+    # Database backup API captures a consistent committed view including WAL.
+    with txn(cfg,t,False) as src:
+        mem = sqlite3.connect(':memory:')
+        try:
+            src.backup(mem)
+            head = verify(mem, cfg, t)
+            payload = canonical({'db': base64.b64encode(mem.serialize()).decode(), 'scope': cfg['tenants'][t], 'issuer': cfg['issuer'], 'source': t, 'head': head}).encode()
+        finally:mem.close()
+    nonce = os.urandom(12)
+    bound = canonical([t, head, 1]).encode()
+    with Path(path).open('xb') as f:
+        os.chmod(path, 0o600)
+        f.write(nonce + AESGCM(key(cfg, t, 'backup')).encrypt(nonce, payload, bound))
+    return head
+
+def recover(cfg, t, path, head, target):
+    if t not in cfg['tenants']:
+        raise PermissionError()
+    raw = Path(path).read_bytes()
+    payload = AESGCM(key(cfg, t, 'backup')).decrypt(raw[:12], raw[12:], canonical([t, head, 1]).encode())
+    bundle = json.loads(payload)
+    if bundle['head'] != head or bundle['source'] != t:
+        raise ValueError('backup scope')
+    payload = base64.b64decode(bundle['db'], validate=True)
+    out = Path(target)
+    out.mkdir(mode=0o700, exist_ok=False)
+    # Quarantined copy only, never overwrite live data or restart workers.
+    policy = out / 'quarantined-policy.json'
+    policy.write_text(canonical(bundle['scope']))
+    policy.chmod(0o600)
+    f = out / 'recovered.db'
+    f.write_bytes(payload)
+    f.chmod(0o600)
+    db = sqlite3.connect(f)
+    try:
+        if db.execute('PRAGMA integrity_check').fetchone() != ('ok',) or db.execute('SELECT * FROM meta').fetchall() != [(t, 1)] or verify(db, cfg, t) != head:
+            raise ValueError('invalid backup')
+        return {k: db.execute('SELECT count(*) FROM ' + k).fetchone()[0] for k in ('incident', 'operation', 'event', 'audit', 'receipt', 'revoked')} | {'policy_matches': bundle['scope'] == cfg['tenants'][t] and bundle['issuer'] == cfg['issuer'],
+            'pending_reconciliation': db.execute("SELECT count(*) FROM operation WHERE state IN ('approved','uncertain')").fetchone()[0]}
+    finally:db.close()

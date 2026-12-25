@@ -1,0 +1,33 @@
+ID,Target days,CSF function,Proposed owner,Work item,Acceptance evidence required,Status
+NW-001,1-15,Govern,Delivery lead,Define the customer boundary,"Signed service list, covered hours, emergency contacts, stop conditions and action delegation",Proposed
+NW-002,1-15,Govern,Privacy lead,Classify each field and purpose,"Sample evidence excludes secrets, patient fields and payment details. Data location, hold and deletion decisions recorded",Proposed
+NW-003,1-15,Govern,Product lead,Record dependencies and licenses,"Each shipped component, container, rule and data feed has provenance and a review decision",Proposed
+NW-004,1-15,Identify,Service owner,Map one business service,"Asset, public routes, workload identities, data stores, criticality, upstream dependencies and recovery order have owners",Proposed
+NW-005,1-15,Recover,Continuity lead,Define recovery objectives,Business sponsor accepts maximum downtime and data loss plus a manual continuity procedure,Proposed
+NW-006,16-35,Protect,Identity lead,Bind source identity and customer,"Reject another customer’s credential and replay. Reject mislabelled export and verify no cross-tenant search, alert or cache exposure",Proposed
+NW-007,16-35,Protect,Platform lead,Separate administration and evidence,Reviewers cannot change data collection or execute operations. Expired privileged sessions fail closed,Proposed
+NW-008,16-35,Identify,Platform lead,Detect unauthorized public configuration,An unmatched synthetic DNS or ingress record creates a named owner assignment and recheck date,Proposed
+NW-009,16-35,Detect,Detection lead,Collect three read-only inputs,"Inventory, identity and runtime fixtures round trip with original event time, source ID and schema version",Proposed
+NW-010,16-35,Detect,Reliability lead,Instrument source health,"Missing heartbeats, delay and dropped events surface separately. Maintenance suppression expires",Proposed
+NW-011,16-35,Protect,Privacy lead,Implement local redaction,"Forbidden synthetic fields never reach index, error log, retry queue, evidence export or AI context",Proposed
+NW-012,16-35,Protect,Security lead,Protect the monitoring service,"Test signed builds, access review, restricted egress, protected secret storage and release rollback",Proposed
+NW-013,36-55,Identify,Application lead,Link deployed software to advisories,A known affected release creates an owned ticket and replacement version evidence clears the affected instance only,Proposed
+NW-014,36-55,Protect,Application lead,Rehearse emergency web protection,Authorized change has expiry and rollback. Approved requests succeed and normal error rate returns,Proposed
+NW-015,36-55,Protect,Identity lead,Separate human and service access,"Review privileged MFA, revocable app grants, unused identities and permissions at the protected resource",Proposed
+NW-016,36-55,Detect,Detection lead,Implement correlation fixtures,"Reproduce all four pairs plus unrelated identities, late arrivals, source silence and maintenance controls",Proposed
+NW-017,36-55,Detect,Storage lead,Validate storage audit coverage,A synthetic local file change is visible at its source even when no mapped-drive alert exists,Proposed
+NW-018,36-55,Detect,Network lead,Model trust and traffic,Confirm an approved database path and flag an unapproved connection in test data,Proposed
+NW-019,36-55,Detect,Data owner,Review exports,An unusual synthetic bulk export prompts an owner check. Normal scheduled extracts are explained,Proposed
+NW-020,36-55,Detect,Security lead,Cover user reports and SaaS,Route a sample suspicious message and unexpected application grant through triage with limited disclosure,Proposed
+NW-021,36-55,Protect,Endpoint lead,Address devices and branch offices,"Record patch posture and ownership for mobile, desktop and remote endpoints. Isolate unsupported assets in the risk register",Proposed
+NW-022,36-55,Govern,Vendor manager,Review third-party access,"A supplier relationship includes access expiry, emergency contact, incident notice route and exit test",Proposed
+NW-023,56-75,Respond,Incident lead,Protect approval boundaries,"Wrong customer, missing approver, expired action, changed scope or failed policy service prevents execution",Proposed
+NW-024,56-75,Respond,Reliability lead,Recover an interrupted worker,Duplicate delivery never repeats an external effect. A timeout triggers reconciliation before retry,Proposed
+NW-025,56-75,Respond,Analyst lead,Control AI assistance,Untrusted text in an alert cannot trigger a tool. Every factual summary includes evidence IDs and permits human correction,Proposed
+NW-026,56-75,Respond,Evidence custodian,Preserve an investigation record,"Retrieval demonstrates chain of custody, integrity, restricted access, authorized retention and hold support",Proposed
+NW-027,56-75,Respond,Communications lead,Run incident communications exercise,"Duty contact, named backup, business owner and counsel receive a simulated escalation with no live external delivery",Proposed
+NW-028,56-75,Recover,Platform lead,Restore the security platform,"Recover cases, workflows and access policy into isolation. Verify audit history and reconcile queued events",Proposed
+NW-029,76-90,Recover,Operations lead,Demonstrate recovery of the supported service,"Recover synthetic business records, measure elapsed time and data loss, compare independent totals and record sign-off",Proposed
+NW-030,76-90,Govern,Delivery lead,Confirm sustainable service pricing,"Measured event volume, retention, support hours, staffing reserve and customer exclusions inform a written estimate",Proposed
+NW-031,76-90,Govern,Security lead,Independent readiness review,"Client accepts scope and residual risks after privacy, reliability, access isolation and rollback checks",Proposed
+NW-032,76-90,Identify,Product lead,Close pilot learning loop,"Each gap has a severity, owner, target date, retest method and customer-visible status",Proposed
