@@ -58,6 +58,7 @@ class Gap(Strict):
     retest: Id
     state: Literal['open', 'retest', 'verified_local']
     evidence: Id | None = None
+    previous: Annotated[str, Field(pattern='^[a-f0-9]{64}$')] | None = None
 
 class Maintenance(Strict):
     source: Id
@@ -135,3 +136,16 @@ class ReleaseReview(Strict):
 
 class GatewayReview(Strict):
     evidence: HashId
+
+
+class Invitation(Strict):
+    subject: Id
+    capabilities: Annotated[list[Annotated[int,Field(ge=1,le=16)]], Field(min_length=1,max_length=16)]
+    expires: Small
+    previous: HashId | None = None
+
+
+class Membership(Strict):
+    subject: Id
+    action: Literal['approve','accept','decline','revoke']
+    previous: HashId

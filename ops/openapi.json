@@ -609,6 +609,19 @@
             ],
             "default": null,
             "title": "Evidence"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Previous"
           }
         },
         "required": [
@@ -846,6 +859,85 @@
           "action"
         ],
         "title": "ReleaseReview",
+        "type": "object"
+      },
+      "Membership": {
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "approve",
+              "accept",
+              "decline",
+              "revoke"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "previous": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Previous",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "action",
+          "previous"
+        ],
+        "title": "Membership",
+        "type": "object"
+      },
+      "Invitation": {
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "maximum": 16,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "expires": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Expires",
+            "type": "integer"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Previous"
+          }
+        },
+        "required": [
+          "subject",
+          "capabilities",
+          "expires"
+        ],
+        "title": "Invitation",
         "type": "object"
       },
       "Vote": {
@@ -1261,6 +1353,37 @@
         ],
         "x-allowed-roles": [
           "custodian"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/capability-board": {
+      "get": {
+        "operationId": "capability-board",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer",
+          "stakeholder"
         ],
         "responses": {
           "200": {
@@ -1786,6 +1909,7 @@
           "custodian",
           "owner",
           "reviewer",
+          "stakeholder",
           "worker"
         ],
         "responses": {
@@ -2230,6 +2354,109 @@
           "custodian",
           "owner",
           "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/stakeholder-decision": {
+      "post": {
+        "operationId": "stakeholder-decision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "owner",
+          "stakeholder"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Membership"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/stakeholder-invite": {
+      "post": {
+        "operationId": "stakeholder-invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Invitation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/stakeholder-status": {
+      "get": {
+        "operationId": "stakeholder-status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "admin",
+          "owner",
+          "reviewer",
+          "stakeholder"
         ],
         "responses": {
           "200": {

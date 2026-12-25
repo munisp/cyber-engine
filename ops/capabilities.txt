@@ -4,7 +4,7 @@ Event management|Tenant SQLite timeline, separate Kafka topics and consumer grou
 Endpoint protection|osquery file permission checks, local change detection and Wazuh Indexer SCA readback|Live endpoint agent management and containment
 Network monitoring|Suricata EVE alert and Zeek flow derived from one offline packet|Live sensors and flow-loss measurements
 Web and API protection|Coraza HTTPS marker rule, OPA decision, temporary local receipt and rollback|Managed policy deployment, false-positive measurement and rollback
-Identity and access|Keycloak client credentials, pinned key, tenant and source binding, revocation and RBAC|Federation, signing-key rotation and verified human MFA
+Identity and access|Keycloak collector credentials, pinned keys, scoped stakeholder invitations, independent approval, acceptance, expiry and revocation|Federation, signing-key rotation and verified human MFA
 Credential protection|OpenBao versioned secret, scoped token revocation and inert Gitleaks marker|Managed key custody and downstream credential turnover
 Supply chain|Syft CycloneDX inventory, signed Dependency-Track and Grype samples, scoped replacements|Trusted build provenance and actual deployment inventory
 Container defense|Kubernetes API server with etcd, Falco audit processing, Kyverno CLI policy and a Trivy report extract|Live workload runtime and admission enforcement
@@ -13,4 +13,4 @@ Behavior analytics|Four time-bounded cross-source rules, late event handling|Wor
 Analyst assistance|Synthetic naïve Bayes queue suggestion and human correction|Validated recommendations with operational performance criteria
 Workflow orchestration|OPA approval, local escalation and separate Kafka consumer and Temporal worker restarts|Broker failover and approved remote effects
 Investigation and recovery|Keyed audit verification, encrypted snapshots, restic recovery with both row policies and Velero status review|Managed recovery provider, immutable custody and independent drills
-Governance|Scoped assessment dashboard, independent local gate reviews, evidence version checks, audited withdrawal and mandatory production hold|Signed review and organizational acceptance
+Governance|Scoped capability board, 32 test-linked retests, separate owner and reviewer, audited withdrawal and mandatory production hold|Signed review and organizational acceptance

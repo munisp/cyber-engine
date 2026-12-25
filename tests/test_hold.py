@@ -200,6 +200,28 @@ class PreflightTests(unittest.TestCase):
                 inspect(self.data)
             self.data[path]=saved
 
+    def test_rehashed_member_scope_and_coverage(self):
+        from scripts.preflight import inspect
+        path='evidence/loopback.json'
+        original=self.data[path]
+        for key,value in [('assigned',[1,7,16]),('raw_cases',200),('cross_tenant',200),('revoked',200),
+                          ('production_accepted',1),('other_tenant_verified',False),
+                          ('local_retests',31),('owner_confirmation',200),('coverage',{})]:
+            obj=json.loads(original)
+            obj['stakeholders'][key]=value
+            self.data[path]=json.dumps(obj).encode()
+            self.seal()
+            with self.assertRaises(ValueError):
+                inspect(self.data)
+
+    def test_wrong_test_class_cannot_back_a_task(self):
+        from scripts.preflight import inspect
+        path='evidence/regression.txt'
+        self.data[path]=self.data[path].replace(b'Platform.test_32_remediation',b'Other.test_32_remediation')
+        self.seal()
+        with self.assertRaises(ValueError):
+            inspect(self.data)
+
     def test_rehashed_failed_regression(self):
         from scripts.preflight import inspect
         self.data['evidence/regression.txt']=self.data['evidence/regression.txt'].replace(

@@ -8,6 +8,7 @@ import re
 import subprocess
 
 from cyberengine.assurance import GATES
+from cyberengine.stakeholders import LINKS
 from cyberengine.reports import POLICIES
 from legacy.defense import unique_keys
 from scripts.checkpoint import verify
@@ -88,6 +89,14 @@ def inspect(files):
             stale_replay=409,other_tenant='unreviewed',release='held'))
     require(loop['business_recovery']['customer_signoff']=='pending' and
             loop['business_recovery']['lost_committed_rows']==0 and loop['sampled_reads']['errors']==0)
+    scope=loop['stakeholders']
+    mapped={str(i):[f'NW-{j:03d}' for j in ids] for i,(ids,_) in enumerate(LINKS,1)}
+    require(len(mapped)==16 and sorted(k for group in mapped.values() for k in group)==
+            [f'NW-{i:03d}' for i in range(1,33)])
+    require(scope==dict(assigned=[7,16],before_acceptance=403,raw_cases=403,cross_tenant=403,
+            revoked=403,stale_approval=409,wrong_evidence=409,owner_confirmation=403,
+            stale_confirmation=409,local_retests=32,production_accepted=0,other_tenant_verified=0,coverage=mapped))
+    require(integers([value for value in scope.values() if not isinstance(value,(dict,list))]))
     assessments = loop['assessments']
     require(assessments['revoked'] is True and assessments['other_tenant']=='disabled' and
             assessments['human_review_required'] is True and len(assessments['first'])==assessments['checks'])
@@ -138,7 +147,8 @@ def inspect(files):
     for i,row in enumerate(table,1):
         name = row['Passing scoped test']
         require(row['ID']==f'NW-{i:03d}' and row['Remaining acceptance'].strip()
-                and name.startswith(f'test_{i:02d}_') and name in passed)
+                and name.startswith(f'test_{i:02d}_') and passed.count(name)==1 and
+                tests.splitlines().count(f'{name} (tests.test_service.Platform.{name}) ... ok')==1)
     return dict(release='held',production_ready=False,customer_acceptance='pending',
                 pending=GATES,inventory='consistent',local_tests=len(passed))
 

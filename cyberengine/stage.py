@@ -37,6 +37,9 @@ def bootstrap(root):
         'tenants': {}}
     for t in ('harbor','summit'):
         ids = {t + '-' + r: {'role': r, 'until': now_at + 86400} for r in ('admin', 'analyst', 'owner', 'reviewer', 'worker', 'custodian')}
+        # These synthetic identities have no operational or evidence permissions.
+        ids.update({t + '-member-' + str(i): {'role':'stakeholder','until':now_at+86400}
+                    for i in range(1,5)})
         ids.update({t + '-' + s: {'role': 'collector', 'source': s, 'until': now_at + 86400} for s in SOURCES})
         contacts = {k: t + '-' + k + '-inbox' for k in ('duty', 'alternate', 'owner', 'counsel')}
         assets={k:{'type':kind,'owner':owner,'restore_order':n,'criticality':'high' if n<4 else 'medium'} for k,kind,owner,n in [
@@ -68,6 +71,14 @@ def issue(path, t, user, minutes=10, **changes):
         'exp': stamp + minutes * 60}
     if profile['role'] not in ('worker', 'collector'):
         claims['amr'] = ['mfa']  # simulated claim, no real end user
+    if profile['role']=='stakeholder':
+        from .store import txn, verify
+        from .stakeholders import latest
+        with txn(cfg,t,False) as db:
+            verify(db,cfg,t)
+            row=latest(db,'membership').get(sub,{})
+            if row.get('state') in ('approved','active'):
+                claims['invitation']=row['approval'] if row['state']=='active' else row['tag']
     claims.update(changes)
     return jwt.encode(claims, (cfg['_root'] / 'issuer' / 'signing.key').read_bytes(), algorithm='RS256')
 

@@ -1,4 +1,87 @@
 {
+  "stakeholders": {
+    "assigned": [
+      7,
+      16
+    ],
+    "before_acceptance": 403,
+    "raw_cases": 403,
+    "cross_tenant": 403,
+    "revoked": 403,
+    "stale_approval": 409,
+    "wrong_evidence": 409,
+    "owner_confirmation": 403,
+    "stale_confirmation": 409,
+    "local_retests": 32,
+    "production_accepted": 0,
+    "other_tenant_verified": 0,
+    "coverage": {
+      "1": [
+        "NW-004",
+        "NW-008"
+      ],
+      "2": [
+        "NW-003"
+      ],
+      "3": [
+        "NW-009",
+        "NW-010",
+        "NW-020"
+      ],
+      "4": [
+        "NW-021"
+      ],
+      "5": [
+        "NW-018"
+      ],
+      "6": [
+        "NW-014"
+      ],
+      "7": [
+        "NW-006",
+        "NW-007",
+        "NW-022"
+      ],
+      "8": [
+        "NW-015"
+      ],
+      "9": [
+        "NW-013"
+      ],
+      "10": [
+        "NW-012"
+      ],
+      "11": [
+        "NW-019"
+      ],
+      "12": [
+        "NW-016"
+      ],
+      "13": [
+        "NW-025"
+      ],
+      "14": [
+        "NW-023",
+        "NW-024",
+        "NW-027"
+      ],
+      "15": [
+        "NW-005",
+        "NW-017",
+        "NW-026",
+        "NW-028",
+        "NW-029"
+      ],
+      "16": [
+        "NW-001",
+        "NW-002",
+        "NW-011",
+        "NW-030",
+        "NW-031",
+        "NW-032"
+      ]
+    }
+  },
   "release_review": {
     "examined_locally": 8,
     "production_accepted": 0,
@@ -128,14 +211,14 @@
     "incident": 21,
     "operation": 1,
     "event": 18,
-    "audit": 42,
+    "audit": 43,
     "receipt": 0,
     "revoked": 0,
     "policy_matches": true,
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000309,
+    "restore_seconds": 0.000468,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -166,7 +249,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "cfddfbdccfd876e666bb4b0b2fa9bf9415c277fc7635d723e1f6dbf5a97bcaa6",
+    "scope_version": "2372a3342f55ab9ac85da4b4f1968330a72a67c143e3a2ccbc401a511ebf3305",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -175,7 +258,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 52.56,
+    "p95_ms": 96.6,
     "errors": 0
   }
 }

@@ -1,7 +1,7 @@
 """Private API. Paths, signed claims and trusted subject registry must agree."""
 import json, threading, asyncio
 from contextlib import asynccontextmanager
-from . import assessment as scans, mitre, release_review
+from . import assessment as scans, mitre, release_review, stakeholders
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -19,6 +19,10 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'stakeholder-invite':({'admin'},m.Invitation),
+ 'stakeholder-decision':({'admin','owner','stakeholder'},m.Membership),
+ 'stakeholder-status':({'admin','owner','reviewer','stakeholder'},None),
+ 'capability-board':(READ|{'admin','stakeholder'},None),
  'release-status':(READ|{'admin'},None),
  'release-review':({'owner','reviewer'},m.ReleaseReview),
  'gateway-review':({'reviewer'},m.GatewayReview),
@@ -43,7 +47,7 @@ ACCESS={
  'policy-test':({'worker','reviewer'},None),'evidence':({'custodian'},None),
  'hold':({'custodian'},m.Hold),'expire':({'custodian'},m.Hold),
  'gaps':(READ,None),'gap':({'owner','reviewer'},m.Gap),'scope':(READ|{'admin'},None),
- 'quote':({'owner'},m.Cost),'logout':(READ|{'collector','worker','admin'},m.Strict),
+ 'quote':({'owner'},m.Cost),'logout':(READ|{'collector','worker','admin','stakeholder'},m.Strict),
  'controls':(READ,None),'access':({'admin'},None),'audit':({'custodian'},None)
 }
 
@@ -203,15 +207,8 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
             records=rows(db, 'SELECT * FROM review WHERE incident=?', cid))
     if op == 'inbox':
         return rows(db, 'SELECT * FROM notice ORDER BY created DESC LIMIT 200')
-    if op == 'gap':
-        check(x.owner in scope['owners'])
-        if x.state == 'verified_local':
-            check(role == 'reviewer' and x.evidence and db.execute('SELECT 1 FROM event WHERE uid=?', (x.evidence,)).fetchone(),
-                403)
-        db.execute('INSERT OR REPLACE INTO gap VALUES(?,?)', (x.task, canonical(x.model_dump())))
-        return x.model_dump()
-    if op == 'gaps':
-        return [json.loads(r[0]) for r in db.execute('SELECT body FROM gap ORDER BY task')]
+    if op in ('gap','gaps','capability-board','stakeholder-invite','stakeholder-decision','stakeholder-status'):
+        return stakeholders.handle(db,cfg,t,who,role,token,op,x)
     raise HTTPException(404, 'unknown operation')
 
 def create(path):
@@ -225,7 +222,9 @@ def create(path):
     init(cfg)
     for t in cfg['tenants']:
         with txn(cfg,t) as db:
-            seed_gaps(db)
+            if not db.execute('SELECT 1 FROM gap LIMIT 1').fetchone():
+                seed_gaps(db)
+                audit(db,cfg,t,'system','task_register',digest([tuple(r) for r in db.execute('SELECT task,body FROM gap ORDER BY task')]))
         with txn(cfg,t) as db:
             db.executescript(scans.DDL)
     cfg['_scheduler'] = {}

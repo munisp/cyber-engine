@@ -14,6 +14,7 @@ from tests.test_assessment import fixtures
 from tests.test_exports import exports
 from tests.test_posture import extracts
 from scripts.dashboard import render
+from scripts.onboarding_exercise import exercise as onboarding
 from scripts.signed_intake import deliver as signed_delivery
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.exceptions import InvalidSignature
@@ -271,6 +272,8 @@ def run(root):
         api('custodian','audit')
         review_summary = dict(examined_locally=len(reviewed['gates']),production_accepted=0,
                               stale_replay=409,other_tenant='unreviewed',release=reviewed['release'])
+        membership=onboarding(api,require)
+        api('custodian','audit')
         timings = []
 
         def call(i):
@@ -281,7 +284,7 @@ def run(root):
             return round((time.perf_counter() - start) * 1000, 2)
         with ThreadPoolExecutor(8) as pool:
             timings = list(pool.map(call, range(80)))
-        return dict(release_review=review_summary,assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
+        return dict(stakeholders=membership,release_review=review_summary,assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
            synthetic_profiles=sorted(payloads),live_vendor_services=[],paired_rules=4,metrics=api('analyst','metrics'),capabilities=len(NAMES),
            policy='test decision, approved local effect, replay, rollback, verified close',
            recovery=recovered,business_recovery=reconcile(root/'business',scope),readiness=api('owner','readiness'),

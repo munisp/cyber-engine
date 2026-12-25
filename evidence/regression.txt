@@ -68,7 +68,9 @@ test_production_check_never_approves (tests.test_hold.PreflightTests.test_produc
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
 test_rehashed_dashboard_and_signature_overclaims (tests.test_hold.PreflightTests.test_rehashed_dashboard_and_signature_overclaims) ... ok
 test_rehashed_failed_regression (tests.test_hold.PreflightTests.test_rehashed_failed_regression) ... ok
+test_rehashed_member_scope_and_coverage (tests.test_hold.PreflightTests.test_rehashed_member_scope_and_coverage) ... ok
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
+test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_service_only (tests.test_integrations.Issuer.test_service_only) ... ok
 test_authentication (tests.test_integrations.Receipts.test_authentication) ... ok
@@ -147,8 +149,20 @@ test_prune (tests.test_service.Platform.test_prune) ... ok
 test_rate_boundary (tests.test_service.Platform.test_rate_boundary) ... ok
 test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
+test_approval_requires_fresh_identity_and_mfa (tests.test_stakeholders.Stakeholders.test_approval_requires_fresh_identity_and_mfa) ... ok
+test_binds_task_retention_and_review (tests.test_stakeholders.Stakeholders.test_binds_task_retention_and_review) ... ok
+test_expiry_and_scope_change (tests.test_stakeholders.Stakeholders.test_expiry_and_scope_change) ... ok
+test_export_limits_and_private_output (tests.test_stakeholders.Stakeholders.test_export_limits_and_private_output) ... ok
+test_invitation_boundary (tests.test_stakeholders.Stakeholders.test_invitation_boundary) ... ok
+test_mapping (tests.test_stakeholders.Stakeholders.test_mapping) ... ok
+test_racing_approvals (tests.test_stakeholders.Stakeholders.test_racing_approvals) ... ok
+test_read_only_and_cross_tenant (tests.test_stakeholders.Stakeholders.test_read_only_and_cross_tenant) ... ok
+test_register_edit_detected (tests.test_stakeholders.Stakeholders.test_register_edit_detected) ... ok
+test_revoke_restart_and_reapproval (tests.test_stakeholders.Stakeholders.test_revoke_restart_and_reapproval) ... ok
+test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_superseded_and_deleted_retest) ... ok
+test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 149 tests in 20.352s
+Ran 163 tests in 25.239s
 
 OK

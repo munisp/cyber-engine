@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS operation(id TEXT PRIMARY KEY,incident TEXT,requester
 CREATE TABLE IF NOT EXISTS receipt(id TEXT PRIMARY KEY,scope TEXT,created INTEGER,until INTEGER,kind TEXT,asset TEXT);
 CREATE TABLE IF NOT EXISTS notice(id TEXT PRIMARY KEY,recipient TEXT,incident TEXT,created INTEGER,mode TEXT);
 CREATE TABLE IF NOT EXISTS review(seq INTEGER PRIMARY KEY,incident TEXT,actor TEXT,body TEXT,at INTEGER);
+CREATE TABLE IF NOT EXISTS assurance_history(seq INTEGER PRIMARY KEY,body TEXT NOT NULL,tag TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS gap(task TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,verb TEXT,ref TEXT,prev TEXT,tag TEXT);
 CREATE TABLE IF NOT EXISTS revoked(jti TEXT PRIMARY KEY,expires INTEGER);
@@ -109,6 +110,8 @@ def verify(db, cfg, t):
     observation_tags = []
     run_sequence = {}
     release_records = []
+    assurance_records = []
+    registers = []
     for i,row in enumerate(db.execute('SELECT * FROM audit ORDER BY seq'),1):
         values = list(row)
         tag = hmac.digest(secret, canonical([t, values[:-1]]).encode(), 'sha256').hex()
@@ -116,6 +119,10 @@ def verify(db, cfg, t):
             raise ValueError('audit integrity')
         if values[3] == 'ingest':
             signed_events.add(values[4])
+        if values[3]=='task_register':
+            registers.append(values[4])
+        if values[3]=='assurance_record':
+            assurance_records.append((tag,values[4]))
         if values[3]=='release_record':
             release_records.append((tag,values[4]))
         if values[3] == 'assess':
@@ -131,6 +138,15 @@ def verify(db, cfg, t):
             raise ValueError('release history integrity')
     elif release_records:
         raise ValueError('missing release history')
+    if registers and registers!=[digest([tuple(r) for r in db.execute('SELECT task,body FROM gap ORDER BY task')])]:
+        raise ValueError('task register integrity')
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assurance_history'").fetchone():
+        actual = [(tag,digest(json.loads(body))) for tag,body in
+                  db.execute('SELECT tag,body FROM assurance_history ORDER BY seq')]
+        if actual!=assurance_records:
+            raise ValueError('assurance history integrity')
+    elif assurance_records:
+        raise ValueError('missing assurance history')
     consumed = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessment'").fetchone():
         for identifier,plan,stamp,generation,results in db.execute('SELECT * FROM assessment'):
