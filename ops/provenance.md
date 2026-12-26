@@ -24,3 +24,14 @@ For a new checkpoint, first regenerate the API contract, dependency bill, refere
 The staging packager rejects redirected source paths, the local journal marker, SQLite files, numbered packet and signature names, recognizable single-report envelopes including older files without an enrollment, recognizable provider credentials, audit checkpoints, review packets and signed queue backups. It checks nested JSON values and rejects duplicate keys in JSON documents. These checks also run for files force-added to Git. Keep all queue material outside the checkout and review the complete file list before publication. Filename and format checks cannot detect every renamed, malformed or encoded artifact.
 
 The packager signs an in-memory snapshot of the reviewed files. The local activation helper copies the verified bytes into a private directory without reopening the input. It flushes a temporary file, publishes by digest without overwriting a prior artifact, checks the bytes and replaces the active marker atomically. A retry after interruption can reuse a complete matching artifact. These operations assume a trusted local directory and a filesystem supporting hard links and directory synchronization. The tests inject failures before publication. They do not establish power-loss durability, independent key custody or approval to deploy.
+
+### Passive collector reconciliation update
+
+The scoped change from revision `3ec82027bbdfd8a87a6a2ed52f4b88a29b8d3ba8`
+adds offline sender verification, the paced ingestion drill and evidence checks.
+Use the new stream report, regression record, loopback exercise and acceptance
+table for this change. The other native provider, service, cluster, resilience,
+console and reference results describe earlier runs. Their recorded bytes and
+the corresponding runtime implementations are unchanged. The inventory covers
+the combined files. It does not turn earlier results into fresh measurements.
+Repeat the complete native matrix on a provisioned host before release review.

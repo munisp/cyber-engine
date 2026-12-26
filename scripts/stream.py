@@ -13,6 +13,11 @@ import time
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_intake import deliver
+from scripts.anchor import seal
+from scripts.event_review import manifest, reconcile
+from cyberengine.relay import read_file
+from cyberengine.store import canonical
+from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
@@ -22,7 +27,19 @@ SIZE = 50
 ROUNDS = 200
 
 
-def crash_recovery(lab,call):
+def prepare(lab,tenant,batches):
+    cfg=load(lab.path)
+    producer=Ed25519PrivateKey.generate()
+    packet=manifest(cfg,tenant,'inventory',batches,producer)
+    path=lab.root/(tenant+'.manifest')
+    with path.open('xb') as f:
+        f.write(canonical(packet).encode())
+        f.flush()
+        os.fsync(f.fileno())
+    return path,producer.public_key(),digest(packet)
+
+
+def crash_recovery(lab,call,senders):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
@@ -32,7 +49,17 @@ def crash_recovery(lab,call):
     require(child.wait(15)==-signal.SIGKILL,'API not interrupted')
     lab.stop('engine')
     recovered={}
+    histories={}
     for tenant in TENANTS:
+        auditor=Ed25519PrivateKey.generate()
+        checkpoint=seal(cfg,tenant,auditor)
+        path,public,pin=senders[tenant]
+        packet=json.loads(read_file(path,131072),object_pairs_hook=unique_keys)
+        result=reconcile(cfg,tenant,'inventory',packet,public,pin,
+                         checkpoint,auditor.public_key(),digest(checkpoint))
+        require(result['matched_events']==SIZE*ROUNDS and result['matched_batches']==ROUNDS,
+                'collector history mismatch')
+        histories[tenant]=result
         archive=lab.root/(tenant+'.backup')
         directory=lab.root/(tenant+'-quarantine')
         head=snapshot(cfg,tenant,archive)
@@ -63,7 +90,7 @@ def crash_recovery(lab,call):
     call('harbor','custodian','expire',enabled,409)
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
-    return dict(termination='after_ack',recovered=recovered,offline_deletions_rejected=2,
+    return dict(termination='after_ack',sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
                 hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True)
 
@@ -178,10 +205,13 @@ def exercise(lab):
         return [dict(schema_version='1.0',uid=digest([t,n,j]),asset='app',at=at,kind='inventory')
                 for j in range(SIZE)]
 
+    # Freeze each synthetic export and persist its signed batch digests before the first send.
+    exports={t:[dict(events=batch(t,n)) for n in range(ROUNDS)] for t in TENANTS}
+    senders={t:prepare(lab,t,exports[t]) for t in TENANTS}
+
     def publish(t,n):
-        events = batch(t,n)
         start = time.monotonic()
-        result = call(t,'inventory','events',dict(events=events))
+        result = call(t,'inventory','events',exports[t][n])
         elapsed = time.monotonic()-start
         require(result==dict(accepted=SIZE,dropped=0),'batch delivery')
         return elapsed
@@ -209,7 +239,7 @@ def exercise(lab):
             timings.extend(f.result() for f in futures)
             time.sleep(max(0,started+(n+1)*.6-time.monotonic()))
     seconds = time.monotonic()-started
-    recovery = crash_recovery(lab,call)
+    recovery = crash_recovery(lab,call,senders)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)

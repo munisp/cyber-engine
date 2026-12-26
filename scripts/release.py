@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
+PRIVATE_PURPOSES = {'cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/delivery-backup/v1'}
 
 

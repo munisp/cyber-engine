@@ -112,6 +112,11 @@ test_recovered_report_requires_duplicate_receipt_and_both_withdrawals (tests.tes
 test_release_state_cannot_be_invented_or_removed (tests.test_event_retention.EventRetention.test_release_state_cannot_be_invented_or_removed) ... ok
 test_retention_requires_unambiguous_request_and_valid_period (tests.test_event_retention.EventRetention.test_retention_requires_unambiguous_request_and_valid_period) ... ok
 test_retirement_and_summary_must_commit_together (tests.test_event_retention.EventRetention.test_retirement_and_summary_must_commit_together) ... ok
+test_command_returns_counts_only_or_generic_stop (tests.test_event_review.CollectorReview.test_command_returns_counts_only_or_generic_stop) ... ok
+test_exact_history_is_read_only_and_bound_to_origin (tests.test_event_review.CollectorReview.test_exact_history_is_read_only_and_bound_to_origin) ... ok
+test_extra_commit_after_manifest_requires_reconciliation (tests.test_event_review.CollectorReview.test_extra_commit_after_manifest_requires_reconciliation) ... ok
+test_stale_head_and_change_between_reads_block_review (tests.test_event_review.CollectorReview.test_stale_head_and_change_between_reads_block_review) ... ok
+test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
 test_misp_requires_explicit_flags (tests.test_exports.ExportTests.test_misp_requires_explicit_flags) ... ok
 test_original_clocks_and_unsorted_rows (tests.test_exports.ExportTests.test_original_clocks_and_unsorted_rows) ... ok
 test_pending_restore_keeps_creation_time (tests.test_exports.ExportTests.test_pending_restore_keeps_creation_time) ... ok
@@ -193,6 +198,7 @@ test_rehashed_readiness_claims_require_current_synthetic_scope (tests.test_hold.
 test_rehashed_restart_and_reader_claims (tests.test_hold.PreflightTests.test_rehashed_restart_and_reader_claims) ... ok
 test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery (tests.test_hold.PreflightTests.test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery) ... ok
 test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_search_claims_are_rejected) ... ok
+test_rehashed_sender_claims_require_exact_counts_and_hold (tests.test_hold.PreflightTests.test_rehashed_sender_claims_require_exact_counts_and_hold) ... ok
 test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.test_hold.PreflightTests.test_rehashed_service_claims_require_both_routes_and_actual_observations) ... ok
 test_rehashed_workflow_restore_and_scope_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_workflow_restore_and_scope_claims_are_rejected) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
@@ -421,6 +427,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 421 tests in 87.267s
+Ran 427 tests in 67.833s
 
 OK

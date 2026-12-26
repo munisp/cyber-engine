@@ -13,6 +13,20 @@
       "harbor": 10000,
       "summit": 10000
     },
+    "sender_history": {
+      "harbor": {
+        "customer_acceptance": "pending",
+        "matched_batches": 200,
+        "matched_events": 10000,
+        "release": "held"
+      },
+      "summit": {
+        "customer_acceptance": "pending",
+        "matched_batches": 200,
+        "matched_events": 10000,
+        "release": "held"
+      }
+    },
     "termination": "after_ack"
   },
   "duration_seconds": 120.0,
@@ -22,20 +36,20 @@
       "result": "pass",
       "review_case": false,
       "revoked_grant": 403,
-      "signed_delivery_ms": 1362.4
+      "signed_delivery_ms": 812.22
     },
     "summit": {
       "replay": "duplicate",
       "result": "unknown",
       "review_case": true,
       "revoked_grant": 403,
-      "signed_delivery_ms": 1605.74
+      "signed_delivery_ms": 720.67
     }
   },
   "loaded_metrics": {
     "concurrency": 8,
     "cross_tenant_denials": 2,
-    "max_ms": 5072.09,
+    "max_ms": 2347.65,
     "revoked_denials": 2,
     "verified_receipts": {
       "harbor": 8,
@@ -43,7 +57,7 @@
     }
   },
   "missing_or_extra_rows": 0,
-  "p95_batch_ms": 79.9,
+  "p95_batch_ms": 35.38,
   "rejected_mixed_batches": 4,
   "restart_ledger_checks": 4,
   "restart_rows_per_tenant": [

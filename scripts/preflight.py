@@ -45,7 +45,9 @@ def check_stream(report):
         ms=row.pop('signed_delivery_ms',None)
         require(type(ms) is float and math.isfinite(ms) and ms>0)
         exact(row,dict(replay='duplicate',result=verdict,review_case=verdict=='unknown',revoked_grant=403))
-    recovery=dict(termination='after_ack',recovered=dict(harbor=10000,summit=10000),
+    histories={t:dict(matched_batches=200,matched_events=10000,release='held',
+                      customer_acceptance='pending') for t in ('summit','harbor')}
+    recovery=dict(termination='after_ack',sender_history=histories,recovered=dict(harbor=10000,summit=10000),
                   offline_deletions_rejected=2,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,

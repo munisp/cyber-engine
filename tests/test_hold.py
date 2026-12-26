@@ -730,6 +730,13 @@ class PreflightTests(unittest.TestCase):
             (path+['peer_expiry'],'blocked'),(path+['cross_tenant_release'],200),
             (path+['authorized_release'],1),(path+['production_accepted'],True)])
 
+    def test_rehashed_sender_claims_require_exact_counts_and_hold(self):
+        self.assert_evidence_rejected('stream',[
+            (['crash_recovery','sender_history',tenant,key],value)
+            for tenant in ('harbor','summit')
+            for key,value in [('matched_events',9999),('matched_batches',200.0),
+                              ('customer_acceptance','approved'),('release','approved')]])
+
     def test_resealed_metric_receipts_must_match_both_tenants(self):
         path=['loaded_metrics']
         self.assert_evidence_rejected('stream',[

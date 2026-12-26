@@ -60,3 +60,40 @@ node legacy/test_report.mjs legacy/examples/clinic.html
 python3 -m scripts.exercise > evidence/loopback.json
 python3 -m scripts.scorecard /tmp/scorecard.html
 ```
+
+## Reconcile a stopped passive collector
+
+Use this offline check for a complete sequence of synthetic event batches from one
+configured collector. It makes no network request and grants no authority to
+resume. Use only private files outside the checkout. Keep the sender and audit
+public keys and the two expected digests in independently trusted custody.
+
+1. Before delivery, call `scripts.event_review.manifest(cfg, tenant, source, batches, sender_key)`
+   with the approved normalized API requests in order. Retain the canonical JSON
+   privately and pin its `cyberengine.store.digest` separately. The manifest binds
+   the tenant policy, collector identity, batch sizes and expected API receipt
+   digests. A complete series can contain 1–1,000 nonempty batches of up to 200
+   records each, with unique IDs and no reported drops. Do not omit a heartbeat
+   or a dropped batch to fit this profile. Use a dedicated synthetic collector.
+2. Stop intake and the local API. Have a separate audit signer seal the current
+   tenant history using `scripts.anchor`. Preserve that receipt and its digest.
+   Supply raw 32-byte public keys, never private keys, to the review command.
+3. Run the following from the staging checkout with the private file references
+   and pinned values set locally.
+
+```sh
+python3 -m scripts.event_review "$CONFIG" harbor inventory \
+  "$MANIFEST" "$SENDER_PUBLIC" "$RECEIPT" "$AUDITOR_PUBLIC" \
+  --expected "$MANIFEST_DIGEST" --checkpoint "$AUDIT_DIGEST"
+```
+
+A match covers historical API acceptance of those normalized batches, including
+order and batch boundaries. It does not prove that upstream collection was complete,
+that retired payloads still exist or that the tenant may resume. On exit 2,
+preserve both histories, check the source, scope, order and current audit head,
+and request independent review. Never resend or close a case based on this check.
+
+`make stream` writes each synthetic manifest before transmission. It stops the
+API after acknowledgments and compares both histories before offline restoration.
+One operator holds all temporary keys and pins. Independent custody, loss of the
+sender's disk and failure of multiple hosts remain untested.

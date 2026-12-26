@@ -54,7 +54,7 @@ The [signed intake and dashboard guide](ops/posture.md) covers eight additional 
 
 ## Measurement integrity
 
-The [paced ingestion exercise](evidence/stream.json) checks exact per-tenant event sets across two clean restarts and a forced API stop. Read the [retention upgrade boundary](ops/runbook.md#event-retention-and-recovery) before opening a previously pruned lab. The [inventory](evidence/checkpoint.json) binds tracked inputs and evidence files. Run `python3 -m scripts.checkpoint` from the published Git checkout. See [provenance and limitations](ops/provenance.md).
+The [paced ingestion exercise](evidence/stream.json) compares [signed collector manifests](ops/runbook.md#reconcile-a-stopped-passive-collector) with ordered API receipts and checks exact per-tenant event sets across two clean restarts and a forced API stop. Read the [retention upgrade boundary](ops/runbook.md#event-retention-and-recovery) before opening a previously pruned lab. The [inventory](evidence/checkpoint.json) binds tracked inputs and evidence files. Run `python3 -m scripts.checkpoint` from the published Git checkout. See [provenance and limitations](ops/provenance.md).
 
 ## Start with a reproducible exercise
 
