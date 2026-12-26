@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged
 from scripts.receipt_review import reconcile
@@ -21,7 +22,8 @@ import httpx
 from cyberengine.relay import relay
 from cyberengine.reports import POLICIES,project
 from cyberengine.stage import issue
-from cyberengine.store import now
+from cyberengine.store import now,recover,snapshot,verify
+from cyberengine.types import Observation
 from scripts import misp_service,opencti_service,restore_service,wazuh_service
 from scripts.lab import BASE,Lab,require,wait
 
@@ -31,6 +33,62 @@ CHECKS = {
     'wazuh': (wazuh_service,'host-configuration','app','fail'),
     'velero': (restore_service,'restore-report','backup','unknown'),
 }
+
+
+def check_retired_copy(db,cfg,head,plans,report,tag):
+    """Compare the quarantined single-report lab with its external delivery witnesses."""
+    require(verify(db,cfg,'harbor')==head,'restored ledger mismatch')
+    require(len(plans)==2 and len(set(plans))==2 and report['enrollment']==plans[0],
+            'restored enrollment binding')
+    require(dict(db.execute('SELECT id,state FROM plan'))==dict.fromkeys(plans,'revoked'),
+            'restored plan state')
+    for plan in plans:
+        ref=digest([{},dict(enrollment=plan,command='revoke'),dict(state='revoked')])
+        require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-command' AND ref=?",
+                           (ref,)).fetchone()[0]==1,'restored withdrawal receipt')
+    stored=db.execute('SELECT body FROM report_history').fetchall()
+    require(len(stored)==1 and json.loads(stored[0][0])==report,'restored provider observation')
+    ref=digest([{},Observation.model_validate(report).model_dump(),dict(accepted=False,duplicate=True)])
+    require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND tag=? AND ref=?",
+                       (tag,ref)).fetchone()[0]==1,'restored delivery receipt')
+
+
+def recovery_drill(lab,plans,report,tag):
+    cfg=load(lab.path)
+    archive=lab.root/'tenant.backup'
+    head=snapshot(cfg,'harbor',archive)
+    wrong=lab.root/'wrong'
+    try:
+        recover(cfg,'summit',archive,head,wrong)
+    except InvalidTag:
+        require(not wrong.exists(),'cross-tenant restore wrote data')
+    else:
+        raise RuntimeError('cross-tenant restore')
+    folder=lab.root/'quarantine'
+    result=recover(cfg,'harbor',archive,head,folder)
+    require(result['policy_matches'],'restored scope changed')
+    with closing(sqlite3.connect(folder/'recovered.db')) as db:
+        def check(receipt):
+            check_retired_copy(db,cfg,head,plans,report,receipt)
+        check(tag)
+        rejected=[]
+        for change in ('receipt','reactivation'):
+            if change=='reactivation':
+                require(db.execute("UPDATE plan SET state='active' WHERE id=?",(plans[0],)).rowcount==1,
+                        'test plan missing')
+            try:
+                check(head if change=='receipt' else tag)
+            except RuntimeError as exc:
+                expected='restored delivery receipt' if change=='receipt' else 'restored plan state'
+                require(str(exc)==expected,'unrelated quarantine error')
+                rejected.append(change)
+            else:
+                raise RuntimeError('altered recovery accepted')
+            finally:
+                db.rollback()
+        check(tag)
+    return dict(history_rows=1,withdrawals=len(plans),duplicate_linked=True,
+                wrong_tenant='denied',rejected=rejected)
 
 
 def exercise(lab,home,service,control,asset,expected):
@@ -230,7 +288,8 @@ def exercise(lab,home,service,control,asset,expected):
         else:
             raise RuntimeError('relay ignored revocation')
     require(api('custodian','audit')['head'],'audit integrity')
-    return dict(provider=facts,scheduled=True,control=control,result=report['result'],review_cases=len(cases),
+    recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
+    return dict(provider=facts,quarantine=recovery,scheduled=True,control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',

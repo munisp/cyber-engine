@@ -1,18 +1,67 @@
 """Paced synthetic batches through two loopback TLS sessions and two clean API restarts."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import json
+import signal
+import sqlite3
 import os
 from pathlib import Path
 import tempfile
 import time
 
 from cyberengine.stage import issue
-from cyberengine.store import digest,now
+from cyberengine.store import digest,now,load,snapshot,recover,verify
 from scripts.lab import Lab,require
 
 TENANTS = ('harbor','summit')
 SIZE = 50
 ROUNDS = 200
+
+
+def crash_recovery(lab,call):
+    """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
+    cfg=load(lab.path)
+    enabled=dict(enabled=True)
+    require(call('harbor','custodian','hold',enabled)==dict(hold=True),'hold not set')
+    child=lab.jobs['engine']
+    child.kill()
+    require(child.wait(15)==-signal.SIGKILL,'API not interrupted')
+    lab.stop('engine')
+    recovered={}
+    for tenant in TENANTS:
+        archive=lab.root/(tenant+'.backup')
+        directory=lab.root/(tenant+'-quarantine')
+        head=snapshot(cfg,tenant,archive)
+        result=recover(cfg,tenant,archive,head,directory)
+        require(result['policy_matches'] and result['event']==SIZE*ROUNDS,'recovery count or scope')
+        recovered[tenant]=result['event']
+        with closing(sqlite3.connect(directory/'recovered.db')) as db:
+            require(verify(db,cfg,tenant)==head,'recovered head')
+            for sql,reason in [
+                ('DELETE FROM event WHERE rowid=(SELECT min(rowid) FROM event)','missing unretired event'),
+                ("INSERT OR REPLACE INTO flags VALUES('hold',?)",'hold history mismatch')]:
+                args=(int(tenant!='harbor'),) if '?' in sql else ()
+                require(db.execute(sql,args).rowcount==1,'quarantine change')
+                try:
+                    verify(db,cfg,tenant)
+                except ValueError as exc:
+                    require(str(exc)==reason,'unexpected integrity failure')
+                else:
+                    raise RuntimeError('quarantine change not detected')
+                finally:
+                    db.rollback()
+            require(verify(db,cfg,tenant)==head,'quarantine rollback')
+    lab.engine()
+    unchanged=dict(pruned=0,retained_case_evidence=True)
+    call('harbor','custodian','expire',enabled,409)
+    require(call('summit','custodian','expire',enabled)==unchanged,'hold crossed tenants')
+    call('harbor','custodian','hold',dict(enabled=False),403,'summit')
+    call('harbor','custodian','expire',enabled,409)
+    require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
+    require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
+    return dict(termination='after_ack',recovered=recovered,offline_deletions_rejected=2,
+                hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
+                cross_tenant_release=403,authorized_release=True)
 
 
 def exercise(lab):
@@ -65,6 +114,7 @@ def exercise(lab):
             timings.extend(f.result() for f in futures)
             time.sleep(max(0,started+(n+1)*.6-time.monotonic()))
     seconds = time.monotonic()-started
+    recovery = crash_recovery(lab,call)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)
@@ -75,7 +125,7 @@ def exercise(lab):
         require(len(observed)==len(expected) and set(observed)==expected,'timeline mismatch')
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
-    return dict(tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
+    return dict(crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
         rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),p95_batch_ms=round(
             sorted(timings)[len(timings)*95//100-1]*1000,2),clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,

@@ -604,6 +604,22 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'quarantine',key],value)
+            for name in ('wazuh','misp','opencti','velero')
+            for key,value in [('duplicate_linked',1),('history_rows',True),('withdrawals',1),
+                              ('wrong_tenant','allowed'),('rejected',['receipt'])]])
+
+    def test_rehashed_crash_and_hold_claims_are_checked_per_tenant(self):
+        path=['crash_recovery']
+        self.assert_evidence_rejected('stream',[
+            (path+['recovered','summit'],9999),(path+['recovered','harbor'],10000.0),
+            (path+['termination'],'clean'),(path+['offline_deletions_rejected'],1),
+            (path+['hold_edits_rejected'],1),(path+['hold_denials'],0),
+            (path+['peer_expiry'],'blocked'),(path+['cross_tenant_release'],200),
+            (path+['authorized_release'],1),(path+['production_accepted'],True)])
+
     def test_both_ingestion_restarts_require_checked_ledgers(self):
         from scripts.preflight import inspect
         path = 'evidence/stream.json'

@@ -64,6 +64,17 @@ test_financial_model (tests.test_desk.Model.test_financial_model) ... ok
 test_only_fixed_aggregate (tests.test_desk.Model.test_only_fixed_aggregate) ... ok
 test_suppress_sparse_and_unknown (tests.test_desk.Model.test_suppress_sparse_and_unknown) ... ok
 test_weighted_and_critical (tests.test_desk.Model.test_weighted_and_critical) ... ok
+test_collection_delay_does_not_shorten_the_retention_period (tests.test_event_retention.EventRetention.test_collection_delay_does_not_shorten_the_retention_period) ... ok
+test_corrupt_final_summary_rolls_back_without_a_partial_retirement (tests.test_event_retention.EventRetention.test_corrupt_final_summary_rolls_back_without_a_partial_retirement) ... ok
+test_cutoff_boundary_and_secondary_review_reference (tests.test_event_retention.EventRetention.test_cutoff_boundary_and_secondary_review_reference) ... ok
+test_identical_ids_and_expiry_are_isolated_by_tenant (tests.test_event_retention.EventRetention.test_identical_ids_and_expiry_are_isolated_by_tenant) ... ok
+test_incomplete_or_reassigned_receipts_do_not_authorize_deletion (tests.test_event_retention.EventRetention.test_incomplete_or_reassigned_receipts_do_not_authorize_deletion) ... ok
+test_missing_unreferenced_event_stops_retention_and_backup (tests.test_event_retention.EventRetention.test_missing_unreferenced_event_stops_retention_and_backup) ... ok
+test_receipts_bind_retirement_and_survive_quarantine (tests.test_event_retention.EventRetention.test_receipts_bind_retirement_and_survive_quarantine) ... ok
+test_recovered_report_requires_duplicate_receipt_and_both_withdrawals (tests.test_event_retention.EventRetention.test_recovered_report_requires_duplicate_receipt_and_both_withdrawals) ... ok
+test_release_state_cannot_be_invented_or_removed (tests.test_event_retention.EventRetention.test_release_state_cannot_be_invented_or_removed) ... ok
+test_retention_requires_unambiguous_request_and_valid_period (tests.test_event_retention.EventRetention.test_retention_requires_unambiguous_request_and_valid_period) ... ok
+test_retirement_and_summary_must_commit_together (tests.test_event_retention.EventRetention.test_retirement_and_summary_must_commit_together) ... ok
 test_misp_requires_explicit_flags (tests.test_exports.ExportTests.test_misp_requires_explicit_flags) ... ok
 test_original_clocks_and_unsorted_rows (tests.test_exports.ExportTests.test_original_clocks_and_unsorted_rows) ... ok
 test_pending_restore_keeps_creation_time (tests.test_exports.ExportTests.test_pending_restore_keeps_creation_time) ... ok
@@ -101,6 +112,7 @@ test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_deli
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
 test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
+test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
 test_fixture_verdicts_cannot_be_replaced_by_native_verdicts (tests.test_hold.PreflightTests.test_fixture_verdicts_cannot_be_replaced_by_native_verdicts) ... ok
 test_incomplete_loopback_or_recovery_claims_fail_review (tests.test_hold.PreflightTests.test_incomplete_loopback_or_recovery_claims_fail_review) ... ok
 test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_evidence_after_rehash) ... ok
@@ -110,6 +122,7 @@ test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_reha
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
 test_rehashed_console_claims (tests.test_hold.PreflightTests.test_rehashed_console_claims) ... ok
 test_rehashed_context_cannot_be_promoted_to_evidence (tests.test_hold.PreflightTests.test_rehashed_context_cannot_be_promoted_to_evidence) ... ok
+test_rehashed_crash_and_hold_claims_are_checked_per_tenant (tests.test_hold.PreflightTests.test_rehashed_crash_and_hold_claims_are_checked_per_tenant) ... ok
 test_rehashed_custody_claims (tests.test_hold.PreflightTests.test_rehashed_custody_claims) ... ok
 test_rehashed_dashboard_and_signature_overclaims (tests.test_hold.PreflightTests.test_rehashed_dashboard_and_signature_overclaims) ... ok
 test_rehashed_evidence_must_cover_all_signed_and_reenrollment_paths (tests.test_hold.PreflightTests.test_rehashed_evidence_must_cover_all_signed_and_reenrollment_paths) ... ok
@@ -293,6 +306,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 293 tests in 42.361s
+Ran 306 tests in 42.760s
 
 OK

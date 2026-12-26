@@ -102,13 +102,33 @@ def authenticate(cfg, t, header):
     except (jwt.PyJWTError,KeyError,TypeError,ValueError):
         raise HTTPException(401, 'invalid credentials') from None
 
-def retention(db, cfg, t, x):
-    check(x.enabled and (not db.execute("SELECT v FROM flags WHERE k='hold' AND v=1").fetchone()), 409)
-    cutoff = now() - cfg['tenants'][t]['retention_days'] * 86400
-    # Event-only pruning. Preserve referenced evidence including secondary reviews.
-    n=db.execute("""DELETE FROM event WHERE received<? AND uid NOT IN
-     (SELECT j.value FROM incident i,json_each(i.ids) j UNION SELECT json_extract(body,'$.evidence') FROM review WHERE json_extract(body,'$.evidence') IS NOT NULL)""",(cutoff,)).rowcount
-    return {'pruned': n, 'retained_case_evidence': True}
+def retention_cutoff(scope):
+    days = scope['retention_days']
+    check(type(days) is int and days>0,409)
+    return now() - days * 86400
+
+
+def retention(db, cfg, t, who, x):
+    check(x.enabled and not db.execute("SELECT 1 FROM flags WHERE k='hold' AND v=1").fetchone(),409)
+    cutoff = retention_cutoff(cfg['tenants'][t])
+    # Only retirement witnesses leave the event table. Never copy payloads to the audit log.
+    count = 0
+    while True:
+        batch = db.execute("""SELECT uid,source,kind,body,received FROM event
+            WHERE received<? AND uid NOT IN
+            (SELECT j.value FROM incident i,json_each(i.ids) j
+             UNION SELECT json_extract(body,'$.evidence') FROM review
+             WHERE json_extract(body,'$.evidence') IS NOT NULL)
+            ORDER BY rowid LIMIT 256""",(cutoff,)).fetchall()
+        if not batch:
+            break
+        for uid,source,kind,body,received in batch:
+            ref = digest([source,kind,json.loads(body),received])
+            audit(db,cfg,t,who,'retire_event',ref)
+            check(db.execute('DELETE FROM event WHERE uid=?',(uid,)).rowcount==1,409)
+            count += 1
+    return {'pruned':count,'retained_case_evidence':True}
+
 
 def handle(db, cfg, t, who, role, source, token, op, x, q):
     scope = cfg['tenants'][t]
@@ -215,11 +235,14 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     if op == 'policy-test':
         check(q.get('asset') in scope['assets'] and q.get('category') in ('normal', 'restricted'))
         return gate(db, q['asset'], q['category'])
+    if op in ('hold','expire'):
+        check(not q)
+        verify(db,cfg,t)
     if op == 'hold':
         db.execute("INSERT OR REPLACE INTO flags VALUES('hold',?)", (int(x.enabled),))
         return {'hold': x.enabled}
     if op == 'expire':
-        return retention(db, cfg, t, x)
+        return retention(db, cfg, t, who, x)
     if op == 'evidence':
         c = get_case(db, cid)
         events = rows(db, "SELECT * FROM event WHERE uid IN (SELECT value FROM json_each(?) UNION SELECT json_extract(body,'$.evidence') FROM review WHERE incident=?)",
@@ -285,6 +308,8 @@ def create(path):
         with txn(cfg,t) as db:
             data = handle(db, cfg, t, who, role, source, token, op, x, params)
             tag = audit(db, cfg, t, who, op, digest([params, x.model_dump() if x else None, data]))
+            if op in ('hold','expire'):
+                verify(db,cfg,t)
             return {'tenant': t, 'data': data, 'audit_tag': tag}
     @app.middleware('http')
     async def headers(request, next_handler):

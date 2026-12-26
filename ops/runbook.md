@@ -26,6 +26,16 @@ The supported test contracts are implemented in cyberengine/collect.py and illus
 4. The reviewer verifies follow-up evidence or explicitly documents an approved change. The owner closes verified cases. A patch receipt alone is insufficient. A custodian can retrieve case evidence and audit receipts, place a tenant-wide hold or explicitly prune unreferenced events beyond the configured retention period.
 5. For the encrypted recovery exercise, scripts/exercise.py calls snapshot with the tenant and new file path, then recover with the independent head value and a new quarantine directory. Preserve a trusted copy of the head and encryption keys separately. The restored database and policy are restricted local plaintext. Compare policy, reconcile outstanding actions, revalidate credentials and obtain release authority before resuming any service. No restored worker is started.
 
+## Event retention and recovery
+
+Only a custodian can set or clear a tenant hold with `POST /v1/{tenant}/hold`. Send `{"enabled":true}` to set it. Release requires an explicit false value. To prune eligible events, send `{"enabled":true}` to `POST /v1/{tenant}/expire` without query parameters. These commands are separate. Hold release never triggers automatic pruning. The per-tenant retention period must be a positive integer in days.
+
+The cutoff uses server receipt time. An event exactly at the cutoff stays. The service excludes incident and review references, records each retired event's original ingestion digest and signs the batch count under the same custodian identity. Each transaction verifies the ledger before changes and again before commit. An interrupted transaction must leave both events and receipts unchanged. On a hold conflict, keep the hold in force. On an integrity failure, stop retention and preserve the original data for review.
+
+**Upgrade boundary.** Previous versions recorded aggregate prune counts. A tenant that already pruned events can lack the individual receipts now required for verification. Historical hold or expiry requests that included query parameters may also lack a reproducible receipt. Keep the old database, keys and independently retained audit head offline. Restore a verified pre-prune copy in quarantine for review or start a new synthetic lab. Never invent receipts for missing events. Reconcile gaps with the custodian before resuming.
+
+A verified snapshot covers the recorded history through its head. Retain an independent [signed checkpoint](resilience.md) to detect rollback. Keep decrypted recovery files private and offline. The lab does not prove physical erasure, legal retention, or independent custody.
+
 ## Software and reporting
 
 Use python3 -m scripts.update_feed with an approved KEV JSON export and verified upstream blob SHA. Review the change and restart the disposable service to load the new ID set. The loader validates structure and monotonic release date. Source authenticity must be verified independently. Use make contracts to rebuild the dependency inventory and API schema in the selected environment.

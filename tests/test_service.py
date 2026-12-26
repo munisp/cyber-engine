@@ -383,14 +383,10 @@ class Platform(unittest.TestCase):
     def test_prune(self):
         self.emit(ev('inventory'))
         self.emit(ev('process_alert', 'two'))
-        with patch('cyberengine.api.now',return_value=now()+32*86400):
-            # Exercise retention clock independently from session expiry.
-            from cyberengine.api import retention
-            from cyberengine.types import Hold
-            with txn(self.cfg,'harbor') as db:
-                count = retention(db, self.cfg, 'harbor', Hold(enabled=True))
-                self.assertEqual(count['pruned'], 1)
-                verify(db, self.cfg, 'harbor')
+        with patch('cyberengine.api.retention_cutoff',return_value=now()+1):
+            count = self.request('custodian','expire',dict(enabled=True))
+        self.assertEqual(count['pruned'],1)
+        self.assertIn('head',self.request('custodian','audit'))
 
     def test_kev_priority(self):
         cve = next(iter(self.cfg['_kev']))

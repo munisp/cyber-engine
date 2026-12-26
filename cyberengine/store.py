@@ -106,6 +106,10 @@ def verify(db, cfg, t):
     prev = 'genesis'
     secret = key(cfg, t, 'audit')
     signed_events = set()
+    holds = {digest([{},dict(enabled=value),dict(hold=value)]):int(value) for value in (False,True)}
+    held = None
+    retired = 0
+    retiring_actor = None
     signed_runs = set()
     observation_tags = []
     run_sequence = {}
@@ -117,8 +121,29 @@ def verify(db, cfg, t):
         tag = hmac.digest(secret, canonical([t, values[:-1]]).encode(), 'sha256').hex()
         if values[0] != i or prev != values[-2] or (not hmac.compare_digest(tag, values[-1])):
             raise ValueError('audit integrity')
-        if values[3] == 'ingest':
-            signed_events.add(values[4])
+        actor,verb,ref = values[2:5]
+        if retired and (verb not in ('retire_event','expire') or actor!=retiring_actor):
+            raise ValueError('unfinished retention batch')
+        if verb == 'ingest':
+            if ref in signed_events:
+                raise ValueError('duplicate ingestion record')
+            signed_events.add(ref)
+        elif verb == 'hold':
+            if ref not in holds:
+                raise ValueError('invalid hold receipt')
+            held = holds[ref]
+        elif verb == 'retire_event':
+            if held or ref not in signed_events:
+                raise ValueError('invalid event retirement')
+            signed_events.remove(ref)
+            retired += 1
+            retiring_actor = actor
+        elif verb == 'expire':
+            result = dict(pruned=retired,retained_case_evidence=True)
+            if held or ref!=digest([{},dict(enabled=True),result]):
+                raise ValueError('retention count or hold mismatch')
+            retired = 0
+            retiring_actor = None
         if values[3]=='task_register':
             registers.append(values[4])
         if values[3]=='assurance_record':
@@ -131,6 +156,11 @@ def verify(db, cfg, t):
         if values[3]=='observation':
             observation_tags.append((tag,values[4],i))
         prev = tag
+    if retired:
+        raise ValueError('unfinished retention batch')
+    flag = db.execute("SELECT v FROM flags WHERE k='hold'").fetchone()
+    if (None if flag is None else tuple(flag)) != (None if held is None else (held,)):
+        raise ValueError('hold history mismatch')
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='release_review'").fetchone():
         actual = [(tag,digest(json.loads(body))) for tag,body in
                   db.execute('SELECT tag,body FROM release_review ORDER BY seq')]
@@ -184,8 +214,13 @@ def verify(db, cfg, t):
     for row in db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event'):
         uid, at, asset, principal, kind, source, received, body, tag = row
         e = json.loads(body)
-        if (uid,at,asset,principal)!=(e['uid'],e['at'],e['asset'],e['principal']) or digest(e)!=tag or digest([source,kind,e,received]) not in signed_events:
+        witness = digest([source,kind,e,received])
+        if ((uid,at,asset,principal)!=(e['uid'],e['at'],e['asset'],e['principal'])
+                or canonical(e)!=body or digest(e)!=tag or witness not in signed_events):
             raise ValueError('event integrity')
+        signed_events.remove(witness)
+    if signed_events:
+        raise ValueError('missing unretired event')
     if db.execute('SELECT 1 FROM incident i, json_each(i.ids) j WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.uid=j.value)').fetchone():
         raise ValueError('missing evidence')
     return prev

@@ -44,6 +44,16 @@
         "unauthenticated": "denied",
         "version": "3.0.2"
       },
+      "quarantine": {
+        "duplicate_linked": true,
+        "history_rows": 1,
+        "rejected": [
+          "receipt",
+          "reactivation"
+        ],
+        "withdrawals": 2,
+        "wrong_tenant": "denied"
+      },
       "relay_blocked_before_read": true,
       "replay_after_restart": "duplicate",
       "result": "fail",
@@ -128,6 +138,16 @@
         "unauthenticated": "denied",
         "version": "7.261224.0"
       },
+      "quarantine": {
+        "duplicate_linked": true,
+        "history_rows": 1,
+        "rejected": [
+          "receipt",
+          "reactivation"
+        ],
+        "withdrawals": 2,
+        "wrong_tenant": "denied"
+      },
       "relay_blocked_before_read": true,
       "replay_after_restart": "duplicate",
       "result": "pass",
@@ -205,6 +225,16 @@
         "restored_data": false,
         "workloads": 0
       },
+      "quarantine": {
+        "duplicate_linked": true,
+        "history_rows": 1,
+        "rejected": [
+          "receipt",
+          "reactivation"
+        ],
+        "withdrawals": 2,
+        "wrong_tenant": "denied"
+      },
       "relay_blocked_before_read": true,
       "replay_after_restart": "duplicate",
       "result": "unknown",
@@ -279,6 +309,16 @@
           "index-management",
           "security"
         ]
+      },
+      "quarantine": {
+        "duplicate_linked": true,
+        "history_rows": 1,
+        "rejected": [
+          "receipt",
+          "reactivation"
+        ],
+        "withdrawals": 2,
+        "wrong_tenant": "denied"
       },
       "relay_blocked_before_read": true,
       "replay_after_restart": "duplicate",

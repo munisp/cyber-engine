@@ -32,7 +32,10 @@ def check_stream(report):
     latency=stream.pop('p95_batch_ms')
     require(type(duration) is float and math.isfinite(duration) and duration>=120 and
             type(latency) is float and math.isfinite(latency) and 0<latency<=duration*1000)
-    expected_stream=dict(scope='isolated synthetic API',tenants=2,verified_ledgers=2,
+    recovery=dict(termination='after_ack',recovered=dict(harbor=10000,summit=10000),
+                  offline_deletions_rejected=2,hold_edits_rejected=2,hold_denials=2,
+                  peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
+    expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
                          clean_restarts=2,restart_rows_per_tenant=[3300,6650],restart_ledger_checks=4,
                          rejected_mixed_batches=4,tenant_denials=2)
@@ -122,8 +125,10 @@ def check_providers(report):
         row = checks[name]
         require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
-                           'revoked_grant','revoked_report','signed_queue','enrollment_check'})
+                           'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
+        exact(row['quarantine'],dict(history_rows=1,withdrawals=2,duplicate_linked=True,
+              wrong_tenant='denied',rejected=['receipt','reactivation']))
         exact(row['enrollment_check'],dict(signed_replay='duplicate',prior_rejected=['plain','signed'],
                                            new_rows=0,revoked_before_read=True))
         queue=row['signed_queue']
