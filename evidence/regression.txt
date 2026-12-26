@@ -117,6 +117,7 @@ test_fixture_verdicts_cannot_be_replaced_by_native_verdicts (tests.test_hold.Pre
 test_incomplete_loopback_or_recovery_claims_fail_review (tests.test_hold.PreflightTests.test_incomplete_loopback_or_recovery_claims_fail_review) ... ok
 test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_evidence_after_rehash) ... ok
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
+test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_rehashed_assessment_review_claims) ... ok
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
@@ -132,6 +133,7 @@ test_rehashed_member_scope_and_coverage (tests.test_hold.PreflightTests.test_reh
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
 test_rehashed_queue_claims (tests.test_hold.PreflightTests.test_rehashed_queue_claims) ... ok
 test_rehashed_restart_and_reader_claims (tests.test_hold.PreflightTests.test_rehashed_restart_and_reader_claims) ... ok
+test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery (tests.test_hold.PreflightTests.test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery) ... ok
 test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_search_claims_are_rejected) ... ok
 test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.test_hold.PreflightTests.test_rehashed_service_claims_require_both_routes_and_actual_observations) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
@@ -163,6 +165,15 @@ test_layer_minimization (tests.test_mitre.Mapping.test_layer_minimization) ... o
 test_link_and_gap (tests.test_mitre.Mapping.test_link_and_gap) ... ok
 test_mismatches (tests.test_mitre.Mapping.test_mismatches) ... ok
 test_tenant_denial (tests.test_mitre.Mapping.test_tenant_denial) ... ok
+test_all_columns_and_historical_plans_are_protected (tests.test_plan_integrity.PlanIntegrity.test_all_columns_and_historical_plans_are_protected) ... ok
+test_duplicate_does_not_advance_plan_and_expiry_is_recorded (tests.test_plan_integrity.PlanIntegrity.test_duplicate_does_not_advance_plan_and_expiry_is_recorded) ... ok
+test_failed_state_receipt_rolls_back_enrollment_report_and_run (tests.test_plan_integrity.PlanIntegrity.test_failed_state_receipt_rolls_back_enrollment_report_and_run) ... ok
+test_paused_plan_cannot_be_enabled_by_a_storage_edit (tests.test_plan_integrity.PlanIntegrity.test_paused_plan_cannot_be_enabled_by_a_storage_edit) ... ok
+test_recomputed_local_policy_digest_cannot_expand_targets (tests.test_plan_integrity.PlanIntegrity.test_recomputed_local_policy_digest_cannot_expand_targets) ... ok
+test_report_with_ambiguous_stored_body_cannot_replace_evidence (tests.test_plan_integrity.PlanIntegrity.test_report_with_ambiguous_stored_body_cannot_replace_evidence) ... ok
+test_revoked_register_cannot_be_removed_to_grant_fresh_authority (tests.test_plan_integrity.PlanIntegrity.test_revoked_register_cannot_be_removed_to_grant_fresh_authority) ... ok
+test_unknown_projection_without_any_report_receipt_is_rejected (tests.test_plan_integrity.PlanIntegrity.test_unknown_projection_without_any_report_receipt_is_rejected) ... ok
+test_unwitnessed_legacy_plan_is_never_sealed_on_first_use (tests.test_plan_integrity.PlanIntegrity.test_unwitnessed_legacy_plan_is_never_sealed_on_first_use) ... ok
 test_file_enrollment_and_hard_links (tests.test_posture.AuditAndWorkflow.test_file_enrollment_and_hard_links) ... ok
 test_grant_scope_and_replay (tests.test_posture.AuditAndWorkflow.test_grant_scope_and_replay) ... ok
 test_history_and_pending_failure_integrity (tests.test_posture.AuditAndWorkflow.test_history_and_pending_failure_integrity) ... ok
@@ -306,6 +317,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 306 tests in 42.760s
+Ran 317 tests in 62.033s
 
 OK

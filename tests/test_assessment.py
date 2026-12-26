@@ -241,9 +241,10 @@ class ScanSuite(unittest.TestCase):
         self.enroll()
         with txn(self.cfg,'harbor') as db:
             db.execute("UPDATE plan SET cadence=5")
-        self.request('identity','assessment-grant',code=403)
-        cycle(self.cfg,'harbor')
-        self.assertEqual(self.status()['state'],'scope_changed')
+        self.request('identity','assessment-grant',code=503)
+        with self.assertRaisesRegex(ValueError,'assessment plan integrity'):
+            cycle(self.cfg,'harbor')
+        self.request('analyst','assessment-status',code=503)
 
     def test_grants_stop_before_file_access(self):
         import httpx

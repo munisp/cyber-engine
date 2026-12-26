@@ -604,6 +604,14 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'scope_fault',key],value)
+            for provider in ('wazuh','misp','opencti','velero')
+            for key,value in [('scheduler','ran'),('grant',403),('report',200),
+                              ('command',503.0),('overview',200),('peer','unavailable'),
+                              ('ledger_unchanged',1),('restored_grant',503),('restored_report',503)]])
+
     def test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt(self):
         self.assert_evidence_rejected('providers',[
             (['checks',name,'quarantine',key],value)
@@ -619,6 +627,17 @@ class PreflightTests(unittest.TestCase):
             (path+['hold_edits_rejected'],1),(path+['hold_denials'],0),
             (path+['peer_expiry'],'blocked'),(path+['cross_tenant_release'],200),
             (path+['authorized_release'],1),(path+['production_accepted'],True)])
+
+    def test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings(self):
+        self.assert_evidence_rejected('stream',[
+            (['loaded_assessments',tenant,'signed_delivery_ms'],ms)
+            for tenant in ('summit','harbor') for ms in (0.0,-1.0,1,True,float('nan'),float('inf'))
+        ]+[
+            (['loaded_assessments','summit','result'],'pass'),
+            (['loaded_assessments','summit','review_case'],False),
+            (['loaded_assessments','harbor','review_case'],0),
+            (['loaded_assessments','harbor','replay'],'accepted'),
+            (['loaded_assessments','harbor','revoked_grant'],200)])
 
     def test_both_ingestion_restarts_require_checked_ledgers(self):
         from scripts.preflight import inspect

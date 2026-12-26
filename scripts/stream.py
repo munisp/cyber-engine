@@ -4,11 +4,15 @@ from contextlib import closing
 import json
 import signal
 import sqlite3
+import ssl
+import httpx
 import os
 from pathlib import Path
 import tempfile
 import time
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from scripts.signed_intake import deliver
 from cyberengine.stage import issue
 from cyberengine.store import digest,now,load,snapshot,recover,verify
 from scripts.lab import Lab,require
@@ -64,10 +68,52 @@ def crash_recovery(lab,call):
                 cross_tenant_release=403,authorized_release=True)
 
 
+def loaded_assessment(lab,call,tenant):
+    """One signed, existing observation per recovered tenant. Do not time fixture creation."""
+    control='access-policy'
+    asset='app'
+    ok=tenant=='harbor'
+    plan=call(tenant,'owner','assessment-plan',dict(bindings=[dict(control=control,asset=asset)],
+              interval_seconds=300,expires=now()+600))['enrollment']
+    stamp=now()
+    body=json.dumps(dict(tenant=tenant,enrollment=plan,control=control,asset=asset,observed_at=stamp,
+                         report=dict(result=True) if ok else {})).encode()
+    key=Ed25519PrivateKey.generate()
+    with tempfile.TemporaryDirectory(dir=lab.root) as work:
+        paths=[Path(work)/name for name in ('auth','export','signature','pin')]
+        for path,data in zip(paths,[issue(lab.path,tenant,'identity').encode(),body,key.sign(body),
+                                   key.public_key().public_bytes_raw()],strict=True):
+            path.write_bytes(data)
+            path.chmod(0o600)
+        args=(tenant,plan,control,asset,*paths)
+        with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),trust_env=False,timeout=5) as client:
+            started=time.monotonic()
+            result=deliver(client,*args)
+            elapsed=round((time.monotonic()-started)*1000,2)
+            require(result==dict(accepted=True,duplicate=False),'loaded intake')
+            require(deliver(client,*args)==dict(accepted=False,duplicate=True),'loaded replay')
+        deadline=time.monotonic()+30
+        while True:
+            status=call(tenant,'analyst','assessment-status')
+            if status['results']:
+                break
+            require(time.monotonic()<deadline,'missing assessment')
+            time.sleep(.5)
+        row,=status['results']
+        require(status['enrollment']==plan and row['control']==control and row['asset']==asset and
+                row['result']==('pass' if ok else 'unknown') and row['reason']=='reported'
+                and row['observed_at']==stamp and bool(row['incident'])!=ok,'unexpected assessment')
+        call(tenant,'owner','assessment-command',dict(command='revoke',enrollment=plan))
+        call(tenant,'identity','assessment-grant',status=403)
+        require(call(tenant,'custodian','audit')['head'],'assessment ledger')
+        return dict(signed_delivery_ms=elapsed,replay='duplicate',result=row['result'],
+                    review_case=bool(row['incident']),revoked_grant=403)
+
+
 def exercise(lab):
     lab.engine()
     tokens = {(tenant,role): issue(lab.path,tenant,role) for tenant in TENANTS
-              for role in ('inventory','analyst','custodian')}
+              for role in ('inventory','analyst','custodian','owner','identity')}
     def call(tenant,role,op,data=None,status=200,identity=None):
         token = tokens[identity or tenant,role]
         response = lab.client.request('GET' if data is None else 'POST',
@@ -125,7 +171,8 @@ def exercise(lab):
         require(len(observed)==len(expected) and set(observed)==expected,'timeline mismatch')
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
-    return dict(crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
+    assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
+    return dict(loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
         rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),p95_batch_ms=round(
             sorted(timings)[len(timings)*95//100-1]*1000,2),clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,

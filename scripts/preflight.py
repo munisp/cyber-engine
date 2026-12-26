@@ -32,6 +32,14 @@ def check_stream(report):
     latency=stream.pop('p95_batch_ms')
     require(type(duration) is float and math.isfinite(duration) and duration>=120 and
             type(latency) is float and math.isfinite(latency) and 0<latency<=duration*1000)
+    assessed=stream.pop('loaded_assessments')
+    require(type(assessed) is dict and set(assessed)=={'harbor','summit'})
+    for name,verdict in [('harbor','pass'),('summit','unknown')]:
+        require(type(assessed[name]) is dict)
+        row=assessed[name].copy()
+        ms=row.pop('signed_delivery_ms',None)
+        require(type(ms) is float and math.isfinite(ms) and ms>0)
+        exact(row,dict(replay='duplicate',result=verdict,review_case=verdict=='unknown',revoked_grant=403))
     recovery=dict(termination='after_ack',recovered=dict(harbor=10000,summit=10000),
                   offline_deletions_rejected=2,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
@@ -125,8 +133,10 @@ def check_providers(report):
         row = checks[name]
         require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
-                           'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine'})
+                           'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
+        exact(row['scope_fault'],dict(scheduler='blocked',grant=503,report=503,command=503,
+              overview=503,peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404))
         exact(row['quarantine'],dict(history_rows=1,withdrawals=2,duplicate_linked=True,
               wrong_tenant='denied',rejected=['receipt','reactivation']))
         exact(row['enrollment_check'],dict(signed_replay='duplicate',prior_rejected=['plain','signed'],

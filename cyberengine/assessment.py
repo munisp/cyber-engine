@@ -8,7 +8,7 @@ from collections import Counter
 from .engine import check, open_case
 from . import posture
 from .reports import POLICIES
-from .store import audit, canonical, digest, now, rows, txn, verify
+from .store import audit, canonical, digest, now, rows, txn, verify, record_plans
 from .types import Event
 
 LOG = logging.getLogger(__name__)
@@ -249,17 +249,18 @@ def cycle(cfg, t, clock=now):
             return
     with txn(cfg,t) as db:
         plan = current(db)
-        at = clock()
         if not plan:
             return
+        verify(db,cfg,t)
+        at = clock()
         reason = invalid(plan,scope,at)
         if reason:
             db.execute('UPDATE plan SET state=? WHERE id=?',(reason,plan['id']))
             audit(db,cfg,t,'scheduler',reason,plan['id'])
+            record_plans(db,cfg,t,'scheduler')
             return
         if plan['state']!='active' or plan['due']>at:
             return
-        verify(db,cfg,t)
         generation = plan['generation']+1
         run_id = digest([t,plan['id'],generation])
         results = [record(db,cfg,t,plan,run_id,asset,control,at)
@@ -277,6 +278,7 @@ def cycle(cfg, t, clock=now):
                 due=min(due,at+2)
         db.execute('UPDATE plan SET generation=?,due=? WHERE id=?',(generation,due,plan['id']))
         audit(db,cfg,t,'scheduler','assess',digest([run_id,at,results]))
+        record_plans(db,cfg,t,'scheduler')
         return results
 
 async def scheduler(cfg, status, stop):

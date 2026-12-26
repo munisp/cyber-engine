@@ -102,6 +102,20 @@ def audit(db, cfg, t, actor, verb, ref):
     db.execute('INSERT INTO audit VALUES(?,?,?,?,?,?,?)', data + [tag])
     return tag
 
+def plan_digest(db):
+    """Include retired plans and insertion order, which determines the latest status."""
+    plans = [tuple(row) for row in db.execute(
+        'SELECT id,actor,scope_hash,started,expires,cadence,due,state,targets,generation FROM plan ORDER BY rowid')]
+    return digest(['assessment-plans-v1',plans]) if plans else None
+
+
+def record_plans(db,cfg,t,actor):
+    ref=plan_digest(db)
+    if ref is None:
+        raise ValueError('empty assessment plan register')
+    audit(db,cfg,t,actor,'plan_state',ref)
+
+
 def verify(db, cfg, t):
     prev = 'genesis'
     secret = key(cfg, t, 'audit')
@@ -110,6 +124,8 @@ def verify(db, cfg, t):
     held = None
     retired = 0
     retiring_actor = None
+    plan_ref = None
+    enrolled = False
     signed_runs = set()
     observation_tags = []
     run_sequence = {}
@@ -144,6 +160,10 @@ def verify(db, cfg, t):
                 raise ValueError('retention count or hold mismatch')
             retired = 0
             retiring_actor = None
+        if verb=='plan_state':
+            plan_ref = ref
+        if verb in ('assessment-plan','desk.assessment-plan'):
+            enrolled = True
         if values[3]=='task_register':
             registers.append(values[4])
         if values[3]=='assurance_record':
@@ -177,6 +197,10 @@ def verify(db, cfg, t):
             raise ValueError('assurance history integrity')
     elif assurance_records:
         raise ValueError('missing assurance history')
+    has_plans = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plan'").fetchone()
+    actual_plans = plan_digest(db) if has_plans else None
+    if actual_plans!=plan_ref or (plan_ref is None and (enrolled or signed_runs or observation_tags)):
+        raise ValueError('assessment plan integrity')
     consumed = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessment'").fetchone():
         for identifier,plan,stamp,generation,results in db.execute('SELECT * FROM assessment'):
@@ -197,19 +221,21 @@ def verify(db, cfg, t):
         for row,(tag,ref,seq) in zip(history,observation_tags,strict=True):
             body = json.loads(row[4])
             binding = (body['enrollment'],body['control'],body['asset'])
-            if (binding!=tuple(row[:3]) or row[3]!=body['observed_at'] or
+            if (canonical(body)!=row[4] or binding!=tuple(row[:3]) or row[3]!=body['observed_at'] or
                     tag!=row[5] or ref!=digest(body)):
                 raise ValueError('report history integrity')
             pending = latest[binding][-1] if binding in latest else None
             if body['result']=='fail' and seq>consumed.get(binding,0):
                 pending = row[3]
             latest[binding]=(row[3],body['result'],ref,pending)
+        if db.execute('SELECT count(*) FROM report').fetchone()[0]!=len(latest):
+            raise ValueError('report projection integrity')
         for binding,expected in latest.items():
             saved = db.execute('SELECT at,verdict,witness,pending_failure FROM report WHERE plan=? AND control=? AND asset=?',
                                binding).fetchone()
             if saved is None or tuple(saved)!=expected:
                 raise ValueError('report projection integrity')
-    elif observation_tags:
+    elif observation_tags or plan_ref is not None:
         raise ValueError('missing report history')
     for row in db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event'):
         uid, at, asset, principal, kind, source, received, body, tag = row

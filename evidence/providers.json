@@ -61,6 +61,17 @@
       "revoked_grant": 403,
       "revoked_report": 404,
       "scheduled": true,
+      "scope_fault": {
+        "command": 503,
+        "grant": 503,
+        "ledger_unchanged": true,
+        "overview": 503,
+        "peer": "disabled",
+        "report": 503,
+        "restored_grant": 403,
+        "restored_report": 404,
+        "scheduler": "blocked"
+      },
       "signed_queue": {
         "child_exit": 74,
         "committed_before_exit": true,
@@ -155,6 +166,17 @@
       "revoked_grant": 403,
       "revoked_report": 404,
       "scheduled": true,
+      "scope_fault": {
+        "command": 503,
+        "grant": 503,
+        "ledger_unchanged": true,
+        "overview": 503,
+        "peer": "disabled",
+        "report": 503,
+        "restored_grant": 403,
+        "restored_report": 404,
+        "scheduler": "blocked"
+      },
       "signed_queue": {
         "child_exit": 74,
         "committed_before_exit": true,
@@ -242,6 +264,17 @@
       "revoked_grant": 403,
       "revoked_report": 404,
       "scheduled": true,
+      "scope_fault": {
+        "command": 503,
+        "grant": 503,
+        "ledger_unchanged": true,
+        "overview": 503,
+        "peer": "disabled",
+        "report": 503,
+        "restored_grant": 403,
+        "restored_report": 404,
+        "scheduler": "blocked"
+      },
       "signed_queue": {
         "child_exit": 74,
         "committed_before_exit": true,
@@ -327,6 +360,17 @@
       "revoked_grant": 403,
       "revoked_report": 404,
       "scheduled": true,
+      "scope_fault": {
+        "command": 503,
+        "grant": 503,
+        "ledger_unchanged": true,
+        "overview": 503,
+        "peer": "disabled",
+        "report": 503,
+        "restored_grant": 403,
+        "restored_report": 404,
+        "scheduler": "blocked"
+      },
       "signed_queue": {
         "child_exit": 74,
         "committed_before_exit": true,

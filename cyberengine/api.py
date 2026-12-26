@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 import jwt
 from . import types as m
-from .store import txn, init, canonical, now, digest, verify, audit, rows, load
+from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans
 from .engine import check, get_case, ingest, decide, metrics, quote, health
 from .workflow import propose, vote, dispatch, gate
 from .assist import suggest
@@ -153,6 +153,10 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     if op == 'assessment-policies':
         return [dict(c, assets=sorted(set(c['assets']) & set(scope['assets'])))
                 for c in scans.POLICIES.values() if c['source'] in scope['sources']]
+    # Both the browser and bearer API enter here under the tenant transaction.
+    # Never sign over altered scope, queue state or historical observations.
+    if op.startswith('assessment-'):
+        verify(db,cfg,t)
     if op == 'assessment-grant':
         plan=scans.current(db)
         check(plan and plan['state']=='active' and not scans.invalid(plan,scope,now()),403)
@@ -161,14 +165,18 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
                scans.POLICIES[pair[0]]['profile']!='heartbeat']
         check(pairs,403)
         return dict(enrollment=plan['id'],bindings=pairs,expires=plan['expires'])
-    if op == 'assessment-plan':
-        return scans.enroll(db,scope,who,x,now())
-    if op == 'assessment-command':
-        return scans.command(db,scope,x,now())
-    if op == 'assessment-report':
-        return scans.observe(db,cfg,t,who,source,x,now())
+    if op in ('assessment-plan','assessment-command','assessment-report'):
+        if op=='assessment-plan':
+            result=scans.enroll(db,scope,who,x,now())
+        elif op=='assessment-command':
+            result=scans.command(db,scope,x,now())
+        else:
+            result=scans.observe(db,cfg,t,who,source,x,now())
+            if result['duplicate']:
+                return result
+        record_plans(db,cfg,t,who)
+        return result
     if op=='assessment-overview':
-        verify(db,cfg,t)
         return scans.overview(db,scope,now(),cfg['_scheduler'].get(t))
     if op in ('assessment-status','assessment-metrics'):
         status=scans.view(db,scope,now(),cfg['_scheduler'].get(t))

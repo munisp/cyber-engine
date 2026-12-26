@@ -176,8 +176,9 @@ class AuditAndWorkflow(unittest.TestCase):
         with txn(self.cfg,'harbor') as db:
             db.execute('DELETE FROM report_history')
         self.request('reviewer','assessment-overview',code=503)
+        self.request('owner','assessment-command',dict(enrollment=self.plan,command='run'),503)
         with self.assertRaises(ValueError):
-            self.run_due()
+            cycle(self.cfg,'harbor',lambda:now()+3)
 
     def test_file_enrollment_and_hard_links(self):
         from cyberengine.relay import relay

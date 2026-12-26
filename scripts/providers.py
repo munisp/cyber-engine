@@ -24,6 +24,7 @@ from cyberengine.reports import POLICIES,project
 from cyberengine.stage import issue
 from cyberengine.store import now,recover,snapshot,verify
 from cyberengine.types import Observation
+from cyberengine.assessment import cycle
 from scripts import misp_service,opencti_service,restore_service,wazuh_service
 from scripts.lab import BASE,Lab,require,wait
 
@@ -78,8 +79,8 @@ def recovery_drill(lab,plans,report,tag):
                         'test plan missing')
             try:
                 check(head if change=='receipt' else tag)
-            except RuntimeError as exc:
-                expected='restored delivery receipt' if change=='receipt' else 'restored plan state'
+            except (ValueError,RuntimeError) as exc:
+                expected='restored delivery receipt' if change=='receipt' else 'assessment plan integrity'
                 require(str(exc)==expected,'unrelated quarantine error')
                 rejected.append(change)
             else:
@@ -89,6 +90,46 @@ def recovery_drill(lab,plans,report,tag):
         check(tag)
     return dict(history_rows=1,withdrawals=len(plans),duplicate_linked=True,
                 wrong_tenant='denied',rejected=rejected)
+
+
+def interrupted_scope(lab,api,actor,report):
+    """Disposable fault drill after both revocations. The restored copy stays offline."""
+    lab.stop('engine')
+    cfg=load(lab.path)
+    plan=report['enrollment']
+    with txn(cfg,'harbor') as db:
+        head=verify(db,cfg,'harbor')
+        state,due,expiry=db.execute('SELECT state,due,expires FROM plan WHERE id=?',(plan,)).fetchone()
+        require(state=='revoked' and expiry>now(),'expected unexpired revoked plan')
+        db.execute("UPDATE plan SET state='active',due=? WHERE id=?",(now(),plan))
+    try:
+        cycle(cfg,'harbor')
+    except ValueError as exc:
+        require(str(exc)=='assessment plan integrity','unrelated scheduler failure')
+    else:
+        raise RuntimeError('scheduler did not reject altered enrollment')
+    lab.engine()
+    api(actor,'assessment-grant',status=503)
+    api(actor,'assessment-report',report,status=503)
+    api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
+    api('analyst','assessment-overview',status=503)
+    peer=issue(lab.path,'summit','analyst')
+    response=lab.client.get(lab.api+'/v1/summit/assessment-status',
+                            headers={'Authorization':'Bearer '+peer})
+    require(response.status_code==200 and response.json()['tenant']=='summit'
+            and response.json()['data']['state']=='disabled','unaffected peer')
+    lab.stop('engine')
+    with txn(cfg,'harbor') as db:
+        # Undo only the two test edits. No replacement receipt can be issued.
+        db.execute('UPDATE plan SET state=?,due=? WHERE id=?',(state,due,plan))
+        require(verify(db,cfg,'harbor')==head,'unexpected ledger change')
+        require(db.execute('SELECT count(*) FROM report_history').fetchone()[0]==1,
+                'new observation during fault')
+    lab.engine()
+    api(actor,'assessment-grant',status=403)
+    api(actor,'assessment-report',report,status=404)
+    return dict(scheduler='blocked',grant=503,report=503,command=503,overview=503,
+                peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404)
 
 
 def exercise(lab,home,service,control,asset,expected):
@@ -289,7 +330,9 @@ def exercise(lab,home,service,control,asset,expected):
             raise RuntimeError('relay ignored revocation')
     require(api('custodian','audit')['head'],'audit integrity')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
-    return dict(provider=facts,quarantine=recovery,scheduled=True,control=control,result=report['result'],review_cases=len(cases),
+    scope_fault=interrupted_scope(lab,api,actor,report)
+    return dict(provider=facts,quarantine=recovery,scope_fault=scope_fault,scheduled=True,
+                control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
