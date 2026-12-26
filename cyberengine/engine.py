@@ -140,6 +140,27 @@ def get_case(db, cid):
     check(r, 404)
     return dict(r)
 
+def require_assessment_review(db, enrollment, verifier, decision):
+    """Check the review against the tenant audit chain verified in this transaction."""
+    review=db.execute("""SELECT actor,body FROM review WHERE incident=?
+        AND json_extract(body,'$.action') IN ('verify','reopen','close')
+        ORDER BY seq DESC LIMIT 1""",(decision.case,)).fetchone()
+    check(review and review['actor']==verifier,409)
+    proof=json.loads(review['body'])
+    check(proof['action']=='verify' and proof['case']==decision.case
+          and proof['evidence']==decision.evidence,409)
+    result=dict(state='verified')
+    def recorded(verb,ref):
+        return db.execute('SELECT 1 FROM audit WHERE actor=? AND verb=? AND ref=?',
+                          (verifier,verb,ref)).fetchone()
+    if recorded('decision',digest([{},proof,result])):
+        return
+    # The browser verifies a telemetry decision for the current enrollment.
+    work=dict(case=decision.case,action='verify',evidence=decision.evidence)
+    check(proof==dict(work,basis='telemetry') and
+          recorded('desk.work',digest([dict(work,enrollment=enrollment),result])),409)
+
+
 def decide(db, scope, who, role, x):
     c = get_case(db, x.case)
     check(x.evidence in json.loads(c['ids']) or db.execute('SELECT 1 FROM event WHERE asset=? AND uid=? AND at>=?', (c['asset'], x.evidence, c['created'])).fetchone() or db.execute("SELECT 1 FROM review WHERE incident=? AND json_extract(body,'$.evidence')=?", (x.case, x.evidence)).fetchone())
@@ -156,6 +177,16 @@ def decide(db, scope, who, role, x):
                          (details['run'],plan['id'])).fetchone(),409)
         verdict,seen,_ = read_signal(db,plan,record['control'],c['asset'],now(),consume=False)
         check(verdict=='pass' and seen>=details['observed_at'],409)
+        check(details['control']==record['control'] and details['asset']==c['asset']
+              and details['kind']=='assessment_passed',409)
+        if 'report_ref' in details:
+            # A newer pass is not the report the reviewer saw. Block the
+            # previous proof immediately, including before the next cycle.
+            latest=db.execute('''SELECT at,witness FROM report
+                WHERE plan=? AND control=? AND asset=?''',
+                (plan['id'],record['control'],c['asset'])).fetchone()
+            check(latest and latest['at']==seen==details['observed_at']
+                  and latest['witness']==details['report_ref'],409)
     action = x.action
     state = c['state']
     verifier = c['verifier']
@@ -199,6 +230,8 @@ def decide(db, scope, who, role, x):
         verifier = who
     elif action=='close':
         check(role == 'owner' and state == 'verified' and verifier and (verifier != who), 403)
+        if c['title'].startswith('Assessment / '):
+            require_assessment_review(db,plan['id'],verifier,x)
         check(not db.execute("SELECT 1 FROM operation WHERE incident=? AND (state='uncertain' OR (state IN ('pending','approved') AND expires>?))", (x.case, now())).fetchone(),
             409)
         state = 'closed'

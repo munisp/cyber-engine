@@ -243,9 +243,28 @@ class PreflightTests(unittest.TestCase):
         for key,value in [('production','approved'),('customer_acceptance','accepted'),
                           ('restart_session',200),('receipts_recovered',1),('csrf',200),
                           ('invalid_code',200),('report_printed',1),('coverage',100),
-                          ('score',100),('synthetic_peers',0),('member_denial',200)]:
+                          ('score',100),('synthetic_peers',0),('member_denial',200),
+                          ('stale_closure',200),('replacement_reverified',1)]:
             with self.subTest(key=key):
                 self.data[name]=json.dumps(baseline|{key:value}).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
+
+    def test_rehashed_assessment_review_claims(self):
+        from scripts.preflight import inspect
+        path='evidence/loopback.json'
+        original=self.data[path]
+        for key,value in [('intermediate_gaps',True),('stale_closure',200),
+                          ('stale_verification',200),('unverified_closure',200),
+                          ('verification_reset',1),('runs',3),('review',{})]:
+            with self.subTest(field=key):
+                report=json.loads(original)
+                scan=report['assessments']
+                target=scan if key in ('runs','review') else scan['review']
+                self.assertIn(key,target)
+                target[key]=value
+                self.data[path]=json.dumps(report).encode()
                 self.seal()
                 with self.assertRaises(ValueError):
                     inspect(self.data)

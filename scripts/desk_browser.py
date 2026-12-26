@@ -178,7 +178,7 @@ def exercise(lab, credentials, kc, plan):
                     enrollment=plan,
                     control="access-policy",
                     asset="app",
-                    observed_at=now(),
+                    observed_at=now()-1,
                     result="pass",
                 ),
             )
@@ -191,6 +191,31 @@ def exercise(lab, credentials, kc, plan):
                 )
 
             wait(resolved, "corrective observation", 15)
+            decision(reviewer, "Verify evidence", "verified")
+            # A different passing report arrives during owner review. The
+            # previously verified evidence must be unusable even before a tick.
+            def policy():
+                controls=post(owner, "overview", "harbor", {})[1]["data"]["controls"]
+                return next(i for i in controls if i["control"]=="access-policy")
+
+            prior=policy()
+            require(prior["state"]=="verified", "missing first verification")
+            replacement=now()
+            request(lab, "identity", "assessment-report", dict(
+                enrollment=plan,control="access-policy",asset="app",observed_at=replacement,result="pass"))
+            stale=dict(enrollment=plan,case=prior["case"],action="close",evidence=prior["evidence"])
+            denied=post(owner, "work", "harbor", stale)[0]
+            require(denied==409, "superseded closure accepted")
+
+            def renewed():
+                item=policy()
+                return (item["observed_at"]==replacement and item["result"]=="pass"
+                        and item["state"]=="acknowledged" and item["case"]==prior["case"]
+                        and item["evidence"]!=prior["evidence"] and item["report_ref"]!=prior["report_ref"])
+
+            wait(renewed, "replacement needs review", 15)
+            require(post(owner, "work", "harbor", stale)[0]==409, "old evidence still closes case")
+            click(reviewer, "Overview")
             decision(reviewer, "Verify evidence", "verified")
             decision(owner, "Close case", None)
             require(
@@ -266,6 +291,8 @@ def exercise(lab, credentials, kc, plan):
                 score=doc["summary"]["score"],
                 synthetic_peers=doc["benchmark"]["size"],
                 case="verified then closed",
+                stale_closure=denied,
+                replacement_reverified=True,
                 report_printed=True,
                 scenario_net_usd=details["scenario"]["estimate"]["net_benefit_usd"],
                 production="held",

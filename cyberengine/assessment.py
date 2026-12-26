@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS assessment(
 CREATE TABLE IF NOT EXISTS control_case(
   control TEXT, asset TEXT, incident TEXT, verdict TEXT, last_evidence TEXT,
   PRIMARY KEY(control,asset));
+CREATE INDEX IF NOT EXISTS unknown_reports ON report_history(plan,control,asset,observed DESC)
+  WHERE json_extract(body,'$.result')='unknown';
 CREATE INDEX IF NOT EXISTS scan_timeline ON assessment(plan, generation DESC);
 CREATE INDEX IF NOT EXISTS feed_timeline ON event(source, asset, at);
 """
@@ -120,6 +122,23 @@ def observe(db, cfg, t, who, source, x, at):
     db.execute('UPDATE plan SET due=min(due,?) WHERE id=?', (at+2,plan['id']))
     return {'accepted': True, 'duplicate': False}
 
+def pending_gap(db, plan, control, asset):
+    """Derive the cursor from signed results. Maintenance never consumes a gap."""
+    gap=db.execute("""SELECT observed FROM report_history
+        WHERE plan=? AND control=? AND asset=? AND json_extract(body,'$.result')='unknown'
+        ORDER BY observed DESC LIMIT 1""",(plan,control,asset)).fetchone()
+    if gap is None:
+        return None
+    prior=db.execute("""SELECT json_extract(item.value,'$.observed_at')
+        FROM assessment a, json_each(a.results) item WHERE a.plan=?
+        AND json_extract(item.value,'$.control')=? AND json_extract(item.value,'$.asset')=?
+        AND json_extract(item.value,'$.result')!='deferred'
+        ORDER BY a.generation DESC LIMIT 1""",(plan,control,asset)).fetchone()
+    if prior is None or prior[0] is None or gap[0]>prior[0]:
+        return gap[0]
+    return None
+
+
 def read_signal(db, plan, control, asset, at, consume=True):
     rule = POLICIES[control]
     source = rule['source']
@@ -142,6 +161,10 @@ def read_signal(db, plan, control, asset, at, consume=True):
                 db.execute('UPDATE report SET pending_failure=NULL WHERE plan=? AND asset=? AND control=?',
                            (plan['id'], asset, control))
             result, seen = 'fail', failed_at
+        elif result=='pass':
+            gap=pending_gap(db,plan['id'],control,asset)
+            if gap is not None:
+                result,seen='unknown',gap
     if seen is None:
         return 'unknown', None, 'missing'
     if seen > at or at-seen > rule['max_age']:
@@ -174,9 +197,13 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
     if verdict == 'deferred' or (not live and verdict=='pass'):
         return item
     if live and previous[0]==verdict and previous[4]<=priority:
-        if verdict!='pass' or db.execute(
-            'SELECT 1 FROM assessment a JOIN event e ON a.id=json_extract(e.body,?) WHERE a.plan=? AND e.uid=?',
-            ('$.run',plan['id'],previous[3])).fetchone():
+        if verdict!='pass':
+            return item
+        prior=db.execute('''SELECT e.body FROM assessment a JOIN event e ON a.id=json_extract(e.body,?)
+                            WHERE a.plan=? AND e.uid=?''',('$.run',plan['id'],previous[3])).fetchone()
+        # A repeated poll of the same report is idempotent. A newer report
+        # requires its own evidence and verification, even when both passed.
+        if prior and json.loads(prior[0]).get('report_ref')==item.get('report_ref'):
             return item
     kind = {'unknown':'assessment_gap','fail':'assessment_failed','pass':'assessment_passed'}[verdict]
     uid = digest([t,run_id,control,asset,verdict,observed])
@@ -240,8 +267,15 @@ def cycle(cfg, t, clock=now):
         check(clock() < plan['expires'],409)
         db.execute('INSERT INTO assessment VALUES(?,?,?,?,?)',
                    (run_id,plan['id'],at,generation,canonical(results)))
-        db.execute('UPDATE plan SET generation=?,due=? WHERE id=?',
-                   (generation,at+plan['cadence'],plan['id']))
+        due=at+plan['cadence']
+        for item in results:
+            if 'report_ref' in item and db.execute(
+                    'SELECT 1 FROM report WHERE plan=? AND control=? AND asset=? AND at>?',
+                    (plan['id'],item['control'],item['asset'],item['observed_at'])).fetchone():
+                # A newer report was held behind a failure or gap. Evaluate
+                # it promptly in a separate committed generation.
+                due=min(due,at+2)
+        db.execute('UPDATE plan SET generation=?,due=? WHERE id=?',(generation,due,plan['id']))
         audit(db,cfg,t,'scheduler','assess',digest([run_id,at,results]))
         return results
 

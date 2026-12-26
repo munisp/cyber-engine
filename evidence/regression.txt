@@ -13,14 +13,19 @@ test_reversed_time (legacy.test_defense.DefenseTests.test_reversed_time) ... ok
 test_tenant (legacy.test_defense.DefenseTests.test_tenant) ... ok
 test_times (legacy.test_defense.DefenseTests.test_times) ... ok
 test_audit_rejects_edited_history (tests.test_assessment.ScanSuite.test_audit_rejects_edited_history) ... ok
+test_competing_workers_keep_tenant_gap_cursors_separate (tests.test_assessment.ScanSuite.test_competing_workers_keep_tenant_gap_cursors_separate) ... ok
 test_completed_restore_with_partial_evidence_stays_under_review (tests.test_assessment.ScanSuite.test_completed_restore_with_partial_evidence_stays_under_review) ... ok
 test_concurrent_ticks_and_restart (tests.test_assessment.ScanSuite.test_concurrent_ticks_and_restart) ... ok
 test_config_drift_freezes_plan (tests.test_assessment.ScanSuite.test_config_drift_freezes_plan) ... ok
 test_disabled_and_scope_bounds (tests.test_assessment.ScanSuite.test_disabled_and_scope_bounds) ... ok
+test_edited_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_edited_review_cannot_support_closure) ... ok
+test_failure_then_gap_then_correction (tests.test_assessment.ScanSuite.test_failure_then_gap_then_correction) ... ok
 test_grants_stop_before_file_access (tests.test_assessment.ScanSuite.test_grants_stop_before_file_access) ... ok
 test_incomplete_never_passes (tests.test_assessment.ScanSuite.test_incomplete_never_passes) ... ok
 test_maintenance_suppression (tests.test_assessment.ScanSuite.test_maintenance_suppression) ... ok
 test_metrics_content_negotiation (tests.test_assessment.ScanSuite.test_metrics_content_negotiation) ... ok
+test_missing_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_missing_review_cannot_support_closure) ... ok
+test_new_pass_supersedes_proof_immediately_and_requires_reverification (tests.test_assessment.ScanSuite.test_new_pass_supersedes_proof_immediately_and_requires_reverification) ... ok
 test_pass_requires_verifier_and_owner (tests.test_assessment.ScanSuite.test_pass_requires_verifier_and_owner) ... ok
 test_pause_resume_revoke_expiry (tests.test_assessment.ScanSuite.test_pause_resume_revoke_expiry) ... ok
 test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_change_disables_collection) ... ok
@@ -32,6 +37,8 @@ test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_a
 test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
 test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
+test_unknown_before_pass_survives_maintenance_and_restart (tests.test_assessment.ScanSuite.test_unknown_before_pass_survives_maintenance_and_restart) ... ok
+test_verification_rejects_unbound_query_fields (tests.test_assessment.ScanSuite.test_verification_rejects_unbound_query_fields) ... ok
 test_source_and_reports_are_bound (tests.test_checkpoint.CheckpointTests.test_source_and_reports_are_bound) ... ok
 test_disjoint_roles_and_retirement (tests.test_cti_search.SearchTests.test_disjoint_roles_and_retirement) ... ok
 test_invalid_binding_or_withdrawal_precedes_any_index_access (tests.test_cti_search.SearchTests.test_invalid_binding_or_withdrawal_precedes_any_index_access) ... ok
@@ -88,6 +95,7 @@ test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_cust
 test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_evidence_after_rehash) ... ok
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
+test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_rehashed_assessment_review_claims) ... ok
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
 test_rehashed_console_claims (tests.test_hold.PreflightTests.test_rehashed_console_claims) ... ok
 test_rehashed_custody_claims (tests.test_hold.PreflightTests.test_rehashed_custody_claims) ... ok
@@ -234,6 +242,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 234 tests in 46.595s
+Ran 242 tests in 38.590s
 
 OK

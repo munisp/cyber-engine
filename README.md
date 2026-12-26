@@ -32,7 +32,7 @@ Run `make full` on a provisioned disposable host for the base suite, detection t
 
 [Assessment guide and enrollment workflow](ops/assessments.md) · [Policy catalog](ops/policies.yaml) · [Regression results](evidence/regression.txt)
 
-Owners can enroll specific assets for 23 recurring checks. Nineteen use existing security or inventory reports and four monitor evidence freshness. The service opens review cases, records follow-up evidence and pauses on scope changes. No customer network is contacted. The scheduler runs with the service and defaults to disabled until enrollment.
+Owners can enroll specific assets for 23 recurring checks. Nineteen use existing security or inventory reports and four monitor evidence freshness. The service opens review cases, records follow-up evidence and pauses on scope changes. For report checks, a newer pass requires fresh verification before an open case can close. The worker records an intervening unknown result separately before evaluating recovery. No customer network is contacted. The scheduler runs with the service and defaults to disabled until enrollment.
 
 The [signed queue](ops/signed-queue.md) supports ordered delivery and receipt recovery for 19 completed-report formats.
 

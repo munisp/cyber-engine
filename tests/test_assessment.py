@@ -302,3 +302,115 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(self.cases('summit'),[])
         self.act(plan,'revoke')
         self.request('backup','assessment-report',record,404)
+
+    def test_unknown_before_pass_survives_maintenance_and_restart(self):
+        plan=self.enroll()
+        at=now()
+        self.report(plan,'unknown',at-4)
+        self.report(plan,'pass',at-2)
+        self.request('admin','maintenance',dict(source='identity',expires=at+70))
+        self.assertEqual(self.run_due(plan)[0]['result'],'deferred')
+        cfg=create(self.path).state.cfg
+        gap,=cycle(cfg,'harbor',lambda:at+80)
+        self.assertEqual((gap['result'],gap['observed_at']),('unknown',at-4))
+        self.assertIsNone(cycle(cfg,'harbor',lambda:at+81))
+        fresh,=cycle(cfg,'harbor',lambda:at+82)
+        self.assertEqual((fresh['result'],fresh['observed_at']),('pass',at-2))
+        self.assertEqual(gap['incident'],fresh['incident'])
+        self.assertNotEqual(gap['evidence'],fresh['evidence'])
+        self.assertEqual(len(self.cases()),1)
+        self.assertEqual(self.cases('summit'),[])
+
+    def test_failure_then_gap_then_correction(self):
+        plan=self.enroll()
+        at=now()
+        for i,state in enumerate(('fail','unknown','pass')):
+            self.report(plan,state,at-5+i)
+        results=[self.run_due(plan)[0] for _ in range(3)]
+        self.assertEqual([row['result'] for row in results],['fail','unknown','pass'])
+        self.assertEqual(len({row['incident'] for row in results}),1)
+        self.assertEqual(len({row['report_ref'] for row in results}),3)
+        self.assertEqual(self.run_due(plan)[0]['evidence'],results[-1]['evidence'])
+
+    def verified_report(self):
+        plan=self.enroll()
+        at=now()-10
+        self.report(plan,'fail',at)
+        first=self.run_due(plan)[0]
+        def decide(who,action,row,code=200):
+            return self.request(who,'decision',dict(case=first['incident'],action=action,
+                                basis='policy',evidence=row['evidence']),code)
+        decide('analyst','ack',first)
+        self.report(plan,'pass',at+1)
+        row=self.run_due(plan)[0]
+        decide('reviewer','verify',row)
+        return plan,at,row,decide
+
+    def test_new_pass_supersedes_proof_immediately_and_requires_reverification(self):
+        plan,at,prior,decide=self.verified_report()
+        self.assertTrue(self.report(plan,'pass',at+1)['duplicate'])
+        self.assertEqual(self.run_due(plan)[0]['evidence'],prior['evidence'])
+        self.assertEqual(self.cases()[0]['state'],'verified')
+        self.report(plan,'pass',at+2)
+        decide('owner','close',prior,409)
+        current=self.run_due(plan)[0]
+        self.assertNotEqual(current['evidence'],prior['evidence'])
+        self.assertEqual(self.cases()[0]['state'],'acknowledged')
+        decide('reviewer','verify',prior,409)
+        decide('owner','close',current,403)
+        decide('reviewer','verify',current)
+        self.assertEqual(decide('owner','close',current)['state'],'closed')
+
+    def test_edited_review_cannot_support_closure(self):
+        _,_,row,decide=self.verified_report()
+        with txn(self.cfg,'harbor') as db:
+            db.execute("""UPDATE review SET body=json_set(body,'$.basis','telemetry')
+                          WHERE incident=? AND json_extract(body,'$.action')='verify'""",(row['incident'],))
+        decide('owner','close',row,409)
+
+    def test_missing_review_cannot_support_closure(self):
+        _,_,row,decide=self.verified_report()
+        with txn(self.cfg,'harbor') as db:
+            removed=db.execute("DELETE FROM review WHERE incident=? AND json_extract(body,'$.action')='verify'",
+                               (row['incident'],))
+            self.assertEqual(removed.rowcount,1)
+        decide('owner','close',row,409)
+
+    def test_competing_workers_keep_tenant_gap_cursors_separate(self):
+        a=self.enroll()
+        b=self.enroll(tenant='summit')
+        at=now()
+        self.report(a,'unknown',at-3)
+        self.report(a,'pass',at-2)
+        self.report(b,'pass',at-2,t='summit')
+        fresh_cfg=create(self.path).state.cfg
+
+        def tick(tenant):
+            return cycle(fresh_cfg,tenant,lambda: at+10)
+
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            left,right,other=pool.map(tick,['harbor','harbor','summit'])
+        self.assertEqual(sum(r is not None for r in (left,right)),1)
+        gap,=left or right
+        self.assertEqual(gap['result'],'unknown')
+        self.assertEqual(other[0]['result'],'pass')
+        self.assertIsNone(other[0]['incident'])
+        recovered,=cycle(fresh_cfg,'harbor',lambda:at+12)
+        self.assertEqual((recovered['result'],recovered['incident']),('pass',gap['incident']))
+        self.assertNotEqual(recovered['report_ref'],other[0]['report_ref'])
+        self.assertIsNone(cycle(fresh_cfg,'summit',lambda:at+12))
+        self.assertEqual(self.cases('summit'),[])
+
+    def test_verification_rejects_unbound_query_fields(self):
+        plan=self.enroll()
+        at=now()
+        self.report(plan,'fail',at-3)
+        first=self.run_due(plan)[0]
+        self.request('analyst','decision',dict(case=first['incident'],action='ack',
+                    evidence=first['evidence'],basis='policy'))
+        self.report(plan,'pass',at-2)
+        row=self.run_due(plan)[0]
+        body=dict(case=row['incident'],action='verify',basis='policy',evidence=row['evidence'])
+        self.request('reviewer','decision?asset=app',body,422)
+        self.assertEqual(self.cases()[0]['state'],'acknowledged')
+        self.assertEqual(self.request('reviewer','decision',body)['state'],'verified')

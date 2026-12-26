@@ -228,10 +228,34 @@ def run(root):
         require(initial['database-reporting']['reason']=='missing','missing telemetry')
         require(initial['network-reporting']['result']=='pass','network continuity')
         require(api('analyst','assessment-status',t='summit')['state']=='disabled','wrong tenant activated')
-        require(publish_input('access-policy',{'result':True},now())['accepted'],'policy recheck')
-        after, latest = await_result(lambda x:x['access-policy']['result']=='pass')
+        # An undefined decision followed immediately by a correction must
+        # survive as a separately reviewed observation in the run history.
+        stamp=now()-3
+        require(publish_input('access-policy',{},stamp)['accepted'],'undefined policy')
+        require(publish_input('access-policy',{'result':True},stamp+1)['accepted'],'policy recheck')
+        corrected, results=await_result(lambda x:x['access-policy']['result']=='pass')
+        proof=results['access-policy']
+        history=api('reviewer','assessment-history')
+        gaps=[item for run in history if run['plan']==binding and run['generation']<corrected['generation']
+              for item in run['results'] if item['control']=='access-policy'
+              and item['observed_at']==stamp and item['result']=='unknown' and item['reason']=='reported']
+        require(len(gaps)==1 and gaps[0]['incident']==proof['incident'] and
+                gaps[0]['report_ref']!=proof['report_ref'],'missing intermediate gap')
+        def decide(actor,action,item,code=200):
+            return api(actor,'decision',dict(action=action,case=item['incident'],
+                       evidence=item['evidence'],basis='policy'),expect=code)
+        decide('analyst','ack',proof)
+        decide('reviewer','verify',proof)
+        require(publish_input('access-policy',{'result':True},stamp+2)['accepted'],'replacement report')
+        decide('owner','close',proof,409)
+        after,latest=await_result(lambda x:x['access-policy']['observed_at']==stamp+2)
+        updated=latest['access-policy']
+        require(updated['evidence']!=proof['evidence'] and updated['report_ref']!=proof['report_ref']
+                and updated['incident']==proof['incident'],'proof not replaced')
+        decide('owner','close',updated,403)
+        decide('reviewer','verify',proof,409)
         record=api('analyst','case?id='+latest['access-policy']['incident'])
-        require(record['case']['state']!='closed','unexpected auto-closure')
+        require(record['case']['state']=='acknowledged' and record['case']['verifier'] is None,'verification not reset')
         overview=api('reviewer','assessment-overview')
         require(len(overview['checks'])==len(initial) and overview['awaiting_review']==1,'review queue')
         image=next(r for r in overview['checks'] if r['control']=='image-inventory')
@@ -254,6 +278,8 @@ def run(root):
                      signed_extracts=len(signers),modified_export_rejected=True,duplicate_recognized=True,profiles=sorted(observations),checks=len(initial),
                      first={k:v['result'] for k,v in initial.items()},
                      runs=after['generation'],retest=latest['access-policy']['result'],
+                     review=dict(intermediate_gaps=len(gaps),stale_closure=409,stale_verification=409,
+                                 unverified_closure=403,verification_reset=True),
                      human_review_required=True,revoked=True,other_tenant='disabled')
         # These are local evidence reviews only. Even a complete set cannot lift a gate.
         release = api('owner','release-status')

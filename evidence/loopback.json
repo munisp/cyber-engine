@@ -169,8 +169,15 @@
       "storage-reporting": "pass",
       "workload-policy": "unknown"
     },
-    "runs": 2,
+    "runs": 4,
     "retest": "pass",
+    "review": {
+      "intermediate_gaps": 1,
+      "stale_closure": 409,
+      "stale_verification": 409,
+      "unverified_closure": 403,
+      "verification_reset": true
+    },
     "human_review_required": true,
     "revoked": true,
     "other_tenant": "disabled"
@@ -202,12 +209,13 @@
   "live_vendor_services": [],
   "paired_rules": 4,
   "metrics": {
-    "events": 33,
-    "event_bytes": 11995,
-    "p95_seconds": 22,
+    "events": 35,
+    "event_bytes": 12992,
+    "p95_seconds": 21,
     "by_state": {
+      "acknowledged": 1,
       "closed": 1,
-      "open": 33
+      "open": 32
     },
     "p1_ack_missed": 0,
     "pending": 0
@@ -225,7 +233,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.00034,
+    "restore_seconds": 0.000529,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -256,7 +264,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "0922d90b2705ed8644c09f72f17a52976dc96ba0f8cf3161fb4f5637a33016ac",
+    "scope_version": "76b5b04cfdbf7b69fc6dc4b9badd2ad39839ecdd7b7f24a263f9db4152d6082b",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -265,7 +273,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 91.29,
+    "p95_ms": 91.06,
     "errors": 0
   }
 }

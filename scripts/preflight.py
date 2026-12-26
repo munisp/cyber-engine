@@ -171,6 +171,7 @@ def check_console(report):
                   accounts=5,invalid_code=401,csrf=403,tenant_denial=403,member_denial=403,
                   withdrawal=403,stale_withdrawal=409,logout=401,restart_session=401,
                   receipts_recovered=2,case='verified then closed',report_printed=True,
+                  stale_closure=409,replacement_reverified=True,
                   capabilities=len(LINKS),checks=len(POLICIES),packages=4,synthetic_peers=24,
                   coverage=round(100*19/23,1),score=54.5,scenario_net_usd=500,
                   production='held',customer_acceptance='pending')
@@ -214,6 +215,10 @@ def inspect(files):
     require(assessments['additional_extracts']==expected and assessments['checks']==23 and
             assessments['duplicate_recognized'] is True and assessments['retest']=='pass' and
             all(assessments['first'][name]==result for name,result in expected.items()))
+    review=dict(intermediate_gaps=1,stale_closure=409,stale_verification=409,
+                unverified_closure=403,verification_reset=True)
+    require(json.dumps(assessments.get('review'),sort_keys=True)==json.dumps(review,sort_keys=True))
+    require(type(assessments['runs']) is int and assessments['runs']>=4)
     overview=assessments['overview']
     after=assessments['first']|{'access-policy':assessments['retest']}
     require(set(after)==set(POLICIES) and assessments['first']['access-policy']=='fail')

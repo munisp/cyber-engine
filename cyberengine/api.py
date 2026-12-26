@@ -185,6 +185,9 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     if op == 'assist':
         return suggest(db, cid)
     if op == 'decision':
+        # Verification receipts are reconstructed from the exact decision.
+        if x.action=='verify':
+            check(not q,422)
         if x.action == 'correct':
             check(x.basis in ('identity', 'runtime', 'network', 'storage'))
         if x.action in ('verify','false_positive','close'):
