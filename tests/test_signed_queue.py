@@ -527,3 +527,87 @@ class Intake(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.send()
         self.assertEqual(self.entries()[0][1:],(None,None))
+
+    def assert_journal_blocked(self):
+        from scripts.signed_queue import JournalChanged,read_file
+        def guarded(path,limit):
+            self.assertNotEqual(path.parent,self.inbox,'report opened after journal damage')
+            return read_file(path,limit)
+        with patch('scripts.signed_queue.read_file',guarded),patch.object(self.c,'post') as post:
+            with self.assertRaises(JournalChanged):
+                self.send()
+            post.assert_not_called()
+
+    def test_changed_interior_receipt_stops_before_next_input(self):
+        prior=self.issue()
+        self.send()
+        head=self.issue(2,previous=prior)
+        self.send()
+        self.issue(3,previous=head)
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('UPDATE delivery SET duplicate=1 WHERE seq=1')
+        self.assert_journal_blocked()
+        self.assertEqual(len(self.entries()),2)
+
+    def test_lost_pending_reservation_cannot_be_replaced(self):
+        self.issue()
+        self.lost_receipt()
+        archive=self.seal_batch(pending=True)
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('DELETE FROM delivery')
+        self.assert_journal_blocked()
+        self.state=custody.recover(*self.pending_args(archive),self.state.parent,pending=True)
+        self.assertEqual(self.send(),dict(state='duplicate',sequence=1))
+
+    def test_missing_or_truncated_database_cannot_auto_initialize(self):
+        self.issue()
+        self.send()
+        path=self.state/'delivery.sqlite'
+        path.unlink()
+        self.assert_journal_blocked()
+        self.assertFalse(path.exists())
+        self.write(path,b'')
+        self.assert_journal_blocked()
+
+    def test_swapped_or_lost_journal_marker(self):
+        self.issue()
+        self.send()
+        marker=self.state/'journal.id'
+        expected=marker.read_bytes()
+        self.write(marker,b'f'*64)
+        self.assert_journal_blocked()
+        marker.unlink()
+        self.assert_journal_blocked()
+        self.write(marker,expected)
+        self.assertEqual(self.send(),dict(state='waiting',sequence=2))
+
+    def test_rollback_preserves_guard_and_trigger_removal_blocks(self):
+        prior=self.issue()
+        self.send()
+        self.issue(2,previous=prior)
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db:
+            db.execute('DELETE FROM delivery')
+            db.rollback()
+        self.assertEqual(self.send(),dict(state='accepted',sequence=2))
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('DROP TRIGGER invalidate_delete')
+        self.assert_journal_blocked()
+
+    def test_legacy_journal_requires_signed_recovery(self):
+        prior=self.issue()
+        self.send()
+        # Recreate just the original eight-column table in a private folder.
+        old=self.state
+        self.state=old.parent/'legacy'
+        self.state.mkdir(mode=0o700)
+        path=self.state/'delivery.sqlite'
+        self.write(path,b'')
+        with closing(sqlite3.connect(old/'delivery.sqlite')) as src, closing(sqlite3.connect(path)) as dst, dst:
+            dst.execute(src.execute("SELECT sql FROM sqlite_schema WHERE name='delivery'").fetchone()[0])
+            dst.executemany('INSERT INTO delivery VALUES(?,?,?,?,?,?,?,?)',src.execute('SELECT * FROM delivery'))
+        self.assert_journal_blocked()
+        archive=self.seal_batch()
+        self.state=custody.recover(*self.pending_args(archive),old.parent)
+        self.issue(2,previous=prior)
+        self.assertEqual(self.send(),dict(state='accepted',sequence=2))
+        self.assertEqual(len(self.entries()),2)

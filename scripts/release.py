@@ -4,6 +4,29 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+def check_source(name, data):
+    """Reject common private staging artifacts even when force-added to Git."""
+    path=Path(name.lower())
+    if (path.name=='journal.id' or '.sqlite' in path.name or
+            (len(path.stem)==8 and path.stem.isdecimal() and path.suffix in ('.json','.sig')) or
+            path.suffix in {'.pem','.key','.token','.db','.backup','.jwt','.log','.env'} or
+            path.name=='.env' or path.name.startswith('.env.') or
+            data.startswith(b'SQLite format 3\x00') or b'-----BEGIN ' + b'PRIVATE KEY-----' in data):
+        raise ValueError('private material')
+    if data.lstrip().startswith(b'{'):
+        try:
+            doc=json.loads(data)
+        except (UnicodeError,json.JSONDecodeError):
+            return
+        if isinstance(doc,dict):
+            body=doc.get('body')
+            if (isinstance(body,dict) and body.get('purpose') in (
+                    'cyber-engine/producer-batch/v1','cyber-engine/interrupted-delivery/v1',
+                    'cyber-engine/delivery-backup/v1') or
+                    {'tenant','enrollment','asset','control','sequence','previous','report'}<=doc.keys()):
+                raise ValueError('private queue evidence')
+
+
 def contents(root):
     tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\x00')
     if not tracked[0]:
@@ -11,17 +34,18 @@ def contents(root):
     files = {}
     for k in sorted(filter(bool,tracked)):
         p = root / k
-        if p.is_symlink() or p.suffix in {'.pem', '.key', '.token', '.db', '.backup', '.jwt'} or (not p.is_file()):
+        if p.is_symlink() or not p.is_file():
             raise ValueError('invalid source entry')
         data = p.read_bytes()
-        if b'-----BEGIN ' + b'PRIVATE KEY-----' in data:
-            raise ValueError('private material')
+        check_source(k,data)
         files[k] = data
     return files
 
 def build(files, out, key):
     if not files:
         raise ValueError('empty release')
+    for name,data in files.items():
+        check_source(name,data)
     with zipfile.ZipFile(out,'x',zipfile.ZIP_DEFLATED) as z:
         for name,data in sorted(files.items()):
             info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))

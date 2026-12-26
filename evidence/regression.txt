@@ -101,6 +101,7 @@ test_rehashed_console_claims (tests.test_hold.PreflightTests.test_rehashed_conso
 test_rehashed_custody_claims (tests.test_hold.PreflightTests.test_rehashed_custody_claims) ... ok
 test_rehashed_dashboard_and_signature_overclaims (tests.test_hold.PreflightTests.test_rehashed_dashboard_and_signature_overclaims) ... ok
 test_rehashed_failed_regression (tests.test_hold.PreflightTests.test_rehashed_failed_regression) ... ok
+test_rehashed_journal_damage_claims (tests.test_hold.PreflightTests.test_rehashed_journal_damage_claims) ... ok
 test_rehashed_member_scope_and_coverage (tests.test_hold.PreflightTests.test_rehashed_member_scope_and_coverage) ... ok
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
 test_rehashed_queue_claims (tests.test_hold.PreflightTests.test_rehashed_queue_claims) ... ok
@@ -154,6 +155,8 @@ test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
 test_duplicates_omissions_and_renames_fail (tests.test_regression_inventory.RegressionEvidence.test_duplicates_omissions_and_renames_fail) ... ok
 test_matches_qualified_names_without_import (tests.test_regression_inventory.RegressionEvidence.test_matches_qualified_names_without_import) ... ok
 test_new_or_shadowed_test_invalidates_old_record (tests.test_regression_inventory.RegressionEvidence.test_new_or_shadowed_test_invalidates_old_record) ... ok
+test_force_added_queue_material_stops_inventory (tests.test_release.SignedRelease.test_force_added_queue_material_stops_inventory) ... ok
+test_private_delivery_state_cannot_be_packaged (tests.test_release.SignedRelease.test_private_delivery_state_cannot_be_packaged) ... ok
 test_rollback (tests.test_release.SignedRelease.test_rollback) ... ok
 test_append_and_whole_chain_rollback (tests.test_resilience.Anchors.test_append_and_whole_chain_rollback) ... ok
 test_wrong_scope_signer_and_changed_payload (tests.test_resilience.Anchors.test_wrong_scope_signer_and_changed_payload) ... ok
@@ -206,6 +209,7 @@ test_rate_boundary (tests.test_service.Platform.test_rate_boundary) ... ok
 test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 test_all_profiles_and_data_minimization (tests.test_signed_queue.Intake.test_all_profiles_and_data_minimization) ... ok
+test_changed_interior_receipt_stops_before_next_input (tests.test_signed_queue.Intake.test_changed_interior_receipt_stops_before_next_input) ... ok
 test_cli_requires_explicit_pending_mode (tests.test_signed_queue.Intake.test_cli_requires_explicit_pending_mode) ... ok
 test_committed_pending_tail_requires_fresh_receipt (tests.test_signed_queue.Intake.test_committed_pending_tail_requires_fresh_receipt) ... ok
 test_custodian_cannot_override_producer_or_ledger (tests.test_signed_queue.Intake.test_custodian_cannot_override_producer_or_ledger) ... ok
@@ -214,6 +218,9 @@ test_custody_cli_offline_roundtrip (tests.test_signed_queue.Intake.test_custody_
 test_denial_between_reservation_and_submit (tests.test_signed_queue.Intake.test_denial_between_reservation_and_submit) ... ok
 test_deny_before_read (tests.test_signed_queue.Intake.test_deny_before_read) ... ok
 test_interruption_does_not_allow_pending_substitution (tests.test_signed_queue.Intake.test_interruption_does_not_allow_pending_substitution) ... ok
+test_legacy_journal_requires_signed_recovery (tests.test_signed_queue.Intake.test_legacy_journal_requires_signed_recovery) ... ok
+test_lost_pending_reservation_cannot_be_replaced (tests.test_signed_queue.Intake.test_lost_pending_reservation_cannot_be_replaced) ... ok
+test_missing_or_truncated_database_cannot_auto_initialize (tests.test_signed_queue.Intake.test_missing_or_truncated_database_cannot_auto_initialize) ... ok
 test_order_gap_chain_and_time (tests.test_signed_queue.Intake.test_order_gap_chain_and_time) ... ok
 test_pending_binding_and_expiry_checked_separately (tests.test_signed_queue.Intake.test_pending_binding_and_expiry_checked_separately) ... ok
 test_pending_cannot_hide_a_gap_or_replace_ledger_witness (tests.test_signed_queue.Intake.test_pending_cannot_hide_a_gap_or_replace_ledger_witness) ... ok
@@ -224,8 +231,10 @@ test_reauthorization_and_key_change (tests.test_signed_queue.Intake.test_reautho
 test_recovery_requires_receipts_and_preserves_prior_state (tests.test_signed_queue.Intake.test_recovery_requires_receipts_and_preserves_prior_state) ... ok
 test_relinked_interior_packet_cannot_be_sealed (tests.test_signed_queue.Intake.test_relinked_interior_packet_cannot_be_sealed) ... ok
 test_reserved_tail_needs_live_grant_and_unchanged_packet (tests.test_signed_queue.Intake.test_reserved_tail_needs_live_grant_and_unchanged_packet) ... ok
+test_rollback_preserves_guard_and_trigger_removal_blocks (tests.test_signed_queue.Intake.test_rollback_preserves_guard_and_trigger_removal_blocks) ... ok
 test_signature_and_link_protection (tests.test_signed_queue.Intake.test_signature_and_link_protection) ... ok
 test_signed_wrong_scope_and_shape (tests.test_signed_queue.Intake.test_signed_wrong_scope_and_shape) ... ok
+test_swapped_or_lost_journal_marker (tests.test_signed_queue.Intake.test_swapped_or_lost_journal_marker) ... ok
 test_two_workers (tests.test_signed_queue.Intake.test_two_workers) ... ok
 test_untrusted_response_cannot_advance_cursor (tests.test_signed_queue.Intake.test_untrusted_response_cannot_advance_cursor) ... ok
 test_approval_requires_fresh_identity_and_mfa (tests.test_stakeholders.Stakeholders.test_approval_requires_fresh_identity_and_mfa) ... ok
@@ -242,6 +251,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 242 tests in 38.590s
+Ran 251 tests in 43.001s
 
 OK

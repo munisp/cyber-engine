@@ -8,7 +8,7 @@ import subprocess
 import sys
 from contextlib import closing
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from scripts.signed_queue import step,GENESIS
+from scripts.signed_queue import step,GENESIS,JournalChanged
 from scripts.receipt_review import reconcile
 from scripts import queue_custody as custody
 from hashlib import sha256
@@ -91,10 +91,33 @@ def exercise(lab,home,service,control,asset,expected):
             rows=db.execute('SELECT seq,observation,receipt,duplicate FROM delivery').fetchall()
         require(len(rows)==1 and rows[0][:2]==(1,digest(report)),'local observation digest')
         return rows[0][2:]
-    def resume():
+    def resume(journal=None):
         with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
                           trust_env=False,timeout=10) as client:
-            return step(client,binding,token,pin,inbox,state)
+            return step(client,binding,token,pin,inbox,journal or state)
+
+    rejected=[]
+    def check_damage(label,statement):
+        # Work on an isolated copy of the recovered journal. The grant
+        # remains live, so an authorization error cannot satisfy this test.
+        damaged=lab.root/('damaged-'+label)
+        damaged.mkdir(mode=0o700)
+        (damaged/'journal.id').write_bytes((state/'journal.id').read_bytes())
+        with closing(sqlite3.connect(state/'delivery.sqlite')) as source, \
+                closing(sqlite3.connect(damaged/'delivery.sqlite')) as target:
+            source.backup(target)
+            if statement:
+                with target:
+                    require(target.execute(statement).rowcount==1,'unexercised journal change')
+        if statement is None:
+            (damaged/'delivery.sqlite').unlink()
+        try:
+            resume(damaged)
+        except JournalChanged:
+            rejected.append(label)
+        else:
+            raise RuntimeError('relay advanced a damaged journal')
+
     custodian=Ed25519PrivateKey.generate()
     public=signer.public_key().public_bytes_raw()
     interruptions=[]
@@ -122,6 +145,11 @@ def exercise(lab,home,service,control,asset,expected):
         interruptions.append(dict(child_exit=crash.returncode,server=mark['status'],history_rows=count,
                                   pending_preserved=True))
         lab.engine()
+        if status=='reserved':
+            check_damage('lost_reservation','DELETE FROM delivery WHERE seq=1')
+        else:
+            check_damage('invented_receipt',
+                         "UPDATE delivery SET receipt=lower(hex(zeroblob(32))),duplicate=0 WHERE seq=1")
     require(resume()==dict(state='duplicate',sequence=1),'duplicate not reconciled')
     tag,duplicate=pending()
     require(duplicate==1 and tag,'no durable receipt')
@@ -138,6 +166,8 @@ def exercise(lab,home,service,control,asset,expected):
     state=custody.recover(load(lab.path),binding,public,custodian.public_key().public_bytes_raw(),
         json.loads(archive.read_bytes()),expected_digest,lab.root)
     require(pending()==(tag,1),'restored receipt mismatch')
+    check_damage('changed_duplicate','UPDATE delivery SET duplicate=0 WHERE seq=1')
+    check_damage('lost_database',None)
     next_item=resume()
     require(next_item==dict(state='waiting',sequence=2),'journal did not advance')
     require(forward()==dict(accepted=False,duplicate=True),'durable replay')
@@ -176,7 +206,7 @@ def exercise(lab,home,service,control,asset,expected):
     return dict(provider=facts,scheduled=True,control=control,result=report['result'],review_cases=len(cases),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
                 revoked_grant=403,revoked_report=404,audit_verified=True,
-                signed_queue=dict(interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
+                signed_queue=dict(journal_rejections=rejected,interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
                     reconciled='duplicate',history_rows=len(stored),receipt_linked=checked==1,
                     revoked_before_read=True,restored_sequence=next_item['sequence'],
                     restored_receipt=pending()==(tag,1)))

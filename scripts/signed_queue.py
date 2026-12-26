@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import ssl
 import sys
@@ -57,10 +58,53 @@ def grant(client,binding,token):
     return auth
 
 
+class JournalChanged(ValueError):
+    """Local journal continuity was lost. Stop and reconcile offline."""
+
+
+# Each SQL write invalidates the cursor in the same transaction. Only the
+# reservation, receipt and verified recovery paths may commit a new cursor.
+# This detects accidental edits, not a privileged rewrite of both tables.
+DELIVERY = """CREATE TABLE delivery(
+    seq INTEGER PRIMARY KEY, binding TEXT NOT NULL, previous TEXT NOT NULL,
+    fingerprint TEXT UNIQUE NOT NULL, observation TEXT NOT NULL, stamp INTEGER NOT NULL,
+    receipt TEXT UNIQUE, duplicate INTEGER)"""
+INSTANCE = 'CREATE TABLE instance(id TEXT PRIMARY KEY NOT NULL)'
+GUARD = 'CREATE TABLE progress(id INTEGER PRIMARY KEY CHECK(id=1), head TEXT NOT NULL)'
+TRIGGERS = tuple(
+    f'CREATE TRIGGER invalidate_{verb} AFTER {verb} ON delivery BEGIN DELETE FROM progress; END'
+    for verb in ('insert','update','delete'))
+
+
+def checkpoint(db, row):
+    check(db.in_transaction)
+    db.execute('INSERT INTO progress VALUES(1,?)',(digest(row),))
+
+
+def cursor(db):
+    """Check the journal under the same write lock used to advance it."""
+    check(db.in_transaction)
+    schema=db.execute("""SELECT sql FROM sqlite_schema
+                         WHERE type IN ('table','trigger','view') AND name NOT LIKE 'sqlite_%'""")
+    if {sql for sql, in schema} != {DELIVERY,INSTANCE,GUARD,*TRIGGERS}:
+        raise JournalChanged('Unexpected or legacy journal schema')
+    last=db.execute('SELECT * FROM delivery ORDER BY seq DESC LIMIT 1').fetchone()
+    if db.execute('SELECT id,head FROM progress').fetchall()!=[(1,digest(last))]:
+        raise JournalChanged('Journal changed outside the relay')
+    return last
+
+
 def connect(folder):
     private(folder)
     dbfile=folder/'delivery.sqlite'
-    fd=os.open(dbfile,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    marker=folder/'journal.id'
+    flags=os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK
+    if not marker.exists():
+        flags|=os.O_CREAT
+    try:
+        fd=os.open(dbfile,flags,0o600)
+    except FileNotFoundError:
+        raise JournalChanged('Missing database for existing journal') from None
     try:
         meta=os.fstat(fd)
         check(dbfile.is_file() and meta.st_nlink==1 and meta.st_uid==os.geteuid()
@@ -68,11 +112,39 @@ def connect(folder):
     finally:
         os.close(fd)
     db=sqlite3.connect(dbfile,timeout=12)
-    db.execute('PRAGMA synchronous=FULL')
-    db.execute('''CREATE TABLE IF NOT EXISTS delivery(
-        seq INTEGER PRIMARY KEY, binding TEXT NOT NULL, previous TEXT NOT NULL,
-        fingerprint TEXT UNIQUE NOT NULL, observation TEXT NOT NULL, stamp INTEGER NOT NULL,
-        receipt TEXT UNIQUE, duplicate INTEGER)''')
+    try:
+        db.execute('PRAGMA trusted_schema=OFF')
+        db.execute('PRAGMA synchronous=FULL')
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            if not db.execute('SELECT 1 FROM sqlite_schema LIMIT 1').fetchone():
+                # Serialize creation with the first writer. Never silently
+                # reset a previously initialized relay to sequence one.
+                if marker.exists() or marker.is_symlink():
+                    raise JournalChanged('Empty database for existing journal')
+                for statement in (DELIVERY,INSTANCE,GUARD,*TRIGGERS):
+                    db.execute(statement)
+                instance=secrets.token_hex(32)
+                db.execute('INSERT INTO instance VALUES(?)',(instance,))
+                checkpoint(db,None)
+                # An interrupted initialization fails closed before any
+                # source read. Persist the marker before committing SQLite.
+                with os.fdopen(os.open(marker,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as f:
+                    f.write(instance.encode())
+                    f.flush()
+                    os.fsync(f.fileno())
+                directory=os.open(folder,os.O_DIRECTORY|os.O_NOFOLLOW|os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+            cursor(db)
+            if not marker.exists() or db.execute('SELECT id FROM instance').fetchall()!=[
+                    (read_file(marker,64).decode('ascii'),)]:
+                raise JournalChanged('Journal identity mismatch')
+    except BaseException:
+        db.close()
+        raise
     return db
 
 
@@ -107,7 +179,7 @@ def step(client,binding,token,pin,inbox,state):
         # Serialize selection and reservation. A process can die after the server commits.
         with db:
             db.execute('BEGIN IMMEDIATE')
-            last=db.execute('SELECT * FROM delivery ORDER BY seq DESC LIMIT 1').fetchone()
+            last=cursor(db)
             if last and last[1]!=scope:
                 raise PermissionError('Different queue scope')
             pending=last and last[6] is None
@@ -134,10 +206,12 @@ def step(client,binding,token,pin,inbox,state):
             else:
                 check(not last or stamp>last[5])
                 db.execute('INSERT INTO delivery VALUES(?,?,?,?,?,?,NULL,NULL)',entry)
+                checkpoint(db,(*entry,None,None))
         # Keep the writer lock until the scoped API receipt commits. Re-read the
         # reservation because a concurrent worker may already have reconciled it.
         with db:
             db.execute('BEGIN IMMEDIATE')
+            cursor(db)
             current=db.execute('SELECT * FROM delivery WHERE seq=?',(seq,)).fetchone()
             check(current and current[:6]==entry)
             if current[6] is not None:
@@ -149,6 +223,7 @@ def step(client,binding,token,pin,inbox,state):
             check(set(ack)=={'accepted','duplicate'} and type(ack['accepted']) is bool
                   and type(ack['duplicate']) is bool and ack['accepted']!=ack['duplicate'])
             db.execute('UPDATE delivery SET receipt=?,duplicate=? WHERE seq=?',(tag,int(ack['duplicate']),seq))
+            checkpoint(db,(*entry,tag,int(ack['duplicate'])))
         return dict(state='duplicate' if ack['duplicate'] else 'accepted',sequence=seq)
 
 
@@ -180,6 +255,8 @@ def main():
                     sys.exit('Delivery unavailable. Resume with the same binding and journal.')
                 time.sleep(min(3600,opts.every*2**failures))
                 continue
+            except JournalChanged:
+                sys.exit('Journal changed or predates continuity checks. Stop and verify signed recovery evidence.')
             except (InvalidSignature,httpx.HTTPError,OSError,ValueError,KeyError,TypeError,
                     AttributeError,RecursionError,OverflowError,sqlite3.Error):
                 sys.exit('Intake stopped. Review grant, input sequence, signature and receipt.')

@@ -1,8 +1,10 @@
 """Two concurrent local signed-report queues with an API restart and offline journal recovery."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from hashlib import sha256
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +16,7 @@ from cyberengine.stage import issue,write_private
 from cyberengine.store import canonical,load,now,txn,verify
 from scripts import queue_custody as custody
 from scripts.lab import Lab,require
-from scripts.signed_queue import GENESIS,step
+from scripts.signed_queue import GENESIS,JournalChanged,step
 
 TENANTS=('harbor','summit')
 HALF=32
@@ -54,7 +56,7 @@ class Source:
     def send(self):
         return step(self.lab.client,self.binding,self.token,self.pin,self.inbox,self.state)
 
-    def batch(self):
+    def batch(self,before_interrupt=None):
         for _ in range(HALF):
             seq=len(self.packets)+1
             packet=canonical(dict(tenant=self.tenant,enrollment=self.binding[1],control='access-policy',
@@ -65,6 +67,8 @@ class Source:
             write_private(self.inbox/f'{seq:08d}.sig',signature)
             write_private(self.inbox/f'{seq:08d}.json',packet)
             if seq==HALF+1:
+                if before_interrupt:
+                    before_interrupt()
                 self.interrupt()
             else:
                 require(self.send()==dict(state='accepted',sequence=seq),'ordered delivery')
@@ -126,6 +130,38 @@ class Source:
             return len(rows)
 
 
+def isolate_damage(blocked,peer,archive):
+    """Both queues have 32 receipts and the first queue has report 33 ready."""
+    cfg=load(blocked.lab.path)
+    with closing(sqlite3.connect(blocked.state/'delivery.sqlite')) as db,db:
+        changed=db.execute('DELETE FROM delivery WHERE seq=?',(HALF//2,))
+        require(changed.rowcount==1,'interior receipt not removed')
+    try:
+        blocked.send()
+    except JournalChanged:
+        pass
+    else:
+        raise RuntimeError('damaged relay accepted next report')
+    try:
+        custody.seal(cfg,blocked.binding,blocked.public,archive[0]['body']['manifest'],
+                     blocked.state,blocked.custodian)
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError('damaged journal could be sealed')
+    # Require an independently advancing peer while the damaged relay is stopped.
+    peer.batch()
+    peer_count=peer.check_history()
+    with txn(cfg,blocked.tenant,False) as db:
+        verify(db,cfg,blocked.tenant)
+        count=db.execute('SELECT count(*) FROM report_history').fetchone()[0]
+        require(count==HALF,'damaged relay changed server history')
+    blocked.state.rename(blocked.folder/'damaged')
+    blocked.state=custody.recover(cfg,blocked.binding,blocked.public,blocked.second,*archive,blocked.folder)
+    return dict(tenant=blocked.tenant,missing_sequence=HALF//2,server_rows=count,
+                peer_rows=peer_count,delivery_blocked=True,seal_blocked=True)
+
+
 def exercise(lab):
     lab.engine()
     lab.client.base_url=lab.api
@@ -137,7 +173,9 @@ def exercise(lab):
         lab.engine()
         lab.client.base_url=lab.api
         cursors=[feed.restore(a) for feed,a in zip(feeds,archives,strict=True)]
-        list(pool.map(Source.batch,feeds))
+    damage=[]
+    feeds[0].batch(lambda:damage.append(isolate_damage(feeds[0],feeds[1],archives[0])))
+    incident,=damage
     stats={}
     for i,feed in enumerate(feeds):
         cfg=load(lab.path)
@@ -162,7 +200,7 @@ def exercise(lab):
             interruption=feed.recovery,
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,
             revoked_before_read=True,post_revocation_review='metadata only')
-    return dict(scope='isolated synthetic HTTPS',api_restarts=1,tenants=stats,production='held',
+    return dict(scope='isolated synthetic HTTPS',api_restarts=1,tenants=stats,journal_damage=incident,production='held',
                 independent_custody=False,customer_acceptance='pending')
 
 

@@ -2,6 +2,14 @@
   "api_restarts": 1,
   "customer_acceptance": "pending",
   "independent_custody": false,
+  "journal_damage": {
+    "delivery_blocked": true,
+    "missing_sequence": 16,
+    "peer_rows": 64,
+    "seal_blocked": true,
+    "server_rows": 32,
+    "tenant": "harbor"
+  },
   "production": "held",
   "scope": "isolated synthetic HTTPS",
   "tenants": {

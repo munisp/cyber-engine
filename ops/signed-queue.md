@@ -17,6 +17,18 @@ python3 -m scripts.signed_queue harbor "$PLAN" host-configuration app \
 
 The worker checks the grant before opening input, renews after waiting for the journal lock and checks again before submission. The API enforces authorization at commit. The worker checks only the next filename. A gap waits without skipping. An invalid signature, changed binding, denied grant or missing pending file stops delivery. A stale report rejected by the server needs operator review. Never refresh its timestamp to bypass the rejection.
 
+## If the relay stops after a journal change
+
+Keep the private `journal.id` marker with `delivery.sqlite`. At creation the relay generates a random identifier, persists the marker and records the identifier in SQLite. A missing database beside an existing marker, a mismatched identifier or an unexpected schema stops the worker. The marker stays in the journal directory and contains no credentials.
+
+SQLite triggers invalidate the stored cursor on any insert, update or deletion in the delivery table. Each authorized reservation and acknowledgement writes a new digest of the last row in the same transaction. The worker checks the expected schema and cursor under the writer lock before opening a report and again before submitting it. A rolled-back change leaves the previous cursor intact. This avoids reading every receipt on each poll. Use offline reconciliation to check the complete history against the tenant ledger.
+
+1. Stop writers for this binding. Preserve the entire directory, original signed packets and last trusted backup. Do not delete the marker, recreate the database, edit receipts or skip a sequence.
+2. Use the signed recovery procedure below with the independently retained digest. If the journal predates the marker, use the offline seal procedure with the original producer manifest and verified tenant history. Select pending mode only for a single open final reservation. Never initialize a marker manually. If initialization was interrupted before delivery, verify both the absence of a reservation and an empty server history before setting up a fresh directory.
+3. Restore to a fresh directory and verify the matching ledger. Resume only under a current grant. If the expected records, keys or manifest are unavailable or inconsistent, keep the binding stopped for investigation. Other tenants can continue independently.
+
+Local continuity checks cannot detect a coordinated rewrite, removal of the entire state directory, or replacement with an older matching database and marker. They do not establish producer identity or independent retention.
+
 ## Recovery and evidence
 
 The SQLite journal reserves the packet and projection digests before submission, then commits the API receipt and duplicate flag together. The worker retries temporary transport and service errors with bounded backoff and stops after five consecutive failures. After interruption, resume with the same files, key, binding and journal while authorized. If the API already accepted the observation, its idempotency check permits reconciliation without a second history row. No later report can displace a pending entry. This relies on one producer and preserved local state.
@@ -48,7 +60,7 @@ Restore validates the original tenant ledger and creates a new inactive journal 
 
 This procedure requires intact tenant history, the original policy and a complete signed prefix of at most 65,536 entries in a backup up to 32 MiB. The archive contains digests, timestamps, receipt tags and flags. Treat it as sensitive metadata. It cannot recreate reports or recover the tenant database. A separately trusted latest digest is essential if both stores can roll back. The local exercise uses two ephemeral keys under one operator. Independent custody, producer identity assurance, immutable storage and retention approval remain open.
 
-Run `make custody` as a non-root user for two concurrent synthetic queues. After 32 reports per tenant the drill restarts the API, isolates the old input and state, restores both journals, interrupts the two workers at opposite sides of submission for report 33, recovers both pending journals, continues to 64 each, rejects earlier and other-tenant backups and reviews receipts after revocation. See [the measured record](../evidence/custody.json).
+Run `make custody` as a non-root user for two concurrent synthetic queues. After 32 reports per tenant the drill restarts the API, isolates the old input and state, restores both journals, deletes receipt 16 in one restored journal and verifies that delivery and sealing stop at 32 observations. The other tenant completes all 64. The drill then restores the affected tenant from the signed checkpoint, interrupts the two workers at opposite sides of submission for report 33, recovers both pending journals, continues to 64 each, rejects earlier and other-tenant backups and reviews receipts after revocation. See [the measured record](../evidence/custody.json).
 
 ## Recover an interrupted journal
 

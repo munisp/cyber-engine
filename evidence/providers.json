@@ -51,6 +51,12 @@
             "server": "committed"
           }
         ],
+        "journal_rejections": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database"
+        ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
@@ -110,6 +116,12 @@
             "server": "committed"
           }
         ],
+        "journal_rejections": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database"
+        ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
@@ -166,6 +178,12 @@
             "pending_preserved": true,
             "server": "committed"
           }
+        ],
+        "journal_rejections": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database"
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
@@ -226,6 +244,12 @@
             "pending_preserved": true,
             "server": "committed"
           }
+        ],
+        "journal_rejections": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database"
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",

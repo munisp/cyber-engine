@@ -16,7 +16,7 @@ from cyberengine.store import canonical, digest, load
 from legacy.defense import unique_keys
 from scripts.anchor import binding as tenant_scope
 from scripts.receipt_review import validate
-from scripts.signed_queue import GENESIS, POLICIES, SUPPORTED, check, connect, private, verified_packet
+from scripts.signed_queue import GENESIS, POLICIES, SUPPORTED, check, checkpoint, connect, private, verified_packet
 
 MAX_ROWS = 65536
 LIMIT = 32 * 1024 * 1024
@@ -161,6 +161,7 @@ def recover(cfg,binding,public,custodian,backup,expected,parent,*,pending=False)
         with closing(connect(state)) as db:
             with db:
                 db.executemany('INSERT INTO delivery VALUES(?,?,?,?,?,?,?,?)',rows)
+                checkpoint(db,rows[-1])
         with closing(connect(state)) as db:
             check(db.execute('PRAGMA integrity_check').fetchall()==[('ok',)])
             check(db.execute('SELECT * FROM delivery ORDER BY seq').fetchall()==rows)

@@ -65,7 +65,8 @@ def check_providers(report):
                            'revoked_grant','revoked_report','signed_queue'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
         queue=row['signed_queue']
-        require(set(queue)=={'interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
+        require(queue.get('journal_rejections')==['lost_reservation','invented_receipt','changed_duplicate','lost_database'])
+        require(set(queue)=={'journal_rejections','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
         stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True),
                 dict(child_exit=74,server='committed',history_rows=1,pending_preserved=True)]
@@ -124,6 +125,8 @@ def check_custody(report):
     tenant=dict(restored_next=33,ordered_rows=64,verified_receipts=64,stale_rejected=True,
                 cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')
     expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
+                  journal_damage=dict(tenant='harbor',missing_sequence=16,server_rows=32,peer_rows=64,
+                                      delivery_blocked=True,seal_blocked=True),
                   independent_custody=False,customer_acceptance='pending',
                   tenants=dict(
                       harbor=tenant|dict(interruption=dict(child_exit=73,status='reserved',

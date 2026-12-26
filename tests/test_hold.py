@@ -372,7 +372,8 @@ class PreflightTests(unittest.TestCase):
         name='evidence/providers.json'
         original=self.data[name]
         for service in ('wazuh','opencti','misp','velero'):
-            for field,value in [('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
+            for field,value in [('journal_rejections',[]),('journal_rejections',['lost_reservation']),
+                                ('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
                                 ('reconciled','accepted'),('history_rows',True),('history_rows',2),
                                 ('revoked_before_read',False),('interruptions',[]),('restored_sequence',2.0),
                                 ('restored_sequence',1),('restored_receipt',1),('restored_receipt',False)]:
@@ -396,6 +397,20 @@ class PreflightTests(unittest.TestCase):
                 report=json.loads(original)
                 target=report if key in report else report['tenants']['summit']
                 target[key]=bad
+                self.data[path]=json.dumps(report).encode()
+                self.seal()
+                with self.assertRaises(ValueError):
+                    inspect(self.data)
+
+    def test_rehashed_journal_damage_claims(self):
+        from scripts.preflight import inspect
+        path='evidence/custody.json'
+        original=self.data[path]
+        for key,value in [('server_rows',33),('peer_rows',32),('tenant','summit'),
+                          ('delivery_blocked',1),('seal_blocked',False),('missing_sequence',32)]:
+            with self.subTest(field=key):
+                report=json.loads(original)
+                report['journal_damage'][key]=value
                 self.data[path]=json.dumps(report).encode()
                 self.seal()
                 with self.assertRaises(ValueError):
