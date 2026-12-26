@@ -94,10 +94,12 @@ def check_providers(report):
             misp['version']=='3.0.2' and misp['unauthenticated']=='denied' and
             misp['module']=='mispjson' and misp['imported']==1 and misp['empty_results']==0)
     intel = checks['opencti']['provider']
-    reader=dict(scoped_read=200,excluded=404,search=403,fields=8,lifecycle_matched=True,retired=403)
+    reader=dict(scoped_read=200,excluded=404,search=403,fields=8,lifecycle_matched=True,retired=403,
+                restarts=1,scoped_reads=2,fixture_checks=4,exclusions=2,search_denials=2,retired_service_denials=2)
     search=dict(engine='2.19.8',verified_tls=True,wrong_ca_rejected=True,anonymous=401,
                 separate_index=403,service_access=200,retired=401,reader=reader)
-    expected_intel=dict(version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search)
+    expected_intel=dict(version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search,
+                        platform_restarts=1,graphql_reads=2,anonymous_denials=2,lifecycle_preserved=True)
     require(json.dumps(intel,sort_keys=True)==json.dumps(expected_intel,sort_keys=True))
     indexer = checks['wazuh']['provider']
     require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation'})

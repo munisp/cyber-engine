@@ -25,9 +25,9 @@ from scripts import misp_service,opencti_service,restore_service,wazuh_service
 from scripts.lab import BASE,Lab,require,wait
 
 CHECKS = {
+    'opencti': (opencti_service,'indicator-lifetime','web','pass'),
     'wazuh': (wazuh_service,'host-configuration','app','fail'),
     'misp': (misp_service,'misp-attribute','web','fail'),
-    'opencti': (opencti_service,'indicator-lifetime','web','pass'),
     'velero': (restore_service,'restore-report','backup','unknown'),
 }
 

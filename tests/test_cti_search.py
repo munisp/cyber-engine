@@ -81,11 +81,11 @@ class SearchTests(unittest.TestCase):
                    standard_id='indicator--00000000-0000-4000-8000-00000000000d')
         # No lab, client or endpoint is available. Denial must precede fixture access.
         with self.assertRaises(PermissionError):
-            cti_search.collect(None,None,self.row,other,self.reference,denied)
+            cti_search.collect(None,None,self.row,other,self.reference,denied,home=None)
         with self.assertRaises(RuntimeError):
-            cti_search.collect(None,None,self.row,self.row,self.reference,denied)
+            cti_search.collect(None,None,self.row,self.row,self.reference,denied,home=None)
         with self.assertRaises(ValueError):
-            cti_search.collect(None,None,self.row,other|{'id':'*'},self.reference,denied)
+            cti_search.collect(None,None,self.row,other|{'id':'*'},self.reference,denied,home=None)
 
     def test_only_stix_lifecycle_leaves_the_reader(self):
         observed=cti_search.project(self.document,self.row,self.reference)
@@ -109,3 +109,87 @@ class SearchTests(unittest.TestCase):
         for drift in (dict(spec_version='2.0'),dict(type='malware'),dict(id='other')):
             with self.assertRaises(RuntimeError):
                 cti_search.project(self.document,self.row,self.reference|drift)
+
+    def graphql(self,**edits):
+        record=dict(self.row,toStix=json.dumps(self.reference),revoked=False)
+        return dict(data=dict(indicator=record|edits))
+
+    def test_restart_uses_only_bound_lifecycle_fields(self):
+        from scripts.opencti_service import lifecycle
+        expected=dict(id=self.row['standard_id'],type='indicator',spec_version='2.1',**self.times)
+        before=lifecycle(self.graphql(),self.row)
+        self.assertEqual(before,expected)
+        # OpenCTI may omit a false revoked value in STIX. GraphQL must still supply it.
+        stix=self.reference|dict(name='other display name')
+        del stix['revoked']
+        self.assertEqual(lifecycle(self.graphql(toStix=json.dumps(stix)),self.row,before),expected)
+
+    def test_graphql_denies_partial_and_ambiguous_results(self):
+        from scripts.opencti_service import lifecycle
+        raw=json.dumps(self.reference)
+        changes=[self.graphql()|dict(errors=[dict(message='partial')]),
+                 self.graphql(id=self.uid[:-1]+'d'),self.graphql(standard_id='wrong'),
+                 self.graphql(revoked=0),self.graphql(revoked=True),
+                 self.graphql(toStix='{"revoked":false,'+raw[1:])]
+        for key,value in [('revoked',0),('type','other'),('spec_version','2.0'),('id','different'),
+                          ('valid_from',self.times['valid_until']),('created',self.times['valid_until']),
+                          ('modified','invalidZ'),('valid_until',None)]:
+            changes.append(self.graphql(toStix=json.dumps(self.reference|{key:value})))
+        for n,response in enumerate(changes):
+            with self.subTest(case=n),self.assertRaises((RuntimeError,ValueError)):
+                lifecycle(response,self.row)
+
+    def test_same_identifier_does_not_allow_replaced_evidence(self):
+        from scripts.opencti_service import lifecycle
+        before=lifecycle(self.graphql(),self.row)
+        for key,value in [('created','2026-01-01T00:00:00.001Z'),
+                          ('modified','2026-01-01T00:01:00.001Z'),
+                          ('valid_from','2026-01-01T00:00:01Z'),
+                          ('valid_until','2026-01-01T06:00:01Z'),('revoked',True)]:
+            changed=self.reference|{key:value}
+            response=self.graphql(toStix=json.dumps(changed),revoked=changed['revoked'])
+            self.assertNotEqual(lifecycle(response,self.row),before)
+            with self.subTest(field=key),self.assertRaises(RuntimeError):
+                lifecycle(response,self.row,before)
+
+    def test_reference_boolean_must_be_typed(self):
+        with self.assertRaises(RuntimeError):
+            cti_search.project(self.document,self.row,self.reference|{'revoked':0})
+
+    def test_indexer_restart_cannot_switch_credential_modes(self):
+        from scripts.wazuh_service import start_indexer
+        from types import SimpleNamespace
+        lab=SimpleNamespace(root=self.root)
+        directory=self.root/'indexer'
+        directory.mkdir()
+        for cti in (True,False):
+            config={'cluster.name':'staging-indexer','node.name':'disposable',
+                    **indexer_access.settings(service=not cti)}
+            (directory/'opensearch.yml').write_text(yaml.safe_dump(config))
+            with self.assertRaisesRegex(RuntimeError,'profile changed'):
+                start_indexer(lab,self.root,restart=True,cti_restart=cti)
+        with self.assertRaisesRegex(RuntimeError,'cannot install'):
+            start_indexer(lab,self.root,restart=True,service_hash=self.encoded)
+        with self.assertRaisesRegex(RuntimeError,'missing restart'):
+            start_indexer(lab,self.root,cti_restart=True)
+
+    def test_unavailable_index_does_not_prove_exclusion(self):
+        import httpx
+        denied=dict(found=False)
+        cti_search.verify_exclusion(httpx.Response(404,json=denied))
+        for status,body in [(403,denied),(503,denied),(200,dict(found=True)),
+                            (404,dict(error='index_not_found')),(404,dict(found=0)),
+                            (404,dict(found=False,error='missing')),(404,dict(found=False,_source={}))]:
+            with self.subTest(status=status,body=body),self.assertRaises(RuntimeError):
+                cti_search.verify_exclusion(httpx.Response(status,json=body))
+
+    def test_absent_or_swapped_index_fixture_invalidates_scope_check(self):
+        source=self.source|dict(name='fixture',pattern='excluded')
+        doc=self.document|dict(_source=source)
+        cti_search.verify_fixture(doc,self.row)
+        for change in (dict(found=False),dict(_index='other'),dict(_id='other'),
+                       dict(_source=source|dict(internal_id='other')),
+                       dict(_source=source|dict(standard_id='other')),
+                       dict(_source=source|dict(pattern=''))):
+            with self.subTest(fields=list(change)),self.assertRaises(RuntimeError):
+                cti_search.verify_fixture(doc|change,self.row)

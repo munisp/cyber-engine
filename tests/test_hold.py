@@ -209,10 +209,16 @@ class PreflightTests(unittest.TestCase):
                                 ('search','retired',200),('search','reader',None),
                                 ('reader','fields',9),('reader','lifecycle_matched',1),
                                 ('reader','excluded',200),('reader','search',200),
-                                ('reader','retired',200),('reader','pattern','extra')]:
+                                ('reader','retired',200),('reader','pattern','extra'),
+                                ('reader','restarts',True),('reader','scoped_reads',1),
+                                ('reader','retired_service_denials',1),('reader','search_denials',1),
+                                ('reader','exclusions',1),('reader','fixture_checks',2),('provider','platform_restarts',0),
+                                ('provider','graphql_reads',1),('provider','anonymous_denials',1),
+                                ('provider','lifecycle_preserved',1)]:
             obj=json.loads(baseline)
-            search=obj['checks']['opencti']['provider']['search']
-            target=search if scope=='search' else search['reader']
+            provider=obj['checks']['opencti']['provider']
+            search=provider['search']
+            target={'provider':provider,'search':search,'reader':search['reader']}[scope]
             if value is None:
                 del target[key]
             else:

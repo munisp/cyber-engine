@@ -70,17 +70,27 @@
       "control": "indicator-lifetime",
       "cross_tenant": 403,
       "provider": {
+        "anonymous_denials": 2,
+        "graphql_reads": 2,
         "indicator_readback": true,
+        "lifecycle_preserved": true,
+        "platform_restarts": 1,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
           "reader": {
             "excluded": 404,
+            "exclusions": 2,
             "fields": 8,
+            "fixture_checks": 4,
             "lifecycle_matched": true,
+            "restarts": 1,
             "retired": 403,
+            "retired_service_denials": 2,
             "scoped_read": 200,
-            "search": 403
+            "scoped_reads": 2,
+            "search": 403,
+            "search_denials": 2
           },
           "retired": 401,
           "separate_index": 403,

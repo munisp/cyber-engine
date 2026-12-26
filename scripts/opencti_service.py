@@ -6,6 +6,8 @@ import secrets
 from uuid import uuid4
 
 from scripts import cti_search
+from cyberengine.exports import identifier
+from legacy.defense import unique_keys
 from cyberengine.stage import write_private
 from scripts.lab import BASE,HOST,address,port,require
 
@@ -43,6 +45,29 @@ vm_memory_high_watermark.absolute = 256MB
     return dict(hostname=HOST,username='local',password=password,port=amqp,port_management=admin)
 
 
+def lifecycle(response,row,previous=None):
+    """Reject partial GraphQL results and compare a minimal STIX projection across restart."""
+    require(not response.get('errors'),'partial GraphQL response')
+    record=response['data']['indicator']
+    identifier(row['id'])
+    require(record['id']==row['id'] and record['standard_id']==row['standard_id'],
+            'GraphQL indicator changed')
+    stix=json.loads(record['toStix'],object_pairs_hook=unique_keys)
+    require(stix['type']=='indicator' and stix['spec_version']=='2.1' and
+            stix['id']==row['standard_id'] and stix['id'].startswith('indicator--'),'STIX identity')
+    identifier(stix['id'][11:])
+    revoked=record['revoked']
+    require(type(revoked) is bool and stix.get('revoked',revoked) is revoked,'inconsistent revocation')
+    times=('created','modified','valid_from','valid_until')
+    require(all(type(stix[k]) is str and stix[k].endswith('Z') for k in times),'expected UTC lifecycle')
+    created,modified,start,end=(datetime.fromisoformat(stix[k]) for k in times)
+    require(created<=modified and start<end,'inconsistent lifecycle bounds')
+    result={k:stix[k] for k in ('type','spec_version','id',*times)}
+    result['revoked']=revoked
+    require(previous is None or previous==result,'indicator changed during restart')
+    return result
+
+
 def observe(lab,home,authorized):
     root = lab.root
     mq = rabbit(lab,home)
@@ -77,18 +102,22 @@ def observe(lab,home,authorized):
     for name in ['src','build','config','static','public','node_modules']:
         (root/name).symlink_to(platform/name,target_is_directory=True)
     native = home/'bk/debs/usr'
-    lab.start('platform',['node','--max-old-space-size=960',platform/'build/back.mjs','--conf',config],
-        NODE_OPTIONS='--require='+str(BASE/'scripts/provider-loopback.cjs'),NODE_ENV='production',
-        PYTHONHOME=str(native),PYTHONPATH=str(home/'ctdeps'),LD_LIBRARY_PATH=str(native/'lib/x86_64-linux-gnu'),
-        LD_PRELOAD=str(native/'lib/x86_64-linux-gnu/libpython3.11.so.1.0'),AWS_EC2_METADATA_DISABLED='true')
+    def launch():
+        authorized()
+        lab.start('platform',['node','--max-old-space-size=960',platform/'build/back.mjs','--conf',config],
+            NODE_OPTIONS='--require='+str(BASE/'scripts/provider-loopback.cjs'),NODE_ENV='production',
+            PYTHONHOME=str(native),PYTHONPATH=str(home/'ctdeps'),LD_LIBRARY_PATH=str(native/'lib/x86_64-linux-gnu'),
+            LD_PRELOAD=str(native/'lib/x86_64-linux-gnu/libpython3.11.so.1.0'),AWS_EC2_METADATA_DISABLED='true')
+        lab.ready('platform',online)
+        return query('query { about { version } }',{}).raise_for_status().json()['data']['about']['version']
+
     def query(text,variables,credential=token):
         return lab.client.post(endpoint+'/graphql',headers={'Authorization':'Bearer '+credential} if credential else {},
             json=dict(query=text,variables=variables),timeout=25)
     def online():
         r = query('query { about { version } }',{})
         return r.is_success and 'application/json' in r.headers.get('content-type','') and bool((r.json().get('data') or {}).get('about'))
-    lab.ready('platform',online)
-    version = query('query { about { version } }',{}).json()['data']['about']['version']
+    version=launch()
     start = datetime.now(timezone.utc).replace(microsecond=0)
     item = dict(name='Local lifecycle check',pattern_type='stix',x_opencti_main_observable_type='Domain-Name',
         pattern="[domain-name:value = 'example.invalid']",valid_from=start.isoformat(),
@@ -100,21 +129,29 @@ def observe(lab,home,authorized):
     row=create(item)
     other=create(dict(item,name='Excluded fixture',pattern="[domain-name:value = 'other.invalid']"))
     require(row['id']!=other['id'] and row['standard_id']!=other['standard_id'],'distinct fixtures')
-    read = 'query Read($id: String!) { indicator(id:$id) { toStix revoked } }'
-    variables = dict(id=row['id'])
-    denied = query(read,variables,'')
-    if denied.status_code not in (401,403):
-        denial = denied.raise_for_status().json()
-        require(denial.get('errors') and not (denial.get('data') or {}).get('indicator'),
-                'authentication required')
-    authorized()
-    record = query(read,variables).raise_for_status().json()['data']['indicator']
-    result = json.loads(record['toStix'])
-    require(result.get('revoked',record['revoked']) is record['revoked'],'consistent revocation')
-    result['revoked'] = record['revoked']
-    require(result['id']==row['standard_id'] and result['type']=='indicator','indicator binding')
+    def read(previous=None):
+        text='query Read($id: String!) { indicator(id:$id) { id standard_id toStix revoked } }'
+        variables=dict(id=row['id'])
+        authorized()
+        denied=query(text,variables,'')
+        require(denied.status_code in (200,401,403),'unexpected anonymous response')
+        if denied.content:
+            denial=json.loads(denied.content,object_pairs_hook=unique_keys)
+            require(not (denial.get('data') or {}).get('indicator') and
+                    (denied.status_code!=200 or denial.get('errors')),'authentication required')
+        else:
+            require(denied.status_code!=200,'missing denial')
+        authorized()
+        response=query(text,variables).raise_for_status()
+        return lifecycle(json.loads(response.content,object_pairs_hook=unique_keys),row,previous)
+
+    first=read()
+    lab.stop('platform')
+    require(launch()==version,'platform version changed')
+    result=read(first)
     lab.stop('platform')
     isolation=cti_search.check(lab,search,engine)
-    evidence,reader=cti_search.collect(lab,search['url'],row,other,result,authorized)
+    evidence,reader=cti_search.collect(lab,search,row,other,result,authorized,home=home)
     isolation['reader']=reader
-    return evidence,dict(version=version,indicator_readback=True,unauthenticated='denied',search=isolation)
+    return evidence,dict(version=version,indicator_readback=True,unauthenticated='denied',search=isolation,
+                         platform_restarts=1,graphql_reads=2,anonymous_denials=2,lifecycle_preserved=True)

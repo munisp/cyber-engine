@@ -77,37 +77,89 @@ def project(document,row,reference):
     result=dict(type='indicator',spec_version='2.1',id=data['standard_id'])
     for key in ('created','modified','valid_from','valid_until','revoked'):
         require(type(data[key]) is (bool if key=='revoked' else str) and
-                data[key]==reference[key],'indicator lifecycle mismatch '+key)
+                type(reference[key]) is type(data[key]) and data[key]==reference[key],'indicator lifecycle mismatch '+key)
         result[key]=data[key]
     return result
 
 
-def collect(lab,base,row,other,reference,authorized):
+def verify_fixture(doc,fixture):
+    require(doc.get('found') is True and doc['_id']==fixture['id'] and doc['_index']==access.CTI_INDEX,
+            'wrong stored fixture')
+    source=doc['_source']
+    require(source['internal_id']==fixture['id'] and source['standard_id']==fixture['standard_id']
+            and source['pattern'] and source['name'],'incomplete unfiltered fixture')
+
+
+def verify_exclusion(response):
+    # A missing index or unavailable shard must never count as a document denial.
+    require(response.status_code==404,'excluded read returned HTTP '+str(response.status_code))
+    body=response.json()
+    require(body.get('found') is False and '_source' not in body and 'error' not in body,
+            'expected document-level exclusion')
+
+
+def collect(lab,config,row,other,reference,authorized,*,home):
     identifier(row['id'])
     identifier(other['id'])
     require(row['id']!=other['id'] and row['standard_id']!=other['standard_id'],'distinct fixtures')
     authorized()
+    base=config['url']
     path='/'+access.CTI_INDEX+'/_doc/'
     target=path+row['id']
     excluded=path+other['id']
-    with access.client(lab.root,base,'setup') as setup:
-        for fixture in (row,other):
-            r=setup.get(path+fixture['id']).raise_for_status().json()
-            require(r['_source']['standard_id']==fixture['standard_id'] and
-                    r['_source']['pattern'] and r['_source']['name'],'verify unfiltered fixture')
+    def confirm_fixtures(endpoint):
+        # The security index can be available while application shards are
+        # recovering. Wait for primary availability before testing scope.
+        with access.client(lab.root,endpoint,'setup') as setup:
+            def available():
+                status=setup.get('/_cluster/health/'+access.CTI_INDEX)
+                if status.status_code==503:
+                    return False
+                health=status.raise_for_status().json()
+                return (health.get('status') in ('yellow','green') and
+                        health.get('active_primary_shards',0)>0 and not health.get('initializing_shards'))
+            wait(available,'OpenCTI primary recovery',45)
+            authorized()
+            for fixture in (row,other):
+                doc=setup.get(path+fixture['id']).raise_for_status().json()
+                verify_fixture(doc,fixture)
+
+    confirm_fixtures(base)
     authorized()
     access.configure(lab,base,(),indicator=row['id'])
-    with access.client(lab.root,base,'cti_reader') as reader:
-        try:
+    def read(endpoint):
+        authorized()
+        with access.client(lab.root,endpoint,None) as service:
+            require(service.get('/',auth=identity(config)).status_code==401,'service regained access')
+        with access.client(lab.root,endpoint,'cti_reader') as reader:
             authorized()
             require(reader.get('/'+access.CTI_INDEX+'/_search').status_code==403,'reader search access')
-            denial=reader.get(excluded)
-            require(denial.status_code==404 and denial.json().get('found') is False and
-                    '_source' not in denial.json(),'excluded indicator exposed')
+            verify_exclusion(reader.get(excluded))
             authorized()
-            result=project(reader.get(target).raise_for_status().json(),row,reference)
-        finally:
+            return project(reader.get(target).raise_for_status().json(),row,reference)
+
+    try:
+        first=read(base)
+        lab.stop('wazuh')
+        base=None
+        base,version=start_indexer(lab,home,restart=True,cti_restart=True)
+        require(version=='2.19.8','changed search engine')
+        with access.client(lab.root,base,'cti_reader') as reader:
+            def ready():
+                response=reader.get('/_plugins/_security/authinfo')
+                if response.status_code==503:
+                    return False
+                info=response.raise_for_status().json()
+                return info['user_name']=='cti_reader' and 'cti_evidence' in info['roles']
+            wait(ready,'restored reader role')
+        confirm_fixtures(base)
+        result=read(base)
+        require(result==first,'indexer restart changed lifecycle')
+    finally:
+        if base is not None and 'wazuh' in lab.jobs:
             access.configure(lab,base,())
+    with access.client(lab.root,base,'cti_reader') as reader:
         wait(lambda:reader.get(target).status_code==403,'retired reader',15)
     return result,dict(scoped_read=200,excluded=404,search=403,fields=len(access.CTI_FIELDS),
-                       lifecycle_matched=True,retired=403)
+                       lifecycle_matched=True,retired=403,restarts=1,scoped_reads=2,fixture_checks=4,
+                       exclusions=2,search_denials=2,retired_service_denials=2)

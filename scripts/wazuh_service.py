@@ -12,21 +12,24 @@ from scripts.lab import HOST,address,port,require,wait
 from cyberengine.store import digest,now
 
 
-def start_indexer(lab,home,*,service_hash=None,restart=False):
+def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False):
     root = lab.root
     src = home/'wz/etc/wazuh-indexer'
     conf = root/'indexer'
     install=root/'secured'
-    service=service_hash is not None
-    require(not restart or not service,'restart is only used by the SCA drill')
-    if not restart:
+    require(not cti_restart or restart,'missing restart mode')
+    require(not restart or service_hash is None,'restart cannot install a service credential')
+    service=service_hash is not None or cti_restart
+    config={'cluster.name':'staging-indexer','node.name':'disposable',**access.settings(service=service)}
+    if restart:
+        # Never recreate the roles or switch TLS profiles during recovery.
+        require(yaml.safe_load((conf/'opensearch.yml').read_text())==config,'indexer profile changed')
+    else:
         shutil.copytree(home/'wz/usr/share/wazuh-indexer',install)
         shutil.copytree(home/'indexer-security',install/'plugins/opensearch-security')
         conf.mkdir()
         (conf/'jvm.options.d').mkdir()
-        config={'cluster.name':'staging-indexer','node.name':'disposable'}
         access.credentials(root,conf)
-        config.update(access.settings(service=service))
         (conf/'opensearch.yml').write_text(yaml.safe_dump(config))
         jvm = (src/'jvm.options').read_text()
         for path in ('/var/lib/wazuh-indexer','/var/log/wazuh-indexer'):
