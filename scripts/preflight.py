@@ -3,6 +3,7 @@ import argparse
 import csv
 import io
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -22,6 +23,19 @@ def require(condition):
 
 def integers(values):
     return all(type(value) is int for value in values)
+
+
+def check_stream(report):
+    stream=report.copy()
+    duration=stream.pop('duration_seconds')
+    latency=stream.pop('p95_batch_ms')
+    require(type(duration) is float and math.isfinite(duration) and duration>=120 and
+            type(latency) is float and math.isfinite(latency) and 0<latency<=duration*1000)
+    expected_stream=dict(scope='isolated synthetic API',tenants=2,verified_ledgers=2,
+                         batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
+                         clean_restarts=2,restart_rows_per_tenant=[3300,6650],restart_ledger_checks=4,
+                         rejected_mixed_batches=4,tenant_denials=2)
+    require(json.dumps(stream,sort_keys=True)==json.dumps(expected_stream,sort_keys=True))
 
 
 def check_delivery(routes):
@@ -49,6 +63,7 @@ def check_providers(report):
         require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue'})
+        require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
         queue=row['signed_queue']
         require(set(queue)=={'interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
@@ -68,24 +83,30 @@ def check_providers(report):
                 row['revoked_report']==404 and type(row['review_cases']) is int and
                 row['review_cases']==int(verdict!='pass'))
     misp = checks['misp']['provider']
+    require(set(misp)=={'attribute_readback','core_server','empty_results','imported','metadata_source',
+                        'module','unauthenticated','version'})
     require(misp['metadata_source']=='MISP Core' and integers([misp['imported'],misp['empty_results']]))
     require(misp['core_server'] is True and misp['attribute_readback'] is True and
             misp['version']=='3.0.2' and misp['unauthenticated']=='denied' and
             misp['module']=='mispjson' and misp['imported']==1 and misp['empty_results']==0)
     intel = checks['opencti']['provider']
-    require(intel['version']=='7.261224.0' and intel['indicator_readback'] is True and
-            intel['unauthenticated']=='denied')
+    reader=dict(scoped_read=200,excluded=404,search=403,fields=8,lifecycle_matched=True,retired=403)
+    search=dict(engine='2.19.8',verified_tls=True,wrong_ca_rejected=True,anonymous=401,
+                separate_index=403,service_access=200,retired=401,reader=reader)
+    expected_intel=dict(version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search)
+    require(json.dumps(intel,sort_keys=True)==json.dumps(expected_intel,sort_keys=True))
     indexer = checks['wazuh']['provider']
     require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation'})
     require(indexer['plugins']==['job-scheduler','index-management','security'])
     isolation=indexer['isolation']
-    expected=dict(tls_denials=2,unassigned_denials=2,tenant_denials=4,search_denials=4,
+    expected=dict(document_denials=4,fields=6,tls_denials=2,unassigned_denials=2,tenant_denials=4,search_denials=4,
                   scoped_reads=4,restarts=1,revoked=403,remaining_reader=200)
     require(isolation==expected and integers(isolation.values()))
     require(indexer['agent'] is False and indexer['manager'] is False and
-            indexer['duplicate']==409 and indexer['engine']=='2.19.8')
+            type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
-    require(integers([restore['crds'],restore['workloads']]))
+    require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data','workloads'})
+    require(integers(restore[k] for k in ('crds','workloads','list_denied','other_resource')))
     require(restore['controller'] is False and restore['restored_data'] is False and
             restore['phase']=='unreported' and restore['crds']==13 and restore['workloads']==0 and
             restore['list_denied']==restore['other_resource']==403)
@@ -210,11 +231,7 @@ def inspect(files):
     cluster = report('cluster')
     require(cluster['workloads']==0 and cluster['rbac_denial']==cluster['cross_tenant']==403
             and cluster['duplicate']==409 and cluster['audit']=='metadata')
-    stream = report('stream')
-    require(stream['missing_or_extra_rows']==0 and stream['verified_ledgers']==stream['tenants']==2
-            and stream['batches']*stream['batch_size']==stream['rows_per_tenant']*2==20000 and
-            stream['clean_restarts']==2 and stream['restart_rows_per_tenant']==[3300,6650] and
-            stream['restart_ledger_checks']==4 and stream['rejected_mixed_batches']==4 and stream['tenant_denials']==2)
+    check_stream(report('stream'))
     detection = report('mitre')
     require(detection['tool_execution'] is False and detection['certification'] is False and
             detection['raw_header_retained'] is False and detection['gateway_review']['attribution']=='unknown'

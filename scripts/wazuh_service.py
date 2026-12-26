@@ -1,4 +1,5 @@
-"""Separate secured SCA index and minimal OpenCTI search backend. No manager, agent, live feeds or host monitoring."""
+"""Dedicated secured SCA and OpenCTI search nodes. No manager, agent, live feeds or host monitoring."""
+from copy import deepcopy
 from pathlib import Path
 import shutil
 import yaml
@@ -11,61 +12,56 @@ from scripts.lab import HOST,address,port,require,wait
 from cyberengine.store import digest,now
 
 
-def start_indexer(lab,home,*,secured=False,restart=False):
+def start_indexer(lab,home,*,service_hash=None,restart=False):
     root = lab.root
-    install = home/'wz/usr/share/wazuh-indexer'
     src = home/'wz/etc/wazuh-indexer'
     conf = root/'indexer'
-    require(not restart or secured,'only the secured drill may restart')
-    if secured:
-        install=root/'secured'
-        if not restart:
-            shutil.copytree(home/'wz/usr/share/wazuh-indexer',install)
-            shutil.copytree(home/'indexer-security',install/'plugins/opensearch-security')
+    install=root/'secured'
+    service=service_hash is not None
+    require(not restart or not service,'restart is only used by the SCA drill')
     if not restart:
+        shutil.copytree(home/'wz/usr/share/wazuh-indexer',install)
+        shutil.copytree(home/'indexer-security',install/'plugins/opensearch-security')
         conf.mkdir()
         (conf/'jvm.options.d').mkdir()
         config={'cluster.name':'staging-indexer','node.name':'disposable'}
-        if secured:
-            access.credentials(root,conf)
-            config.update(access.settings())
+        access.credentials(root,conf)
+        config.update(access.settings(service=service))
         (conf/'opensearch.yml').write_text(yaml.safe_dump(config))
         jvm = (src/'jvm.options').read_text()
         for path in ('/var/lib/wazuh-indexer','/var/log/wazuh-indexer'):
             jvm = jvm.replace(path,str(root))
         (conf/'jvm.options').write_text(jvm)
         shutil.copyfile(src/'log4j2.properties',conf/'log4j2.properties')
-    base = ('https://' if secured else 'http://')+address()
+    base = 'https://'+address()
     java_home = Path(shutil.which('java')).resolve().parents[1]
     lab.start('wazuh',[install/'bin/opensearch','-Ediscovery.type=single-node','-Enetwork.host='+HOST,
         '-Ehttp.port='+base.split(':')[-1],'-Etransport.port='+str(port()),'-Epath.data='+str(root/'data'),
         '-Epath.logs='+str(root/'logs'),'-Enode.store.allow_mmap=false'],OPENSEARCH_PATH_CONF=str(conf),
         OPENSEARCH_JAVA_HOME=str(java_home),OPENSEARCH_JAVA_OPTS='-Xms256m -Xmx256m -XX:ActiveProcessorCount=2')
-    if secured:
-        with access.client(root,base,'setup') as setup:
-            lab.ready('wazuh',lambda:setup.get('/').status_code in (200,503))
-            if not restart:
-                access.configure(lab,base,access.TENANTS)
-            lab.ready('wazuh',lambda:setup.get('/').is_success)
-            version=setup.get('/').json()['version']['number']
-            require(version=='2.19.8','indexer engine version')
-            # An admin can read the root before the role database has loaded.
-            with access.client(root,base,'harbor') as reader:
-                def ready():
-                    auth=reader.get('/_plugins/_security/authinfo')
-                    if auth.status_code==503:
-                        return False
-                    info=auth.raise_for_status().json()
-                    return info['user_name']=='harbor' and 'read_harbor' in info['roles']
-                wait(ready,'certificate roles')
+    with access.client(root,base,'setup') as setup:
+        lab.ready('wazuh',lambda:setup.get('/').status_code in (200,503))
+        if not restart:
+            access.configure(lab,base,() if service else access.TENANTS,service_hash=service_hash)
+        lab.ready('wazuh',lambda:setup.get('/').is_success)
+        version=setup.get('/').json()['version']['number']
+        require(version=='2.19.8','indexer engine version')
+        if service:
             return base,version
-    lab.ready('wazuh',lambda:lab.client.get(base).is_success)
-    version = lab.client.get(base).json()['version']['number']
-    require(version=='2.19.8','indexer engine version')
-    return base,version
+        # An admin can read the root before the role database has loaded.
+        with access.client(root,base,'harbor') as reader:
+            def ready():
+                auth=reader.get('/_plugins/_security/authinfo')
+                if auth.status_code==503:
+                    return False
+                info=auth.raise_for_status().json()
+                return info['user_name']=='harbor' and 'read_harbor' in info['roles']
+            wait(ready,'certificate roles')
+        return base,version
 
 
-UID=digest(['app','synthetic-sca'])
+UID=access.SCA_ID
+EXCLUDED=digest(['app','excluded-sca'])
 AGENTS={'harbor':'001','summit':'002'}
 
 
@@ -95,6 +91,13 @@ def check_readers(root,base,fixtures,authorized,counts):
     with access.client(root,base,'unassigned') as stranger:
         require(stranger.get('/'+access.index('harbor')+'/_doc/'+UID).status_code==403,'unmapped identity')
     counts['unassigned_denials']+=1
+    # Confirm both documents and the fields that must be hidden still exist.
+    with access.client(root,base,'setup') as setup:
+        for tenant in AGENTS:
+            for uid in (UID,EXCLUDED):
+                full=setup.get('/'+access.index(tenant)+'/_doc/'+uid).raise_for_status().json()['_source']
+                require(full['agent']['name']=='excluded' and full['data']['sca']['check']['title']=='excluded'
+                        and full['note']=='excluded','missing unfiltered SCA fixture')
     results={}
     for tenant,other in [('harbor','summit'),('summit','harbor')]:
         with access.client(root,base,tenant) as reader:
@@ -103,6 +106,10 @@ def check_readers(root,base,fixtures,authorized,counts):
             require(reader.get(path+'/_search').status_code==403,'search must be denied')
             counts['tenant_denials']+=1
             counts['search_denials']+=1
+            hidden=reader.get(path+'/_doc/'+EXCLUDED)
+            require(hidden.status_code==404 and hidden.json().get('found') is False and
+                    '_source' not in hidden.json(),'unselected SCA document exposed')
+            counts['document_denials']+=1
             # Summit is an independent isolation fixture, never submitted for assessment.
             if tenant=='harbor':
                 authorized()
@@ -114,7 +121,7 @@ def check_readers(root,base,fixtures,authorized,counts):
 
 
 def observe(lab,home,authorized):
-    base,version=start_indexer(lab,home,secured=True)
+    base,version=start_indexer(lab,home)
     fixtures={}
     with access.client(lab.root,base,'setup') as writer:
         for tenant,outcome in [('harbor','failed'),('summit','passed')]:
@@ -123,13 +130,21 @@ def observe(lab,home,authorized):
                 agent=dict(id=AGENTS[tenant]),data=dict(sca=dict(type='check',policy_id='local_baseline',
                 check=dict(id='1001',result=outcome))))
             fixtures[tenant]=report
-            path='/'+access.index(tenant)+'/_create/'+UID
-            require(writer.put(path,json=report).status_code==201,'index fixture')
-            require(writer.put(path,json=report).status_code==409,'duplicate document')
-    counts=dict(tls_denials=0,unassigned_denials=0,tenant_denials=0,search_denials=0,scoped_reads=0)
+            full=deepcopy(report)
+            full['note']='excluded'
+            full['agent']['name']='excluded'
+            full['data']['sca']['check']['title']='excluded'
+            path='/'+access.index(tenant)+'/_create/'
+            require(writer.put(path+UID,json=full).status_code==201,'index fixture')
+            # DLS evaluates the refreshed index. An administrative realtime GET
+            # alone cannot establish that either fixture is visible to the filter.
+            require(writer.put(path+EXCLUDED,params={'refresh':'wait_for'},json=full).status_code==201,
+                    'same-index control')
+            require(writer.put(path+UID,json=full).status_code==409,'duplicate document')
+    counts=dict(document_denials=0,tls_denials=0,unassigned_denials=0,tenant_denials=0,search_denials=0,scoped_reads=0)
     previous=check_readers(lab.root,base,fixtures,authorized,counts)
     lab.stop('wazuh')
-    base,_=start_indexer(lab,home,secured=True,restart=True)
+    base,_=start_indexer(lab,home,restart=True)
     with access.client(lab.root,base,'setup') as setup:
         wait(lambda:setup.get('/_cluster/health').json().get('status') in ('yellow','green'),'index recovery')
     current=check_readers(lab.root,base,fixtures,authorized,counts)
@@ -144,4 +159,4 @@ def observe(lab,home,authorized):
         require(result==previous['harbor'],'retained role')
     return result,dict(engine=version,duplicate=409,agent=False,manager=False,
         plugins=['job-scheduler','index-management','security'],
-        isolation=dict(**counts,restarts=1,revoked=403,remaining_reader=200))
+        isolation=dict(**counts,fields=len(access.SCA_FIELDS),restarts=1,revoked=403,remaining_reader=200))

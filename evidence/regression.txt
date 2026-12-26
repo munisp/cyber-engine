@@ -32,6 +32,11 @@ test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
 test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
 test_source_and_reports_are_bound (tests.test_checkpoint.CheckpointTests.test_source_and_reports_are_bound) ... ok
+test_disjoint_roles_and_retirement (tests.test_cti_search.SearchTests.test_disjoint_roles_and_retirement) ... ok
+test_invalid_binding_or_withdrawal_precedes_any_index_access (tests.test_cti_search.SearchTests.test_invalid_binding_or_withdrawal_precedes_any_index_access) ... ok
+test_only_stix_lifecycle_leaves_the_reader (tests.test_cti_search.SearchTests.test_only_stix_lifecycle_leaves_the_reader) ... ok
+test_reject_cross_document_and_lifecycle_drift (tests.test_cti_search.SearchTests.test_reject_cross_document_and_lifecycle_drift) ... ok
+test_reject_mixed_or_malformed_scope (tests.test_cti_search.SearchTests.test_reject_mixed_or_malformed_scope) ... ok
 test_bad_case_and_impersonation (tests.test_desk.Desk.test_bad_case_and_impersonation) ... ok
 test_grant_isolation_and_disabled (tests.test_desk.Desk.test_grant_isolation_and_disabled) ... ok
 test_origin_csrf_callback_and_no_default_login (tests.test_desk.Desk.test_origin_csrf_callback_and_no_default_login) ... ok
@@ -88,6 +93,8 @@ test_rehashed_failed_regression (tests.test_hold.PreflightTests.test_rehashed_fa
 test_rehashed_member_scope_and_coverage (tests.test_hold.PreflightTests.test_rehashed_member_scope_and_coverage) ... ok
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
 test_rehashed_queue_claims (tests.test_hold.PreflightTests.test_rehashed_queue_claims) ... ok
+test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_search_claims_are_rejected) ... ok
+test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
 test_only_exact_local_endpoint_before_credential_access (tests.test_indexer_access.IndexerIsolation.test_only_exact_local_endpoint_before_credential_access) ... ok
 test_record_must_match_tenant_agent_and_check (tests.test_indexer_access.IndexerIsolation.test_record_must_match_tenant_agent_and_check) ... ok
@@ -220,6 +227,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 220 tests in 31.792s
+Ran 227 tests in 38.431s
 
 OK

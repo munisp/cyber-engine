@@ -200,6 +200,28 @@ class PreflightTests(unittest.TestCase):
                 inspect(self.data)
             self.data[path]=saved
 
+    def test_rehashed_search_claims_are_rejected(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        baseline=self.data[path]
+        for scope,key,value in [('search','verified_tls',1),('search','wrong_ca_rejected',False),
+                                ('search','anonymous',200),('search','separate_index',200),
+                                ('search','retired',200),('search','reader',None),
+                                ('reader','fields',9),('reader','lifecycle_matched',1),
+                                ('reader','excluded',200),('reader','search',200),
+                                ('reader','retired',200),('reader','pattern','extra')]:
+            obj=json.loads(baseline)
+            search=obj['checks']['opencti']['provider']['search']
+            target=search if scope=='search' else search['reader']
+            if value is None:
+                del target[key]
+            else:
+                target[key]=value
+            self.data[path]=json.dumps(obj).encode()
+            self.seal()
+            with self.subTest(scope=scope,key=key),self.assertRaises(ValueError):
+                inspect(self.data)
+
     def test_rehashed_member_scope_and_coverage(self):
         from scripts.preflight import inspect
         path='evidence/loopback.json'
@@ -281,11 +303,23 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_unknown_provider_fields_are_not_public_evidence(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        original=self.data[path]
+        for name in ('opencti','misp','wazuh','velero'):
+            report=json.loads(original)
+            report['checks'][name]['provider']['raw']='extra'
+            self.data[path]=json.dumps(report).encode()
+            self.seal()
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                inspect(self.data)
+
     def test_indexer_evidence_after_rehash(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'
         original=self.data[path]
-        for key,value in [('tls_denials',1),('unassigned_denials',0),('tenant_denials',3),
+        for key,value in [('fields',7),('document_denials',0),('tls_denials',1),('unassigned_denials',0),('tenant_denials',3),
                           ('search_denials',0),('scoped_reads',4.0),('restarts',True),
                           ('revoked',200),('remaining_reader',403),('production_approved',True)]:
             with self.subTest(key=key):
@@ -404,6 +438,9 @@ class PreflightTests(unittest.TestCase):
         path = 'evidence/stream.json'
         original = self.data[path]
         for key,value in [('restart_ledger_checks',2),('rejected_mixed_batches',0),
+                          ('duration_seconds',119.99),('duration_seconds',float('inf')),
+                          ('p95_batch_ms',float('nan')),('p95_batch_ms',0.0),
+                          ('missing_or_extra_rows',False),('scope','live'),('tenants',2.0),
                           ('restart_rows_per_tenant',[3300,3300]),('tenant_denials',1)]:
             self.data[path]=json.dumps(json.loads(original)|{key:value}).encode()
             self.seal()

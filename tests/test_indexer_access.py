@@ -1,5 +1,6 @@
 """Offline checks for the fixed staging policy and document boundary."""
 import copy
+import json
 from ipaddress import ip_address
 from pathlib import Path
 import tempfile
@@ -36,7 +37,9 @@ class IndexerIsolation(unittest.TestCase):
             access.policies(self.root,active)
             self.assertEqual(config('roles_mapping'),{'read_'+t:{'users':[t]} for t in active})
             self.assertEqual(config('roles'),{'read_'+t:{'index_permissions':[
-                {'index_patterns':['wazuh-alerts-4.x-'+t],'allowed_actions':['indices:data/read/get']}]}
+                {'index_patterns':['wazuh-alerts-4.x-'+t],'allowed_actions':['indices:data/read/get'],
+                'fls':['timestamp','agent.id','data.sca.type','data.sca.policy_id','data.sca.check.id','data.sca.check.result'],
+                'dls':json.dumps({'ids':{'values':[UID]}})}]}
                 for t in active})
             self.assertEqual(config('internal_users'),{})
             dynamic=config('config')['config']['dynamic']
@@ -58,7 +61,7 @@ class IndexerIsolation(unittest.TestCase):
         issuer=read(conf/'issuer.pem')
         subjects=set()
         keys=set()
-        for who in ('node','setup','unassigned','harbor','summit'):
+        for who in ('node','setup','unassigned','cti_reader','harbor','summit'):
             folder=conf if who=='node' else self.root
             cert=read(folder/(who+'.pem'))
             cert.verify_directly_issued_by(issuer)
@@ -73,8 +76,8 @@ class IndexerIsolation(unittest.TestCase):
                 self.assertEqual(names.get_values_for_type(x509.IPAddress),[ip_address('127.0.0.1')])
             subjects.add(cert.subject)
             keys.add(cert.public_key().public_numbers().n)
-        self.assertEqual(len(keys),5)
-        self.assertEqual(len(subjects),5)
+        self.assertEqual(len(keys),6)
+        self.assertEqual(len(subjects),6)
         settings=access.settings()
         self.assertEqual(settings['plugins.security.authcz.admin_dn'],['CN=setup'])
         self.assertEqual(settings['plugins.security.nodes_dn'],['CN=node'])

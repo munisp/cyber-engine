@@ -55,7 +55,7 @@ def exercise(lab,home,service,control,asset,expected):
         require(grant==dict(enrollment=enrollment,bindings=[[control,asset]],expires=expiry)
                 and now()<expiry,'collector grant')
     authorized()
-    raw,facts = (service.observe(lab,home,authorized) if service is wazuh_service
+    raw,facts = (service.observe(lab,home,authorized) if service in (wazuh_service,opencti_service)
                  else service.observe(lab,home))
     authorized()
     stamp = now()

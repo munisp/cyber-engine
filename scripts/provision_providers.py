@@ -32,7 +32,7 @@ def unpack(root,item,archive):
                             *('./usr/share/wazuh-indexer/'+x for x in pieces)],stdin=data.stdout,check=True)
             if data.wait():
                 raise ValueError('invalid indexer package')
-        # Keep the secured drill separate from the minimal OpenCTI search backend.
+        # Each drill installs its own copy of the plugin and private configuration.
         (dest/'usr/share/wazuh-indexer/plugins/opensearch-security').rename(root/'indexer-security')
     elif tool=='opencti':
         subprocess.run(['tar','xf',archive,'--no-same-owner','-C',root,'--exclude=*.map',

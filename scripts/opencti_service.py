@@ -5,6 +5,8 @@ import json
 import secrets
 from uuid import uuid4
 
+from scripts import cti_search
+from cyberengine.stage import write_private
 from scripts.lab import BASE,HOST,address,port,require
 
 
@@ -41,7 +43,7 @@ vm_memory_high_watermark.absolute = 256MB
     return dict(hostname=HOST,username='local',password=password,port=amqp,port_management=admin)
 
 
-def observe(lab,home):
+def observe(lab,home,authorized):
     root = lab.root
     mq = rabbit(lab,home)
     cache = port()
@@ -57,22 +59,21 @@ def observe(lab,home):
     lab.start('objects',[home/'debs/usr/bin/versitygw','--port',gateway,'posix',data],
               ROOT_ACCESS_KEY_ID=access,ROOT_SECRET_ACCESS_KEY=secret)
     lab.ready('objects',lambda:lab.connected(gateway))
-    from scripts.wazuh_service import start_indexer
-    search,_ = start_indexer(lab,home)
     platform = home/'opencti/opencti-platform/opencti-graphql'
+    search,engine=cti_search.start(lab,home,platform)
     endpoint = 'http://'+address()
     token = str(uuid4())
     settings = dict(app=dict(port=int(endpoint.split(':')[-1]),base_url=endpoint,enabled_ui=False,
         admin=dict(email='lab@example.invalid',password=secrets.token_urlsafe(30)+'Ab1!',token=token),
         encryption_key=base64.b64encode(secrets.token_bytes(32)).decode(),health_access_key=str(uuid4()),child_locking_process=dict(enabled=False),
         python_execution_venv=str(home/'ctdeps')),redis=dict(hostname=HOST,port=cache,password=cache_key),
-        rabbitmq=mq,elasticsearch=dict(url=search),s3=dict(endpoint=HOST,port=int(gateway.split(':')[-1]),
+        rabbitmq=mq,elasticsearch=search,s3=dict(endpoint=HOST,port=int(gateway.split(':')[-1]),
         access_key=access,secret_key=secret,use_ssl=False))
     for name in json.loads((platform/'config/default.json').read_text()):
         if name.endswith(('_manager','_scheduler','_connector')):
             settings[name] = dict(enabled=False)
     config = root/'settings.json'
-    config.write_text(json.dumps(settings))
+    write_private(config,json.dumps(settings).encode())
     for name in ['src','build','config','static','public','node_modules']:
         (root/name).symlink_to(platform/name,target_is_directory=True)
     native = home/'bk/debs/usr'
@@ -92,8 +93,13 @@ def observe(lab,home):
     item = dict(name='Local lifecycle check',pattern_type='stix',x_opencti_main_observable_type='Domain-Name',
         pattern="[domain-name:value = 'example.invalid']",valid_from=start.isoformat(),
         valid_until=(start+timedelta(hours=6)).isoformat())
-    create = query('mutation Add($input: IndicatorAddInput!) { indicatorAdd(input:$input) { id standard_id } }',dict(input=item))
-    row = create.raise_for_status().json()['data']['indicatorAdd']
+    def create(fixture):
+        r=query('mutation Add($input: IndicatorAddInput!) { indicatorAdd(input:$input) { id standard_id } }',
+                dict(input=fixture))
+        return r.raise_for_status().json()['data']['indicatorAdd']
+    row=create(item)
+    other=create(dict(item,name='Excluded fixture',pattern="[domain-name:value = 'other.invalid']"))
+    require(row['id']!=other['id'] and row['standard_id']!=other['standard_id'],'distinct fixtures')
     read = 'query Read($id: String!) { indicator(id:$id) { toStix revoked } }'
     variables = dict(id=row['id'])
     denied = query(read,variables,'')
@@ -101,9 +107,14 @@ def observe(lab,home):
         denial = denied.raise_for_status().json()
         require(denial.get('errors') and not (denial.get('data') or {}).get('indicator'),
                 'authentication required')
+    authorized()
     record = query(read,variables).raise_for_status().json()['data']['indicator']
     result = json.loads(record['toStix'])
     require(result.get('revoked',record['revoked']) is record['revoked'],'consistent revocation')
     result['revoked'] = record['revoked']
     require(result['id']==row['standard_id'] and result['type']=='indicator','indicator binding')
-    return result,dict(version=version,indicator_readback=True,unauthenticated='denied')
+    lab.stop('platform')
+    isolation=cti_search.check(lab,search,engine)
+    evidence,reader=cti_search.collect(lab,search['url'],row,other,result,authorized)
+    isolation['reader']=reader
+    return evidence,dict(version=version,indicator_readback=True,unauthenticated='denied',search=isolation)

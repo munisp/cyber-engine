@@ -1,6 +1,7 @@
 """Synthetic client-certificate roles for a dedicated disposable Wazuh Indexer."""
 from datetime import datetime,timedelta,timezone
 from ipaddress import ip_address
+import json
 import re
 import ssl
 
@@ -11,10 +12,16 @@ from cryptography.x509.oid import ExtendedKeyUsageOID as Usage,NameOID
 import httpx
 import yaml
 
+from cyberengine.exports import identifier
 from cyberengine.stage import write_private
+from cyberengine.store import digest
 from scripts.lab import HOST,require
 
 TENANTS=('harbor','summit')
+SCA_ID=digest(['app','synthetic-sca'])
+SCA_FIELDS=('timestamp','agent.id','data.sca.type','data.sca.policy_id','data.sca.check.id','data.sca.check.result')
+CTI_INDEX='opencti_stix_domain_objects-000001'
+CTI_FIELDS=('internal_id','standard_id','entity_type','created','modified','valid_from','valid_until','revoked')
 
 
 def index(tenant):
@@ -25,7 +32,8 @@ def index(tenant):
 def roles(active):
     require(set(active)<=set(TENANTS),'unknown role')
     return {'read_'+name:dict(index_permissions=[dict(index_patterns=[index(name)],
-            allowed_actions=['indices:data/read/get'])]) for name in active}
+            allowed_actions=['indices:data/read/get'],fls=list(SCA_FIELDS),
+            dls=json.dumps({'ids':{'values':[SCA_ID]}}))]) for name in active}
 
 
 def credentials(root,conf):
@@ -39,7 +47,7 @@ def credentials(root,conf):
     def save(path,builder):
         write_private(path,builder.sign(ca,hashes.SHA256()).public_bytes(serialization.Encoding.PEM))
     save(conf/'issuer.pem',issue(ca,issuer).add_extension(x509.BasicConstraints(ca=True,path_length=0),True))
-    for who in ('node','setup','unassigned',*TENANTS):
+    for who in ('node','setup','unassigned','cti_reader',*TENANTS):
         key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
         cert=issue(key,x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,who)]))
         folder=root
@@ -54,9 +62,9 @@ def credentials(root,conf):
             serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
 
 
-def settings():
+def settings(*,service=False):
     config={'plugins.security.nodes_dn':['CN=node'],'plugins.security.authcz.admin_dn':['CN=setup'],
-            'plugins.security.ssl.http.enabled':True,'plugins.security.ssl.http.clientauth_mode':'REQUIRE',
+            'plugins.security.ssl.http.enabled':True,'plugins.security.ssl.http.clientauth_mode':'OPTIONAL' if service else 'REQUIRE',
             'plugins.security.ssl.transport.enforce_hostname_verification':True}
     for layer in ('http','transport'):
         for key,file in [('pemcert','node.pem'),('pemkey','node.key'),('pemtrustedcas','issuer.pem')]:
@@ -64,8 +72,8 @@ def settings():
     return config
 
 
-def policies(directory,active):
-    directory.mkdir(exist_ok=True)
+def policies(directory,active,*,service_hash=None,indicator=None):
+    directory.mkdir(mode=0o700,exist_ok=True)
     domain=dict(http_enabled=True,transport_enabled=True,order=0,
                 http_authenticator=dict(type='clientcert',challenge=False,config=dict(username_attribute='cn')),
                 authentication_backend=dict(type='noop'))
@@ -73,6 +81,31 @@ def policies(directory,active):
                                                 authc=dict(cert_auth=domain)))},
           'roles':roles(active),'rolesmapping':{'read_'+t:dict(users=[t]) for t in active},
           'internalusers':{},'actiongroups':{},'tenants':{},'nodesdn':{}}
+    if indicator is not None:
+        require(not active and service_hash is None,'mixed evidence policy')
+        identifier(indicator)
+        data['rolesmapping']['cti_evidence']=dict(users=['cti_reader'])
+        data['roles']['cti_evidence']=dict(index_permissions=[dict(
+            index_patterns=[CTI_INDEX],allowed_actions=['indices:data/read/get'],
+            dls=json.dumps({'ids':{'values':[indicator]}}),fls=list(CTI_FIELDS))])
+    if service_hash is not None:
+        require(not active and re.fullmatch(r'\$2[aby]\$12\$[./A-Za-z0-9]{53}',service_hash),
+                'invalid dedicated search policy')
+        data['config']['config']['dynamic']['authc']['service_auth']=dict(
+            http_enabled=True,transport_enabled=False,order=1,
+            http_authenticator=dict(type='basic',challenge=True),
+            authentication_backend=dict(type='intern'))
+        data['internalusers']['cti_service']=dict(hash=service_hash)
+        data['rolesmapping']['cti_platform']=dict(users=['cti_service'])
+        # Templates, pipelines and lifecycle operations have cluster scope.
+        # This disposable search node must never be shared with another application.
+        data['roles']['cti_platform']=dict(
+            cluster_permissions=['cluster:monitor/*','cluster_composite_ops',
+                'indices:admin/template/*','indices:admin/index_template/*',
+                'cluster:admin/component_template/*','cluster:admin/ingest/pipeline/*',
+                'cluster:admin/opendistro/ism/policy/get','cluster:admin/opendistro/ism/policy/write'],
+            index_permissions=[dict(index_patterns=['opencti_*'],
+                allowed_actions=['indices:admin/*','indices:data/*','indices:monitor/*'])])
     for name in ('allowlist','whitelist'):
         data[name]=dict(config=dict(enabled=False,requests={}))
     data['audit']=dict(config=dict(enabled=True,audit=dict(enable_rest=True,log_request_body=False,
@@ -81,7 +114,9 @@ def policies(directory,active):
         name={'rolesmapping':'roles_mapping','internalusers':'internal_users',
               'actiongroups':'action_groups','nodesdn':'nodes_dn'}.get(kind,kind)
         body={'_meta':dict(type=kind,config_version=2),**content}
-        (directory/(name+'.yml')).write_text(yaml.safe_dump(body))
+        pending=directory/(name+'.new')
+        write_private(pending,yaml.safe_dump(body).encode())
+        pending.replace(directory/(name+'.yml'))
 
 
 def loopback_port(base):
@@ -92,18 +127,18 @@ def loopback_port(base):
 
 def client(root,base,who):
     loopback_port(base)
-    require(who in (None,'setup','unassigned',*TENANTS),'unknown client')
+    require(who in (None,'setup','unassigned','cti_reader',*TENANTS),'unknown client')
     ctx=ssl.create_default_context(cafile=str(root/'indexer/issuer.pem'))
     if who:
         ctx.load_cert_chain(root/(who+'.pem'),root/(who+'.key'))
     return httpx.Client(base_url=base,verify=ctx,trust_env=False,timeout=12)
 
 
-def configure(lab,base,active):
+def configure(lab,base,active,*,service_hash=None,indicator=None):
     root=lab.root
     conf=root/'indexer'
     directory=root/'roles'
-    policies(directory,active)
+    policies(directory,active,service_hash=service_hash,indicator=indicator)
     tool=root/'secured/plugins/opensearch-security/tools/securityadmin.sh'
     lab.run(['bash',tool,'-h',HOST,'-p',loopback_port(base),'-cn','staging-indexer',
              '-cacert',conf/'issuer.pem','-cert',root/'setup.pem','-key',root/'setup.key',

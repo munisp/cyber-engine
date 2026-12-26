@@ -54,6 +54,23 @@
       "cross_tenant": 403,
       "provider": {
         "indicator_readback": true,
+        "search": {
+          "anonymous": 401,
+          "engine": "2.19.8",
+          "reader": {
+            "excluded": 404,
+            "fields": 8,
+            "lifecycle_matched": true,
+            "retired": 403,
+            "scoped_read": 200,
+            "search": 403
+          },
+          "retired": 401,
+          "separate_index": 403,
+          "service_access": 200,
+          "verified_tls": true,
+          "wrong_ca_rejected": true
+        },
         "unauthenticated": "denied",
         "version": "7.261224.0"
       },
@@ -145,6 +162,8 @@
         "duplicate": 409,
         "engine": "2.19.8",
         "isolation": {
+          "document_denials": 4,
+          "fields": 6,
           "remaining_reader": 200,
           "restarts": 1,
           "revoked": 403,

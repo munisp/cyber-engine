@@ -1,6 +1,6 @@
 """Render an offline acceptance snapshot from actual local test results."""
 from pathlib import Path
-from scripts.preflight import check_providers,check_delivery,check_resilience,check_console,check_custody
+from scripts.preflight import check_providers,check_delivery,check_resilience,check_console,check_custody,check_stream
 import csv, re, json, html, sys
 p = Path
 
@@ -56,9 +56,7 @@ def main(target):
     if cluster['workloads']!=0:
         raise ValueError('review isolation evidence')
     stream = json.loads(p('evidence/stream.json').read_text())
-    if (stream['missing_or_extra_rows'] or stream['verified_ledgers']!=2 or
-            stream['rows_per_tenant']*2!=stream['batch_size']*stream['batches']):
-        raise ValueError('review ingestion evidence')
+    check_stream(stream)
     for value,title in [(count,'Python tests passed'),(scan['checks'],'scheduled checks exercised'),(r['sampled_reads']['completed'],'successful HTTPS reads'),(r['business_recovery']['lost_committed_rows'],'lost synthetic settlement rows')]:
         html_out += f'<article><strong>{value}</strong>{title}</article>'
     catalog = json.loads(p('config/mitre.json').read_text())
@@ -96,7 +94,7 @@ def main(target):
     across {desk['checks']} enrolled pairs. These figures concern one synthetic portfolio. They do not grade the product or a real organization.
     A restart retained both audit receipts and invalidated the browser session.</p>
     <h2 id="services">{components} components exercised locally</h2>
-    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. The dedicated Wazuh Indexer denied four cross-tenant reads and four searches across a restart. Removing one certificate role left the other reader active. All three flagged observations opened review cases. Each of four providers recovered a signed queue before submission, after acceptance and after receipt reconciliation. Each retained one observation. No customer systems participated.</p>
+    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. The dedicated Wazuh Indexer denied four cross-tenant reads and four searches across a restart. Four additional reads of excluded documents in the same tenant indexes returned no record. Removing one certificate role left the other reader active. The separate OpenCTI reader received eight fields for one approved indicator. A second indicator was hidden and withdrawal blocked access. All three flagged observations opened review cases. Each of four providers recovered a signed queue before submission, after acceptance and after receipt reconciliation. Each retained one observation. No customer systems participated.</p>
     <p>In a separate restart drill, two tenants resumed at sequence 33 and each verified 64 ordered observations and receipts. One retry produced the first acceptance and the other confirmed a duplicate. Both rejected stale and cross-tenant backups. The staging process held both keys. Independent custody remains pending.</p>
     <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''
     for row in live:
