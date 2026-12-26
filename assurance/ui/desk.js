@@ -543,6 +543,8 @@ const terms = {
   exercised: ["Exercised", "Testés", "Testados"],
   linked: ["Signal linked", "Signal associé", "Sinal associado"],
   findings: ["Open findings", "Constats ouverts", "Constatações abertas"],
+  gaps: ["Delivery gaps across windows", "Lacunes de livraison par période", "Lacunas de entrega por período"],
+  earliest: ["Earliest due date", "Échéance la plus proche", "Primeiro prazo"],
   calendar: ["Indicative dates", "Dates indicatives", "Datas indicativas"],
   next: ["Next review", "Prochaine revue", "Próxima revisão"],
   delivery: ["Report delivery", "Envoi du rapport", "Entrega do relatório"],
@@ -580,6 +582,14 @@ function financialView(d) {
     ["pass","fail","unknown"].map(k=>metric(tr(k),number(k),tr("latest"))).join("")+'</div>';
   html += '<section><h2>'+tr("risk")+'</h2><h3>'+d.annual_scenario_units.map(unit).join(" – ")+'</h3><p>'+
     unit(d.assumptions.low)+' – '+unit(d.assumptions.high)+' × '+(d.assumptions.likelihood_bps/100)+'%</p><small>'+tr("caution")+'</small></section>';
+  const gap = d.receipt_gaps.earliest;
+  if (gap) {
+    const states = ["overdue","late","pending"];
+    html += '<section><h2>'+tr("gaps")+'</h2>'+
+      table(states.map(tr), [states.map(k=>d.receipt_gaps.counts[k])])+
+      '<p>'+tr("earliest")+' · '+esc(gap.due)+' · '+gap.sequence+'.'+gap.revision+' · '+
+      tr(gap.kind)+' · '+tr(gap.recipient)+' · '+tr(gap.state)+'</p></section>';
+  }
   function windowPanel(w, label) {
     const s = w.settlement;
     const team = k => ["payments","channels","recovery"].includes(k) ? "operations" :

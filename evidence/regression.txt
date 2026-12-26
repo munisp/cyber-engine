@@ -121,9 +121,13 @@ test_union_receipts_date_boundary_no_submission_inference (tests.test_financial.
 test_control_failures_and_insufficient_evidence_are_distinct (tests.test_financial.Finance.test_control_failures_and_insufficient_evidence_are_distinct) ... ok
 test_equal_totals_reversals_and_unknowns (tests.test_financial.Finance.test_equal_totals_reversals_and_unknowns) ... ok
 test_forbid_raw_identifiers_floats_duplicates_and_future_records (tests.test_financial.Finance.test_forbid_raw_identifiers_floats_duplicates_and_future_records) ... ok
+test_missing_receipt_in_middle_window_remains_visible_until_corrected (tests.test_financial.Finance.test_missing_receipt_in_middle_window_remains_visible_until_corrected) ... ok
 test_new_window_cannot_bypass_gap_and_retest_invalidates_review (tests.test_financial.Finance.test_new_window_cannot_bypass_gap_and_retest_invalidates_review) ... ok
+test_overdue_and_late_receipts_cannot_be_papered_over (tests.test_financial.Finance.test_overdue_and_late_receipts_cannot_be_papered_over) ... ok
 test_recurring_report_dedup_staleness_and_lost_history (tests.test_financial.Finance.test_recurring_report_dedup_staleness_and_lost_history) ... ok
 test_release_excludes_unsigned_postings_plans_and_signed_packets (tests.test_financial.Finance.test_release_excludes_unsigned_postings_plans_and_signed_packets) ... ok
+test_replay_after_correction_cannot_refresh_or_reopen (tests.test_financial.Finance.test_replay_after_correction_cannot_refresh_or_reopen) ... ok
+test_report_identity_survives_rotation_and_new_windows (tests.test_financial.Finance.test_report_identity_survives_rotation_and_new_windows) ... ok
 test_retest_cannot_omit_original_postings (tests.test_financial.Finance.test_retest_cannot_omit_original_postings) ... ok
 test_scope_requires_separate_keys_tier_and_complete_asset_consent (tests.test_financial.Finance.test_scope_requires_separate_keys_tier_and_complete_asset_consent) ... ok
 test_withdrawal_and_expiration_hide_details_and_keep_prior_count (tests.test_financial.Finance.test_withdrawal_and_expiration_hide_details_and_keep_prior_count) ... ok
@@ -386,6 +390,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 386 tests in 63.026s
+Ran 390 tests in 94.715s
 
 OK

@@ -17,14 +17,43 @@ DOMAINS = {
 }
 
 
-def windows(db, enrollment):
+EXERCISES = ("internal", "external", "red")
+DELIVERIES = ("commission_at", "central_bank_at")
+
+
+def reports(batch):
+    return {item.report_ref: (kind, item) for kind in EXERCISES
+            if (item := getattr(batch.assurance, kind))}
+
+
+def retain_facts(prior, incoming):
+    """A completed report can gain receipts. A different result needs a new reference."""
+    for ref, (kind, old) in reports(prior).items():
+        if ref in incoming:
+            name, new = incoming[ref]
+            check(kind == name and old.model_dump(exclude=set(DELIVERIES)) ==
+                  new.model_dump(exclude=set(DELIVERIES)), 409)
+            for key in DELIVERIES:
+                if getattr(old, key) is not None:
+                    check(getattr(old, key) == getattr(new, key), 409)
+
+
+def windows(db, enrollment, candidate=None):
     records = {}
+    incoming = reports(candidate) if candidate else {}
+    duplicate = None
     for raw, tag in db.execute("SELECT body,tag FROM assurance_history ORDER BY seq"):
         row = json.loads(raw)
         if row["id"] != enrollment:
             continue
         if row["kind"] == "fs_batch":
             batch = fs.FinancialBatch.model_validate(row["signed_packet"])
+            if candidate and duplicate is None:
+                if (batch.sequence, batch.revision) == (candidate.sequence, candidate.revision):
+                    check(batch == candidate, 409)
+                    duplicate = tag
+                else:
+                    retain_facts(batch, incoming)
             prev = records.get(batch.sequence)
             records[batch.sequence] = dict(
                 batch=batch, receipt=tag, checks=row["checks"], reviewer=None, closed=False,
@@ -38,7 +67,7 @@ def windows(db, enrollment):
                 current["reviewer"] = row["actor"]
             else:
                 current["closed"] = True
-    return records
+    return records, duplicate
 
 
 def status(row, plan, scope, stamp):
@@ -54,6 +83,23 @@ def status(row, plan, scope, stamp):
     return dict(state=state, finding=row["finding"], receipt=row["receipt"],
                 sequence=row["batch"].sequence, revision=row["batch"].revision,
                 observed_at=row["batch"].observed_at, original=row["original"], **result)
+
+
+def receipt_gaps(rows):
+    """Per-window evidence gaps, including windows between the first and last."""
+    counts = dict(pending=0, overdue=0, late=0)
+    first = None
+    for row in rows:
+        for item in row["calendar"]:
+            for delivery in item["delivery"]:
+                state = delivery["state"]
+                if state in counts:
+                    counts[state] += 1
+                    gap = dict(sequence=row["sequence"], revision=row["revision"],
+                               kind=item["kind"], **delivery)
+                    if first is None or gap["due"] < first["due"]:
+                        first = gap
+    return dict(counts=counts, earliest=first)
 
 
 def report(records, plan, enrollment, scope, stamp):
@@ -72,6 +118,7 @@ def report(records, plan, enrollment, scope, stamp):
                 package={"NG": "CBN CSAT", "GH": "BoG CISD 121–122"}.get(country, "BCEAO 82–84"),
                 csat_draft=csat, as_of=stamp, latest=latest_row, outstanding=len(pending),
                 oldest=pending[0] if pending else None, windows=len(rows),
+                receipt_gaps=receipt_gaps(rows),
                 counts={k: list(checks.values()).count(k) for k in ("pass", "fail", "unknown")},
                 annual_scenario_units=[v*plan.likelihood_bps/10000 for v in (plan.loss_low, plan.loss_high)],
                 assumptions=dict(low=plan.loss_low, high=plan.loss_high, likelihood_bps=plan.likelihood_bps),
@@ -142,7 +189,10 @@ def handle(db, cfg, t, who, source, op, x):
     if op == "fs-revoke":
         append(db, cfg, t, who, "fs_revoke", enrollment, {})
         return dict(state="revoked")
-    records = windows(db, enrollment)
+    if op == "fs-batch":
+        check(source == "database" and source in scope["sources"], 403)
+        fs.authenticate(x, t, plan, record["at"], stamp)
+    records, duplicate = windows(db, enrollment, x if op == "fs-batch" else None)
     if op == "fs-status":
         doc = report(records, plan, enrollment, scope, stamp)
         doc["prior_outstanding"] = historical_outstanding(db, enrollment)
@@ -150,29 +200,29 @@ def handle(db, cfg, t, who, source, op, x):
         return doc
     check(now() < plan.expires, 409)
     if op == "fs-batch":
-        check(source == "database" and source in scope["sources"], 403)
-        fs.authenticate(x, t, plan, record["at"], stamp)
+        # A lost acknowledgement may arrive after correction or closure. This only
+        # acknowledges the exact historical packet and never refreshes its evidence.
+        if duplicate is not None:
+            return dict(receipt=duplicate, duplicate=True)
         previous = records.get(x.sequence)
         if previous:
             prior = previous["batch"]
-            if prior == x:
-                return dict(receipt=previous["receipt"], duplicate=True)
             check(not previous["closed"] and x.revision == prior.revision+1
                   and x.observed_at > prior.observed_at, 409)
             for source_book in ("core", "rail"):
                 before = getattr(prior, source_book)
                 after = getattr(x, source_book)
                 check({r.ref for r in before.rows} <= {r.ref for r in after.rows}, 409)
-            for name in ("internal", "external", "red"):
+            for item in fs.calendar_review(plan, prior.assurance, stamp):
+                if any(d["state"] != "recorded" for d in item["delivery"]):
+                    # Do not rotate out a missing or late obligation in the same window.
+                    replacement = getattr(x.assurance, item["kind"])
+                    check(replacement and replacement.report_ref ==
+                          getattr(prior.assurance, item["kind"]).report_ref, 409)
+            for name in EXERCISES:
                 older, newer = getattr(prior.assurance, name), getattr(x.assurance, name)
                 if older:
                     check(newer and newer.completed >= older.completed, 409)
-                    if older.report_ref == newer.report_ref:
-                        check(older.completed == newer.completed, 409)
-                    for key in ("commission_at", "central_bank_at"):
-                        if getattr(older, key) is not None:
-                            check(newer.report_ref == older.report_ref and
-                                  getattr(newer, key) == getattr(older, key), 409)
         else:
             check(x.revision == 1 and x.sequence == len(records)+1 and x.sequence <= 256, 409)
             if records:

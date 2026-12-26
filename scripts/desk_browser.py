@@ -168,6 +168,21 @@ def exercise(lab, credentials, kc, plan, financial):
             reviewer = login(browser, lab, kc, "reviewer", credentials)
 
             from scripts.financial_lab import correct, call as financial_call
+            from scripts.financial_lab import enrollment, window, sign
+            settings, keys = enrollment("SN")
+            ref = financial_call(lab, "harbor", "owner", "plan", settings)["enrollment"]
+            pending = window(ref, keys, now(), "SN")
+            pending["assurance"]["external"]["commission_at"] = None
+            financial_call(lab, "harbor", "database", "batch", sign(pending, keys))
+            click(owner, "Financial services")
+            expect(owner.locator("#screen")).to_contain_text("Delivery gaps across windows")
+            expect(owner.locator("#screen")).to_contain_text("1.1 · External test · Banking commission · Pending")
+            owner.once("dialog", lambda dialog: dialog.accept())
+            click(owner, "Revoke financial mandate")
+            expect(owner.locator("#screen")).to_contain_text("No active financial mandate")
+            expect(owner.locator("#screen")).not_to_contain_text("Banking commission")
+            click(owner, "Overview")
+            expect(owner.locator("h1")).to_have_text("Security posture")
             correct(lab, *financial)
             reviewer.locator("#org").select_option("summit")
             expect(reviewer.locator("h1")).to_have_text("Security posture")
@@ -336,7 +351,7 @@ def exercise(lab, credentials, kc, plan, financial):
             )
             return dict(
                 financial=dict(country=fs["country"], domains=len(fs["csat_draft"]), languages=3,
-                               restart=fs["latest"]["state"], submitted=fs["submitted"], member_denied=403),
+                               gap_visible_then_revoked="SN", restart=fs["latest"]["state"], submitted=fs["submitted"], member_denied=403),
                 restart_session=restart,
                 receipts_recovered=2,
                 scope="isolated synthetic browser",

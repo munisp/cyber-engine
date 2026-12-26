@@ -8,7 +8,7 @@ from unittest.mock import patch
 from cyberengine import financial as fs
 from cyberengine.financial_service import report_due
 from cyberengine.stakeholders import latest
-from cyberengine.store import now, txn
+from cyberengine.store import digest, now, txn
 from scripts.financial_lab import enrollment, sign, window
 from scripts.release import check_source
 from tests import test_service
@@ -127,6 +127,81 @@ class Finance(TestCase):
             self.assertEqual(self.view()["oldest"]["sequence"], 2)
             self.send(409, revision=4, observed_at=self.stamp+4)
 
+    def test_replay_after_correction_cannot_refresh_or_reopen(self):
+        self.enroll(max_age_seconds=60)
+        first = self.send()
+        with patch("cyberengine.financial_service.now", return_value=self.stamp+5):
+            self.send(revision=2, observed_at=self.stamp+1)
+            target = self.target()
+            self.request("reviewer", "fs-verify", target)
+            self.request("owner", "fs-close", target)
+        with patch("cyberengine.financial_service.now", return_value=self.stamp+62):
+            before = self.view()
+            self.assertEqual(self.send(), dict(duplicate=True, receipt=first["receipt"]))
+            self.send(409, assurance=self.raw["assurance"] | dict(model_bias=False))
+            self.request("database", "fs-batch", self.raw | dict(core_signature="0"*128), 403)
+            self.assertEqual(self.view(), before)
+            self.assertTrue(before["latest"]["stale"])
+            self.assertEqual(before["latest"]["state"], "closed")
+            self.assertEqual(before["counts"]["pass"], 0)
+            self.request("owner", "fs-revoke", dict(enrollment=self.key))
+            self.send(403)
+
+    def test_report_identity_survives_rotation_and_new_windows(self):
+        self.enroll("SN")
+        self.send()
+        evidence = self.raw["assurance"]
+        old = evidence["internal"]
+        changed = old | dict(report_ref="b"*64)
+        with patch("cyberengine.financial_service.now", return_value=self.stamp+10):
+            self.send(revision=2, observed_at=self.stamp+1, assurance=evidence | dict(internal=changed))
+            for changes in (dict(completed=old["completed"]+1), dict(authorized=False),
+                            dict(exercised=4), dict(findings_open=1), dict(linked=2),
+                            dict(central_bank_at=None), dict(commission_at=self.stamp)):
+                self.send(409, sequence=2, observed_at=self.stamp+2,
+                          assurance=evidence | dict(internal=old | changes))
+            self.send(409, sequence=2, observed_at=self.stamp+2,
+                      assurance=evidence | dict(internal=changed, external=old))
+            self.send(sequence=2, observed_at=self.stamp+2)
+            self.assertEqual(self.view()["windows"], 2)
+
+    def test_missing_receipt_in_middle_window_remains_visible_until_corrected(self):
+        self.enroll("SN")
+        self.send()
+        evidence = self.raw["assurance"]
+        pending = evidence["internal"] | dict(commission_at=None, report_ref="1"*64)
+        with patch("cyberengine.financial_service.now", return_value=self.stamp+10):
+            self.send(sequence=2, observed_at=self.stamp+1, assurance=evidence | dict(internal=pending))
+            self.send(sequence=3, observed_at=self.stamp+2)
+            view = self.view()
+            self.assertEqual(view["oldest"]["sequence"], 1)
+            self.assertEqual(view["latest"]["sequence"], 3)
+            self.assertEqual(view["receipt_gaps"]["counts"], dict(pending=1, overdue=0, late=0))
+            self.assertEqual(view["receipt_gaps"]["earliest"]["sequence"], 2)
+            self.assertTrue(report_due(self.cfg, "harbor"))
+            self.send(409, sequence=2, revision=2, observed_at=self.stamp+3)
+            self.send(sequence=2, revision=2, observed_at=self.stamp+3,
+                      assurance=evidence | dict(internal=pending | dict(commission_at=self.stamp)))
+            self.assertIsNone(self.view()["receipt_gaps"]["earliest"])
+            self.assertTrue(report_due(self.cfg, "harbor"))
+            self.assertFalse(report_due(self.cfg, "harbor"))
+
+    def test_overdue_and_late_receipts_cannot_be_papered_over(self):
+        self.enroll("CI")
+        evidence = self.raw["assurance"]
+        original = evidence["external"] | dict(completed=self.stamp-32*86400,
+                                                commission_at=None, central_bank_at=None)
+        self.send(assurance=evidence | dict(external=original))
+        self.assertEqual(self.view()["receipt_gaps"]["counts"]["overdue"], 2)
+        with patch("cyberengine.financial_service.now", return_value=self.stamp+10):
+            settled = original | dict(central_bank_at=self.stamp, commission_at=self.stamp)
+            self.send(revision=2, observed_at=self.stamp+1, assurance=evidence | dict(external=settled))
+            self.assertEqual(self.view()["receipt_gaps"]["counts"]["late"], 2)
+            replacement = evidence["external"] | dict(report_ref="2"*64)
+            self.send(409, revision=3, observed_at=self.stamp+2, assurance=evidence | dict(external=replacement))
+            self.request("reviewer", "fs-verify", self.target(), 409)
+            self.assertEqual(self.view()["latest"]["controls"]["external"], "fail")
+
     def test_retest_cannot_omit_original_postings(self):
         self.enroll()
         self.send()
@@ -230,6 +305,16 @@ class FinancialExchange(TestCase):
             for k, path in paths.items():
                 write_private(path, json.dumps(extract(raw, k)).encode())
             self.assertEqual(join(lambda: grant), raw)
+            def recover():
+                return assemble(paths, "harbor", key, fs.FinancialPlan.model_validate(plan),
+                                lambda: grant, pin=digest(raw))
+            self.assertEqual(recover(), raw)
+            # A valid producer signature alone cannot identify an interrupted delivery.
+            other = sign(raw | dict(core=raw["core"] | dict(complete=False)), keys)
+            paths["core"].write_text(json.dumps(extract(other, "core")))
+            with self.assertRaisesRegex(ValueError, "unexpected signed"):
+                recover()
+            paths["core"].write_text(json.dumps(extract(raw, "core")))
             sequence = iter([grant]*3+[dict(state="revoked")])
             with self.assertRaises(PermissionError):
                 join(lambda: next(sequence))

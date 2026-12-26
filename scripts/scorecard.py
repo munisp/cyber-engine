@@ -1,6 +1,6 @@
 """Render an offline acceptance snapshot from actual local test results."""
 from pathlib import Path
-from scripts.preflight import check_providers,check_services,checked_catalog,check_references,check_resilience,check_console,check_custody,check_stream
+from scripts.preflight import check_providers,check_services,checked_catalog,check_references,check_resilience,check_console,check_financial,check_custody,check_stream
 from legacy.defense import unique_keys
 import csv, re, json, html, sys
 p = Path
@@ -49,6 +49,8 @@ def main(target):
         raise ValueError('inconsistent release hold')
     desk=read('evidence/desk.json')
     check_console(desk)
+    finance=read('evidence/financial.json')
+    check_financial(finance)
     check_providers(read('evidence/providers.json'))
     stream = read('evidence/stream.json')
     check_stream(stream)
@@ -76,6 +78,14 @@ def main(target):
     html_out += f'''</tbody></table></details>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/mitre.md">Assessment method and sources</a> &nbsp; / &nbsp; <a href="https://attack.mitre.org/software/S9069/">MITRE S9069</a> &nbsp; / &nbsp; <a href="https://ctid.mitre.org/projects/cti-blueprints/">CTI Blueprints</a></p>
     <h2>Continuous risk and assurance</h2>
+    <h3>Financial evidence recovery</h3>
+    <p>In the Ghana and Senegal fixtures, {finance['tenants']} senders stopped immediately after acceptance.
+    After correction and API restart, the original signed extracts recovered {finance['recovered_receipts']} receipts.
+    The API rejected {finance['conflicts_rejected']} conflicting retries and {finance['revoked_retries_denied']} retries after withdrawal.
+    A missing commission receipt prevented a report substitution in the Senegal fixture.</p>
+    <p>The browser displayed the Senegal delivery gap and hid the details after withdrawal.
+    A separate Nigerian settlement review remained closed across a restart. These are synthetic reviews.
+    No financial institution or regulator received a submission.</p>
     <h3>AI agent assurance</h3>
     <p>The browser reviewed {desk['agent_review']['controls']} checks using a signed synthetic observation.
     Duplicate delivery preserved the receipt. The reviewer authorized local counts and the analyst completed

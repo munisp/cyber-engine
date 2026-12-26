@@ -2,28 +2,35 @@
 from hashlib import sha256
 import json
 
+from legacy.defense import unique_keys
 from .assurance import BASE,GATES
 from .engine import check
 from .store import audit,canonical,digest,now,verify
 
 ARTIFACTS = {
     'client_scope':('acceptance.csv',),
-    'real_sources':('services.json','cluster.json','providers.json','mitre.json'),
-    'security_review':('regression.txt','frameworks.json'),
+    'real_sources':('services.json','cluster.json','providers.json','mitre.json','financial.json'),
+    'security_review':('regression.txt','frameworks.json','enterprise.layer.json','ics.layer.json','mobile.layer.json'),
     'availability':('stream.json','services.json','resilience.json'),
-    'operations':('acceptance.csv','loopback.json','resilience.json'),
-    'continuity':('loopback.json','services.json','providers.json','resilience.json'),
-    'identity':('services.json','regression.txt','resilience.json'),
+    'operations':('acceptance.csv','loopback.json','resilience.json','desk.json'),
+    'continuity':('loopback.json','services.json','providers.json','resilience.json','financial.json','custody.json'),
+    'identity':('services.json','regression.txt','resilience.json','desk.json','custody.json'),
     'distribution':('regression.txt',)
 }
 
 
 def artifact_set():
     root = BASE/'evidence'
-    manifest = json.loads((root/'checkpoint.json').read_text())
-    if manifest['scope']!='isolated staging' or manifest['version']!=1 or set(ARTIFACTS)!=set(GATES):
+    checkpoint = root/'checkpoint.json'
+    if root.is_symlink() or checkpoint.is_symlink():
+        raise ValueError('indirect checkpoint')
+    manifest = json.loads(checkpoint.read_text(), object_pairs_hook=unique_keys)
+    names = {n for group in ARTIFACTS.values() for n in group}
+    if (manifest['scope']!='isolated staging' or type(manifest['version']) is not int or
+            manifest['version']!=1 or set(ARTIFACTS)!=set(GATES) or
+            set(manifest['evidence_sha256'])!={'evidence/'+n for n in names}):
         raise ValueError('unrecognized checkpoint')
-    for name in {n for names in ARTIFACTS.values() for n in names}:
+    for name in names:
         path = root/name
         if path.is_symlink() or sha256(path.read_bytes()).hexdigest()!=manifest['evidence_sha256']['evidence/'+name]:
             raise ValueError('changed evidence')

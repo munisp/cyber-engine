@@ -1,4 +1,5 @@
 {
+  "conflicts_rejected": 2,
   "corrected_windows": 2,
   "countries": [
     "GH",
@@ -7,9 +8,16 @@
   "customer_acceptance": "pending",
   "duplicate_retries": 2,
   "external_actions": 0,
+  "pending_replacements_blocked": 1,
+  "recovered_receipts": 2,
   "release": "held",
   "restart_reviews": 2,
+  "revoked_retries_denied": 2,
   "scope": "synthetic loopback TLS",
+  "sender_exit_codes": [
+    74,
+    74
+  ],
   "signed_extracts": 6,
   "tenants": 2,
   "withdrawals": 2

@@ -4,7 +4,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from cyberengine import financial as fs
 from cyberengine.relay import read_file
-from cyberengine.store import now
+from cyberengine.store import digest, now
 from legacy.defense import unique_keys
 
 HEADER = ("tenant", "enrollment", "currency", "sequence", "revision", "observed_at")
@@ -16,7 +16,7 @@ def extract(batch, source):
     return {k: batch[k] for k in (*HEADER, source, source+"_signature")}
 
 
-def assemble(paths, tenant, enrollment, plan, authorize):
+def assemble(paths, tenant, enrollment, plan, authorize, *, pin=None):
     """authorize is supplied by the local lab and obtains a fresh server decision."""
     def check_scope():
         grant = authorize()
@@ -43,5 +43,7 @@ def assemble(paths, tenant, enrollment, plan, authorize):
     for source in fs.SOURCES:
         key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(getattr(plan, source+"_key")))
         key.verify(bytes.fromhex(normalized[source+"_signature"]), fs.message(normalized, source))
+    if pin is not None and digest(normalized) != pin:
+        raise ValueError("unexpected signed financial packet")
     check_scope()
     return normalized

@@ -20,6 +20,7 @@
   "financial": {
     "country": "NG",
     "domains": 5,
+    "gap_visible_then_revoked": "SN",
     "languages": 3,
     "member_denied": 403,
     "restart": "closed",

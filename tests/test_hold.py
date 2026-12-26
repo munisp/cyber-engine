@@ -97,7 +97,21 @@ class HoldTests(unittest.TestCase):
             for path in [Path(NAME),*(Path('evidence')/f for f in REPORTS)]:
                 (Path(d)/path).write_bytes(path.read_bytes())
             self.assertEqual(self.state()['release'],'held')
-            (Path(d)/'evidence/providers.json').write_bytes(b'{}')
+            self.assertEqual({name for g in gates.values() for name in g['artifacts']}, REPORTS)
+            for filename in sorted(REPORTS):
+                with self.subTest(filename=filename):
+                    target = Path(d)/'evidence'/filename
+                    saved = target.read_bytes()
+                    target.write_bytes(b'{}')
+                    self.request('reviewer','release-status',code=503)
+                    target.write_bytes(saved)
+            self.assertEqual(self.state()['release'],'held')
+            manifest = Path(d)/NAME
+            raw = manifest.read_text()
+            manifest.write_text('{"version":1,'+raw[1:])
+            self.request('reviewer','release-status',code=503)
+            manifest.unlink()
+            manifest.symlink_to(Path(NAME).resolve())
             self.request('reviewer','release-status',code=503)
 
     def test_no_evidence_on_missing_files(self):
@@ -261,9 +275,11 @@ class PreflightTests(unittest.TestCase):
 
     def test_rehashed_financial_claims(self):
         self.assert_evidence_rejected('desk', [(['financial','submitted'],True),
+                                               (['financial','gap_visible_then_revoked'],'NG'),
                                                (['financial','member_denied'],200)])
         self.assert_evidence_rejected('financial', [(['signed_extracts'],5),(['duplicate_retries'],0),
-            (['release'],'accepted'),(['restart_reviews'],True),(['external_actions'],1)])
+            (['sender_exit_codes'],[0,74]),(['recovered_receipts'],1),(['revoked_retries_denied'],0),(['conflicts_rejected'],True),
+            (['pending_replacements_blocked'],True),(['release'],'accepted'),(['restart_reviews'],True),(['external_actions'],1)])
 
     def test_rehashed_agent_console_claims(self):
         self.assert_evidence_rejected('desk',[

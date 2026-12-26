@@ -20,7 +20,7 @@ The staging archive contains UTF-8 source and reviewed synthetic summaries. Inve
 
 Use only the synthetic tenants, scoped tokens and TLS client in the [runbook](runbook.md).
 
-1. Read `GET /v1/{tenant}/release-status` for the current version, gate identifiers, local artifacts and last review. The service checks the bundled evidence files and the tenant audit chain. The offline preflight additionally checks the tracked source. A changed source requires a new tested inventory.
+1. Read `GET /v1/{tenant}/release-status` for the current version, gate identifiers, local artifacts and last review. The service checks all 16 bundled evidence files against the checkpoint and verifies the tenant audit chain. The evidence inventory must exactly match the union of gate artifacts. The service rejects indirect checkpoints, duplicate JSON keys and changes to any listed artifact. The offline preflight additionally checks the tracked source. A changed source requires a new tested inventory.
 2. An owner posts `gate`, `version` and `action` set to `submit` to `POST /v1/{tenant}/release-review`. After the first entry, include `previous` with the most recent gate-specific tag. Use the tag inside the response data for subsequent requests.
 3. A different reviewer submits `examine` or `request_changes` with the same gate, version and the submission tag as `previous`. The original owner can withdraw an active record. A reviewer cannot approve production.
 4. Read the status again. A stale tag, conflicting decision or scope change stops the update. Reviews expire after at most one day, bounded by the submitting owner's access. A different checkpoint or tenant configuration supersedes earlier evidence. A withdrawn, expired or superseded gate needs a fresh submission.
