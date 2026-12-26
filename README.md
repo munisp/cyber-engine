@@ -48,7 +48,7 @@ Owners can enroll specific assets for 23 recurring checks. Read the [enrollment 
 
 All 19 completed-report formats support a detached signature. The [file producer upgrade](ops/assessments.md#upgrading-a-file-producer) requires an explicit enrollment even for plain files. Old files without that binding must stay out of new assessments.
 
-The [signed queue](ops/signed-queue.md) supports ordered delivery and receipt recovery for 19 completed-report formats. A damaged receipt journal stops its own relay. Older journals require [verified recovery](ops/signed-queue.md#if-the-relay-stops-after-a-journal-change) before resuming.
+The [signed queue](ops/signed-queue.md) supports ordered delivery and receipt recovery for 19 completed-report formats. A damaged receipt journal stops its own relay. The [offline restore drill](ops/signed-queue.md#recovering-both-stores-after-withdrawal) checks both stores after withdrawal without restarting collection. Older journals require [verified recovery](ops/signed-queue.md#if-the-relay-stops-after-a-journal-change) before resuming.
 
 The [signed intake and dashboard guide](ops/posture.md) covers eight additional extract formats, including cloud, dependency, container and case-management reports. These are local file adapters. A tenant can review failed checks, evidence gaps, outstanding fixes and the last 12 evaluations. The interactive offline dashboard contains no credentials, external resources or network actions.
 

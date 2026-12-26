@@ -51,6 +51,28 @@
         ]
       },
       "ordered_rows": 64,
+      "paired_restore": {
+        "acknowledged_rows": 64,
+        "customer_acceptance": "pending",
+        "history": {
+          "failures": 21,
+          "latest_referenced": true,
+          "outstanding_adverse": 0,
+          "reports": 64,
+          "unknowns": 10
+        },
+        "matched_rows": 64,
+        "pending_operations": 0,
+        "pending_sequence": null,
+        "promoted": false,
+        "rejected": [
+          "before_withdrawal",
+          "peer_archive",
+          "image_digest"
+        ],
+        "release": "held",
+        "revoked": true
+      },
       "post_revocation_review": "metadata only",
       "restored_next": 33,
       "revoked_before_read": true,
@@ -95,6 +117,28 @@
         ]
       },
       "ordered_rows": 64,
+      "paired_restore": {
+        "acknowledged_rows": 64,
+        "customer_acceptance": "pending",
+        "history": {
+          "failures": 21,
+          "latest_referenced": true,
+          "outstanding_adverse": 0,
+          "reports": 64,
+          "unknowns": 10
+        },
+        "matched_rows": 64,
+        "pending_operations": 0,
+        "pending_sequence": null,
+        "promoted": false,
+        "rejected": [
+          "before_withdrawal",
+          "peer_archive",
+          "image_digest"
+        ],
+        "release": "held",
+        "revoked": true
+      },
       "post_revocation_review": "metadata only",
       "restored_next": 33,
       "revoked_before_read": true,

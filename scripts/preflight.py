@@ -231,6 +231,10 @@ def check_custody(report):
                 assessments=dict(failures=21,unknowns=10,ordered_references=31,
                                  partial_restart=True,final_pass_sequence=64),
                 cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')
+    tenant['paired_restore']=dict(matched_rows=64,acknowledged_rows=64,pending_sequence=None,
+        history=dict(reports=64,failures=21,unknowns=10,outstanding_adverse=0,latest_referenced=True),
+        revoked=True,promoted=False,pending_operations=0,release='held',customer_acceptance='pending',
+        rejected=['before_withdrawal','peer_archive','image_digest'])
     expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
                   journal_damage=dict(tenant='harbor',missing_sequence=16,server_rows=32,peer_rows=64,
                                       delivery_blocked=True,seal_blocked=True),

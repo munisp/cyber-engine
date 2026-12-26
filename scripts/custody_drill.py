@@ -13,7 +13,7 @@ import tempfile
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cyberengine.stage import issue,write_private
-from cyberengine.store import canonical,digest,load,now,txn,verify
+from cyberengine.store import canonical,digest,load,now,snapshot,txn,verify
 from scripts import queue_custody as custody
 from scripts.lab import Lab,require,wait
 from scripts.receipt_review import reconcile
@@ -240,6 +240,61 @@ def review_after_withdrawal(cfg,feed,peer,archive):
     return dict(swapped_marker_denials=rejected,original_receipts=count,archive_match=result)
 
 
+def restore_stopped(lab, feeds, stats):
+    """Take both store types offline. Rebuild only from separately retained inputs."""
+    cfg=load(lab.path)
+    proofs={}
+    for feed in feeds:
+        tenant=feed.tenant
+        root=lab.root/('backup-'+tenant)
+        root.mkdir(mode=0o700)
+        keys=root/tenant
+        keys.mkdir(mode=0o700)
+        for name in ('audit.key','backup.key'):
+            write_private(keys/name,(cfg['_root']/tenant/name).read_bytes())
+        policy=dict(mode='isolated',issuer=cfg['issuer'],tenants={tenant:cfg['tenants'][tenant]})
+        write_private(root/'settings',canonical(policy).encode())
+        auditor=Ed25519PrivateKey.generate()
+        receipt=seal(cfg,tenant,auditor)
+        require(snapshot(cfg,tenant,root/'current')==receipt['body']['head'],'inconsistent snapshot')
+        feed.earlier.rename(root/'earlier')
+        write_private(root/'receipt',canonical(receipt).encode())
+        write_private(root/'auditor',auditor.public_key().public_bytes_raw())
+        write_private(root/'producer',feed.public)
+        write_private(root/'custodian',feed.second)
+        (feed.folder/f'batch-{2*HALF}.json').rename(root/'archive')
+        proofs[tenant]=(root,digest(receipt),feed.archive_pin,sha256((root/'current').read_bytes()).hexdigest())
+    lab.path.parent.rename(lab.root/'stopped-api')
+    for feed in feeds:
+        feed.folder.rename(lab.root/('stopped-'+feed.tenant))
+    for feed,peer in (feeds,feeds[::-1]):
+        root,audit_pin,archive_pin,current_pin=proofs[feed.tenant]
+        other,_,other_pin,_=proofs[peer.tenant]
+        earlier=sha256((root/'earlier').read_bytes()).hexdigest()
+        rejected=[]
+        for label,image,image_pin,archive,expected in [
+            ('before_withdrawal','earlier',earlier,root/'archive',archive_pin),
+            ('peer_archive','current',current_pin,other/'archive',other_pin),
+            ('image_digest','current',earlier,root/'archive',archive_pin),
+            ('current','current',current_pin,root/'archive',archive_pin)]:
+            result=subprocess.run([sys.executable,'-m','scripts.restore_delivery',root/'settings',
+                 *feed.binding,root/'producer',root/'custodian',archive,root/'auditor',root/'receipt',
+                 root/image,'--expected',expected,'--audit-expected',audit_pin,'--image-sha256',image_pin],
+                 capture_output=True,env=lab.env,timeout=40)
+            if label!='current':
+                require(result.returncode==2 and not result.stdout and
+                        result.stderr.startswith(b'Recovery blocked.'),'untrusted recovery')
+                rejected.append(label)
+            else:
+                require(result.returncode==0,'paired restore failed')
+                restored=json.loads(result.stdout)
+                original=stats[feed.tenant]
+                require(restored==dict(**original['offline_review']['archive_match'],
+                        history=original['history'],revoked=True,promoted=False,
+                        pending_operations=0,customer_acceptance='pending'),'inconsistent recovered history')
+                original['paired_restore']=dict(rejected=rejected,**restored)
+
+
 def exercise(lab):
     lab.engine()
     lab.client.base_url=lab.api
@@ -269,6 +324,9 @@ def exercise(lab):
                 pass
             else:
                 raise RuntimeError('unexpected checkpoint accepted')
+        feed.archive_pin=archive[1]
+        feed.earlier=feed.folder/'before-withdrawal'
+        snapshot(cfg,feed.tenant,feed.earlier)
         feed.call('assessment-command',dict(command='revoke',enrollment=feed.binding[1]))
         feed.pin.unlink()
         try:
@@ -289,6 +347,8 @@ def exercise(lab):
             offline_review=review_after_withdrawal(cfg,feed,feeds[1-i],archive),
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,
             revoked_before_read=True,post_revocation_review='metadata only')
+    lab.stop('engine')
+    restore_stopped(lab,feeds,stats)
     return dict(scope='isolated synthetic HTTPS',api_restarts=1,tenants=stats,journal_damage=incident,production='held',
                 independent_custody=False,customer_acceptance='pending')
 

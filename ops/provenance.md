@@ -46,3 +46,13 @@ A single local operator held the keys and sender commitments. The other
 provider, service, cluster, stream, custody, resilience, console and reference
 reports remain historical. Repeat the native matrix and obtain independent
 custody and acceptance evidence before release.
+
+### Offline recovery of both stores
+
+The change from `b02fcd048ee5666f5cb3e9b951e06059226507a0` extends
+the two-tenant custody drill with a stopped API and fresh recovery processes.
+The custody report, regression record, loopback exercise and acceptance table
+cover this change. The earlier service, provider, cluster, resilience,
+stream, financial, console and reference measurements remain historical.
+The drill uses a single host and operator. No customer scope or production
+acceptance follows from matching local copies.

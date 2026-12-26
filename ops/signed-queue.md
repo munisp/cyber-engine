@@ -126,3 +126,25 @@ The check identifies the pending sequence separately from acknowledged rows. It 
 | `committed` | The final observation and matching API acceptance also exist | Duplicate acknowledgement for the original packet |
 
 Both paths create a fresh inactive journal with the last receipt **empty**. Quarantine the old journal and review the result before starting one worker. The worker must obtain a current grant and revalidate the original signed bytes. A changed or missing packet blocks submission. Revocation, pause and expiration still block delivery. After a successful retry, retire the pending checkpoint according to the retention policy and seal a new drained checkpoint. If the worker loses another response, repeat the evidence review with a new checkpoint. Never reuse a stale backup, change a timestamp, discard a reservation or manufacture a receipt.
+
+## Recovering both stores after withdrawal
+
+Use `make custody` to rehearse a stopped API and missing relay directories with two fictional tenants. The last phase moves both originals out of the way and starts separate offline processes. Each process restores a tenant snapshot and a drained journal in a temporary directory, checks the withdrawal and compares every delivery with scheduled assessments at the signed audit head. It returns counts and removes the temporary files. It cannot resume delivery, issue a grant or promote either copy.
+
+A separate regression test uses 19 synthetic report formats in a single tenant image with separate journals. It checks every binding and rejects the adjacent binding's archive, even with a common producer key. The Wazuh, MISP, OpenCTI and Velero examples here use synthetic exports only. See [service evidence](services.md) for the separate native integration boundaries.
+
+For an isolated review of one withdrawn binding, retain the following separately from the original stores.
+
+- An encrypted `cyberengine.store.snapshot` taken after revocation and its separately recorded SHA-256. Use a stopped writer. The head returned by snapshot must match the signed audit receipt.
+- The drained journal archive, producer and custodian public keys, audit receipt and auditor public key from the combined review. Retain both expected document digests independently. Pin three different keys.
+- A private staging configuration with the original issuer and tenant policy, and the tenant's original audit and backup keys in its private subdirectory. The database, issuer private key, relay token and producer inbox are unnecessary.
+
+Use private, single-link files. The encrypted snapshot limit is 64 MiB. Run as an unprivileged user on a disposable host with private scratch storage. The temporary directory holds plaintext and key copies during verification. Ordinary cleanup cannot guarantee secure erasure or cleanup after abrupt process termination.
+
+```sh
+python3 -m scripts.restore_delivery "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUBLIC" "$CUSTODIAN_PUBLIC" "$ARCHIVE" "$AUDIT_PUBLIC" "$RECEIPT" "$IMAGE" \
+  --expected "$ARCHIVE_DIGEST" --audit-expected "$RECEIPT_DIGEST" --image-sha256 "$IMAGE_SHA256"
+```
+
+Exit 2 blocks the rehearsal. Preserve both archives and verify the independently held digests and policy. An active or paused enrollment, a pending journal, an earlier snapshot or another tenant's archive cannot be accepted. Exit 0 indicates consistency of the selected copies. Inspect outstanding adverse reports, unreferenced latest evidence and pending operations separately. A matching set of older inputs cannot reveal its own rollback. One operator controls the staging keys. Independent custody, off-host restoration and business approval remain pending.

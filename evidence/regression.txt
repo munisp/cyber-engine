@@ -184,6 +184,7 @@ test_incomplete_loopback_or_recovery_claims_fail_review (tests.test_hold.Preflig
 test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_evidence_after_rehash) ... ok
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
+test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_rehashed_agent_console_claims (tests.test_hold.PreflightTests.test_rehashed_agent_console_claims) ... ok
 test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_rehashed_assessment_review_claims) ... ok
@@ -318,6 +319,12 @@ test_partition_geometry_survives_leader_change (tests.test_resilience.TopologyCo
 test_registration_requires_the_original_cluster_and_bound_endpoints (tests.test_resilience.TopologyContracts.test_registration_requires_the_original_cluster_and_bound_endpoints) ... ok
 test_setup_never_adopts_existing_topics_or_retries_permanent_errors (tests.test_resilience.TopologyContracts.test_setup_never_adopts_existing_topics_or_retries_permanent_errors) ... ok
 test_topic_setup_after_ambiguous_ack_uses_only_missing_names (tests.test_resilience.TopologyContracts.test_topic_setup_after_ambiguous_ack_uses_only_missing_names) ... ok
+test_active_and_paused_snapshots_block_even_with_matching_signatures (tests.test_restore_delivery.Recovery.test_active_and_paused_snapshots_block_even_with_matching_signatures) ... ok
+test_before_withdrawal_and_incomplete_journal (tests.test_restore_delivery.Recovery.test_before_withdrawal_and_incomplete_journal) ... ok
+test_independent_digests_key_scope_and_private_image (tests.test_restore_delivery.Recovery.test_independent_digests_key_scope_and_private_image) ... ok
+test_missing_originals_and_unevaluated_failure (tests.test_restore_delivery.Recovery.test_missing_originals_and_unevaluated_failure) ... ok
+test_one_tenant_image_with_separate_archives_for_all_report_profiles (tests.test_restore_delivery.Recovery.test_one_tenant_image_with_separate_archives_for_all_report_profiles) ... ok
+test_recovered_unknown_and_failure_keep_their_separate_results (tests.test_restore_delivery.Recovery.test_recovered_unknown_and_failure_keep_their_separate_results) ... ok
 test_01_service_scope (tests.test_service.Platform.test_01_service_scope) ... ok
 test_02_privacy (tests.test_service.Platform.test_02_privacy) ... ok
 test_03_public_feed (tests.test_service.Platform.test_03_public_feed) ... ok
@@ -434,6 +441,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 434 tests in 72.620s
+Ran 441 tests in 110.372s
 
 OK

@@ -478,6 +478,18 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_paired_restore_cannot_hide_missing_evidence_or_grant_authority(self):
+        for tenant in ('harbor','summit'):
+            prefix=['tenants',tenant,'paired_restore']
+            self.assert_evidence_rejected('custody',[
+                (prefix+[field],bad) for field,bad in [
+                    ('promoted',True),('revoked',False),('pending_operations',False),
+                    ('matched_rows',63),('acknowledged_rows',64.0),('pending_sequence',64),
+                    ('customer_acceptance','accepted'),('release','approved'),('rejected',[])]]
+                + [(prefix+['history',field],bad) for field,bad in [
+                    ('reports',63),('failures',20),('unknowns',0),('outstanding_adverse',1),
+                    ('latest_referenced',1)]])
+
     def test_resealed_offline_review_must_match_the_entire_archive(self):
         self.assert_evidence_rejected('custody',[
             (['tenants',tenant,'offline_review','archive_match',field],bad)
