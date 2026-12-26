@@ -56,3 +56,14 @@ cover this change. The earlier service, provider, cluster, resilience,
 stream, financial, console and reference measurements remain historical.
 The drill uses a single host and operator. No customer scope or production
 acceptance follows from matching local copies.
+
+### Signed report publication
+
+The change from `19eb57f12ae6772da00c63e9945bd7e6f4a0eb88` adds a
+publisher for completed synthetic reports. The custody drill stages 64
+reports per tenant and interrupts publication before the first API restart.
+Only the custody report, regression record, loopback exercise and acceptance
+table are refreshed here. The service, provider, cluster, resilience, stream,
+financial, console and reference results are historical. The 19 synthetic file
+formats exercise the handoff without connecting to upstream provider servers.
+The same operator controls the producer keys, expected digests and local API.

@@ -6,7 +6,7 @@ Use one private journal and one producer per synthetic tenant, enrollment, contr
 
 1. Start the isolated API and enroll a single permitted binding as described in [assessments](assessments.md). Use a fresh enrollment with no previous report for this binding. Never run a second intake path for the same binding.
 2. Keep the token, operator-pinned raw Ed25519 public key (32 bytes), producer inbox and journal outside the repository. Use different directories for inbox and state, private parent directories, mode 0700 on directories and 0600 on regular files. Only use synthetic credentials. Keep signing keys with the producer. The test harness signs locally and cannot establish independent provider identity.
-3. Write the detached 64-byte signature first and publish the signed JSON file last by atomic rename. Start with `00000001.sig` and `00000001.json`. Sign the complete UTF-8 JSON bytes including whitespace, up to 4 MiB. The only fields are `tenant`, `enrollment`, `control`, `asset`, `observed_at` (integer Unix seconds), `report` (the existing provider format), `sequence` (integer starting at 1) and `previous` (64 zeros initially, then lowercase SHA-256 of the exact preceding JSON bytes). Preserve original report timestamps. Effective observation time must strictly increase. Never replace a published entry.
+3. Use the [local publisher](#stage-the-next-signed-report) below or a dedicated producer that installs the detached 64-byte signature first and makes the signed JSON file visible last without overwriting existing entries. Start with `00000001.sig` and `00000001.json`. Sign the complete UTF-8 JSON bytes including whitespace, up to 4 MiB. The only fields are `tenant`, `enrollment`, `control`, `asset`, `observed_at` (integer Unix seconds), `report` (the existing provider format), `sequence` (integer starting at 1) and `previous` (64 zeros initially, then lowercase SHA-256 of the exact preceding JSON bytes). Preserve original report timestamps. Effective observation time must strictly increase. Never replace a published entry.
 4. For a synthetic Wazuh SCA report with a runtime collector token, run the following command. Omit `--every` for a single attempt.
 
 ```sh
@@ -16,6 +16,24 @@ python3 -m scripts.signed_queue harbor "$PLAN" host-configuration app \
 ```
 
 The worker checks the grant before opening input, renews after waiting for the journal lock and checks again before submission. The API enforces authorization at commit. The worker checks only the next filename. A gap waits without skipping. An invalid signature, changed binding, denied grant or missing pending file stops delivery. A stale report rejected by the server needs operator review. Never refresh its timestamp to bypass the rejection.
+
+## Stage the next signed report
+
+For an already produced synthetic export, the optional Linux publisher fills one slot under the relay journal lock. The publisher has no signing key. Supply the exact signed bytes, detached signature and SHA-256 of the JSON bytes retained independently at export. Never compute the expected digest from a file presented for recovery. Keep both source files outside the private inbox and journal directories. Use a fresh inbox for each binding. Use one journal for both commands.
+
+```sh
+python3 -m scripts.publish_report harbor "$PLAN" host-configuration app \
+  "$LAB/runtime.token" "$LAB/pin" "$LAB/inbox" "$LAB/journal" \
+  "$PACKET" "$SIGNATURE" --expected "$PACKET_SHA256" --ca "$LAB/tls.pem"
+```
+
+The publisher checks a loopback grant before opening source material, rechecks it after waiting for the lock, and verifies the producer key, exact digest, signature, scope, next sequence, predecessor and observation time. It checks the grant and key again before each new file becomes visible. It binds the inbox with a private `.scope` file, flushes each unnamed file, installs it without replacement and flushes the directory. This requires Linux `O_TMPFILE`, same-filesystem linking through the process's own descriptor and directory sync support. Use the disposable local filesystem. Do not mix publishers or copy files into an active inbox by hand.
+
+- `staged` means the pair is available to the relay. `unchanged` means identical bytes already occupied that waiting slot. Neither is a delivery receipt. The separate worker must obtain a fresh grant and submit the observation.
+- After interruption with only the signature visible, the relay waits. Retry with the same packet, signature, digest, binding and journal. If the relay has advanced, check the recorded receipt before attempting another publication. A pending reservation accepts only the exact reserved packet.
+- On exit 2 preserve all evidence and check the grant, key, storage, source and journal. Never remove or overwrite a conflicting entry. Revocation blocks subsequent grant checks. A local file installation and a remote grant decision cannot be atomic. The API rechecks authorization at delivery. Apply approved retention rules to copies left behind.
+
+The two-tenant `make custody` drill terminates one publisher after signature publication and another after the complete pair, then retries through the command above. The later worker failures at sequence 33 test a separate delivery boundary. The 19-format tests use synthetic files. Separate native service results are documented in [services](services.md).
 
 ## If the relay stops after a journal change
 

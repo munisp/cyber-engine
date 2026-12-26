@@ -216,6 +216,7 @@ test_resealed_misp_module_restart_needs_both_imports (tests.test_hold.PreflightT
 test_resealed_offline_review_must_match_the_entire_archive (tests.test_hold.PreflightTests.test_resealed_offline_review_must_match_the_entire_archive) ... ok
 test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
 test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
+test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
@@ -292,6 +293,13 @@ test_sources_and_python_locks (tests.test_provider_staging.PreparationTests.test
 test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
+test_all_formats_preserve_input_and_leave_acceptance_to_relay (tests.test_publish_report.Publication.test_all_formats_preserve_input_and_leave_acceptance_to_relay) ... ok
+test_changed_producer_pin_before_final_link_keeps_json_invisible (tests.test_publish_report.Publication.test_changed_producer_pin_before_final_link_keeps_json_invisible) ... ok
+test_concurrent_publish_and_conflicting_signed_replacement (tests.test_publish_report.Publication.test_concurrent_publish_and_conflicting_signed_replacement) ... ok
+test_inbox_marker_and_untrusted_files_fail_closed (tests.test_publish_report.Publication.test_inbox_marker_and_untrusted_files_fail_closed) ... ok
+test_only_exact_pending_packet_can_be_reinstated (tests.test_publish_report.Publication.test_only_exact_pending_packet_can_be_reinstated) ... ok
+test_revocation_before_visibility_and_before_reopening_sources (tests.test_publish_report.Publication.test_revocation_before_visibility_and_before_reopening_sources) ... ok
+test_signed_wrong_binding_time_chain_key_and_pin (tests.test_publish_report.Publication.test_signed_wrong_binding_time_chain_key_and_pin) ... ok
 test_duplicates_omissions_and_renames_fail (tests.test_regression_inventory.RegressionEvidence.test_duplicates_omissions_and_renames_fail) ... ok
 test_matches_qualified_names_without_import (tests.test_regression_inventory.RegressionEvidence.test_matches_qualified_names_without_import) ... ok
 test_new_or_shadowed_test_invalidates_old_record (tests.test_regression_inventory.RegressionEvidence.test_new_or_shadowed_test_invalidates_old_record) ... ok
@@ -441,6 +449,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 441 tests in 110.372s
+Ran 449 tests in 75.639s
 
 OK

@@ -18,6 +18,7 @@ from scripts import queue_custody as custody
 from scripts.lab import Lab,require,wait
 from scripts.receipt_review import reconcile
 from scripts.anchor import seal
+from scripts.publish_report import publish
 from scripts.review_backlog import checked_history
 from scripts.review_delivery import compare
 from scripts.signed_queue import GENESIS,JournalChanged,step
@@ -60,6 +61,44 @@ class Source:
     def send(self):
         return step(self.lab.client,self.binding,self.token,self.pin,self.inbox,self.state)
 
+    def stage(self,seq,packet,signature):
+        raw,sig=self.folder/f'{seq}.json',self.folder/f'{seq}.sig'
+        write_private(raw,packet)
+        write_private(sig,signature)
+        fingerprint=sha256(packet).hexdigest()
+        if seq==2:
+            port=int(self.lab.api.split(':')[-1])
+            job=dict(root=str(self.lab.root),binding=self.binding,port=port,expected=fingerprint)
+            crash=subprocess.run([sys.executable,'-m','scripts.publication_interruption'],
+                input=json.dumps(job).encode(),env=self.lab.env,capture_output=True,timeout=40)
+            partial=self.tenant=='harbor'
+            require(crash.returncode==(75 if partial else 76),'publisher interruption missed')
+            target=self.inbox/'00000002.json'
+            detached=self.inbox/'00000002.sig'
+            require(target.exists()!=partial and detached.read_bytes()==signature,'partial publication')
+            saved=detached.stat().st_ino
+            if partial:
+                require(self.send()==dict(state='waiting',sequence=2),'premature delivery')
+            else:
+                saved_json=target.stat().st_ino
+            cmd=[sys.executable,'-m','scripts.publish_report',*self.binding,self.token,self.pin,
+                 self.inbox,self.state,raw,sig,'--expected',fingerprint,'--ca',self.lab.ca,'--port',str(port)]
+            retry=subprocess.run(cmd,env=self.lab.env,capture_output=True,timeout=40)
+            outcome='staged' if partial else 'unchanged'
+            require(retry.returncode==0 and json.loads(retry.stdout)==dict(sequence=2,state=outcome),
+                    'publisher retry failed')
+            require(saved==detached.stat().st_ino and (partial or target.stat().st_ino==saved_json),
+                    'published files replaced')
+            self.publication=dict(child_exit=crash.returncode,retry=outcome,waiting_checked=partial,
+                                  existing_files_preserved=True)
+        else:
+            result=publish(self.lab.client,self.binding,self.token,self.pin,self.inbox,self.state,
+                           raw,sig,fingerprint)
+            require(result==dict(state='staged',sequence=seq),'publication failed')
+        require((self.inbox/f'{seq:08d}.json').read_bytes()==packet,'publisher changed report')
+        raw.unlink()
+        sig.unlink()
+
     def batch(self,before_interrupt=None):
         for _ in range(HALF):
             seq=len(self.packets)+1
@@ -68,8 +107,7 @@ class Source:
                 report={'result':None if seq%6==5 else seq%3!=0,'message':'omit-this-local-value'})).encode()
             signature=self.source.sign(packet)
             self.packets.append((packet,signature))
-            write_private(self.inbox/f'{seq:08d}.sig',signature)
-            write_private(self.inbox/f'{seq:08d}.json',packet)
+            self.stage(seq,packet,signature)
             if seq==HALF+1:
                 if before_interrupt:
                     before_interrupt()
@@ -330,6 +368,13 @@ def exercise(lab):
         feed.call('assessment-command',dict(command='revoke',enrollment=feed.binding[1]))
         feed.pin.unlink()
         try:
+            publish(lab.client,feed.binding,feed.token,feed.pin,feed.inbox,feed.state,
+                    feed.folder/'absent.json',feed.folder/'absent.sig','0'*64)
+        except PermissionError:
+            feed.publication.update(revoked_before_read=True,packets=len(feed.packets))
+        else:
+            raise RuntimeError('publisher ignored withdrawal')
+        try:
             feed.send()
         except PermissionError:
             pass
@@ -343,7 +388,7 @@ def exercise(lab):
                 unknowns=feed.drain['unknowns'],outstanding_adverse=0,latest_referenced=True),
                 'assessment replay after withdrawal')
         stats[feed.tenant]=dict(history=history,restored_next=cursors[i],ordered_rows=feed.check_history(),
-            interruption=feed.recovery,assessments=feed.drain,
+            interruption=feed.recovery,assessments=feed.drain,publication=feed.publication,
             offline_review=review_after_withdrawal(cfg,feed,feeds[1-i],archive),
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,
             revoked_before_read=True,post_revocation_review='metadata only')

@@ -490,6 +490,14 @@ class PreflightTests(unittest.TestCase):
                     ('reports',63),('failures',20),('unknowns',0),('outstanding_adverse',1),
                     ('latest_referenced',1)]])
 
+    def test_resealed_publication_cannot_conflate_staging_and_acceptance(self):
+        self.assert_evidence_rejected('custody',[
+            (['tenants',tenant,'publication',field],bad)
+            for tenant in ('harbor','summit')
+            for field,bad in [('packets',63),('child_exit',74),('retry','accepted'),
+                              ('waiting_checked',1),('revoked_before_read',False),
+                              ('existing_files_preserved',False),('submitted',True)]])
+
     def test_resealed_offline_review_must_match_the_entire_archive(self):
         self.assert_evidence_rejected('custody',[
             (['tenants',tenant,'offline_review','archive_match',field],bad)

@@ -74,6 +74,14 @@
         "revoked": true
       },
       "post_revocation_review": "metadata only",
+      "publication": {
+        "child_exit": 75,
+        "existing_files_preserved": true,
+        "packets": 64,
+        "retry": "staged",
+        "revoked_before_read": true,
+        "waiting_checked": true
+      },
       "restored_next": 33,
       "revoked_before_read": true,
       "stale_rejected": true,
@@ -140,6 +148,14 @@
         "revoked": true
       },
       "post_revocation_review": "metadata only",
+      "publication": {
+        "child_exit": 76,
+        "existing_files_preserved": true,
+        "packets": 64,
+        "retry": "unchanged",
+        "revoked_before_read": true,
+        "waiting_checked": false
+      },
       "restored_next": 33,
       "revoked_before_read": true,
       "stale_rejected": true,

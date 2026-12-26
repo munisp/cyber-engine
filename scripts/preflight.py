@@ -235,14 +235,17 @@ def check_custody(report):
         history=dict(reports=64,failures=21,unknowns=10,outstanding_adverse=0,latest_referenced=True),
         revoked=True,promoted=False,pending_operations=0,release='held',customer_acceptance='pending',
         rejected=['before_withdrawal','peer_archive','image_digest'])
+    publication=dict(packets=64,existing_files_preserved=True,revoked_before_read=True)
     expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
                   journal_damage=dict(tenant='harbor',missing_sequence=16,server_rows=32,peer_rows=64,
                                       delivery_blocked=True,seal_blocked=True),
                   independent_custody=False,customer_acceptance='pending',
                   tenants=dict(
-                      harbor=tenant|dict(interruption=dict(child_exit=73,status='reserved',
+                      harbor=tenant|dict(publication=dict(**publication,child_exit=75,
+                          retry='staged',waiting_checked=True),interruption=dict(child_exit=73,status='reserved',
                           retry='accepted',sequence=33,stale_rejected=True)),
-                      summit=tenant|dict(interruption=dict(child_exit=74,status='committed',
+                      summit=tenant|dict(publication=dict(**publication,child_exit=76,
+                          retry='unchanged',waiting_checked=False),interruption=dict(child_exit=74,status='committed',
                           retry='duplicate',sequence=33,stale_rejected=True))))
     require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
 
