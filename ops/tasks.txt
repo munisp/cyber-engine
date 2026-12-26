@@ -1,4 +1,4 @@
-Local scope contract|Scoped contacts, authority and stop conditions are exposed through the role-bound API. A review packet binds a digest of the current tenant scope.|Obtain signed scope, real hours and approved contacts.
+Local scope contract|Scoped contacts, authority and stop conditions are exposed through the role-bound API. A review packet binds a digest of the current tenant scope. Both file relays reject reports bound to a previous enrollment.|Obtain signed scope, real hours and approved contacts.
 Data minimization|Signed report extracts, strict schemas, fixed asset aliases, opaque event IDs and restricted evidence export reject the privacy canary.|Approve data purposes, residency and full case, backup and audit deletion schedules.
 Provenance|CycloneDX inventory and component pins, KEV source reference and local signature verification.|Review licenses, transitive artifacts, images and feed usage. Pin trusted build inputs.
 Service map|Two independent service registers include dependencies, priority, owners and recovery order.|Reconcile the registers with a customer inventory.

@@ -10,6 +10,7 @@ from contextlib import closing
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged
 from scripts.receipt_review import reconcile
+from scripts.signed_intake import deliver
 from scripts import queue_custody as custody
 from hashlib import sha256
 from cyberengine.store import canonical,digest,load,txn
@@ -62,13 +63,16 @@ def exercise(lab,home,service,control,asset,expected):
     token = lab.root/'source.token'
     export = lab.root/'report.json'
     token.write_text(tokens[actor])
-    export.write_text(json.dumps(dict(tenant='harbor',asset=asset,control=control,
+    export.write_text(json.dumps(dict(tenant='harbor',enrollment=enrollment,asset=asset,control=control,
                                       observed_at=stamp,report=raw)))
 
-    def forward():
+    def forward(plan_id=enrollment,*,signed=False):
         with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
                           trust_env=False,timeout=10) as client:
-            return relay(client,'harbor',enrollment,control,asset,token,export)
+            args=(client,'harbor',plan_id,control,asset,token,export)
+            if signed:
+                return deliver(*args,export_signature,pin)
+            return relay(*args)
 
     require(report['result']==expected,control+' observation '+report['result'])
     api(actor,'assessment-report',report,'summit',403)
@@ -80,8 +84,9 @@ def exercise(lab,home,service,control,asset,expected):
     signer=Ed25519PrivateKey.generate()
     pin=lab.root/'pin'
     pin.write_bytes(signer.public_key().public_bytes_raw())
-    packet=canonical(json.loads(export.read_bytes())|dict(
-        sequence=1,previous=GENESIS,enrollment=enrollment)).encode()
+    export_signature=lab.root/'export.sig'
+    export_signature.write_bytes(signer.sign(export.read_bytes()))
+    packet=canonical(json.loads(export.read_bytes())|dict(sequence=1,previous=GENESIS)).encode()
     signature=signer.sign(packet)
     producer=custody.attest(binding,signer,[(packet,signature)])
     (inbox/'00000001.sig').write_bytes(signature)
@@ -171,6 +176,7 @@ def exercise(lab,home,service,control,asset,expected):
     next_item=resume()
     require(next_item==dict(state='waiting',sequence=2),'journal did not advance')
     require(forward()==dict(accepted=False,duplicate=True),'durable replay')
+    require(forward(signed=True)==dict(accepted=False,duplicate=True),'signed replay')
     with txn(load(lab.path),'harbor',False) as db:
         stored=db.execute('SELECT body FROM report_history').fetchall()
         require(len(stored)==1 and json.loads(stored[0][0])==report,'exact stored observation')
@@ -188,7 +194,27 @@ def exercise(lab,home,service,control,asset,expected):
     api('owner','assessment-command',dict(enrollment=enrollment,command='revoke'))
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
+    # Reauthorize the same pair with a different plan. Neither an old envelope
+    # nor a valid signature over that envelope transfers to the new grant.
+    fresh=api('owner','assessment-plan',dict(bindings=[dict(control=control,asset=asset)],
+                                             interval_seconds=300,expires=now()+900))['enrollment']
+    require(fresh!=enrollment and api(actor,'assessment-grant')['enrollment']==fresh,'fresh grant')
+    denied=[]
+    for mode in ('plain','signed'):
+        try:
+            forward(fresh,signed=mode=='signed')
+        except ValueError as exc:
+            require(str(exc)=='Report binding mismatch','unrelated rejection')
+            denied.append(mode)
+        else:
+            raise RuntimeError('old export entered new plan')
+    with txn(load(lab.path),'harbor',False) as db:
+        new_rows=db.execute('SELECT count(*) FROM report_history WHERE plan=?',(fresh,)).fetchone()[0]
+        require(new_rows==0 and db.execute('SELECT count(*) FROM report_history').fetchone()[0]==1,
+                'unexpected history after enrollment change')
+    api('owner','assessment-command',dict(enrollment=fresh,command='revoke'))
     export.unlink()
+    export_signature.unlink()
     pin.unlink()
     try:
         resume()
@@ -196,14 +222,17 @@ def exercise(lab,home,service,control,asset,expected):
         pass
     else:
         raise RuntimeError('queue ignored revocation')
-    try:
-        forward()
-    except PermissionError:
-        pass
-    else:
-        raise RuntimeError('relay ignored revocation')
+    for signed in (False,True):
+        try:
+            forward(fresh,signed=signed)
+        except PermissionError:
+            pass
+        else:
+            raise RuntimeError('relay ignored revocation')
     require(api('custodian','audit')['head'],'audit integrity')
     return dict(provider=facts,scheduled=True,control=control,result=report['result'],review_cases=len(cases),
+                enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
+                                      new_rows=new_rows,revoked_before_read=True),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
                 revoked_grant=403,revoked_report=404,audit_verified=True,
                 signed_queue=dict(journal_rejections=rejected,interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,

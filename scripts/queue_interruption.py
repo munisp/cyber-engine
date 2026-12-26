@@ -7,7 +7,8 @@ import sys
 
 import httpx
 
-from scripts.signed_queue import step,response_data
+from scripts.signed_queue import step
+from cyberengine.relay import receipt
 
 
 class InterruptedClient(httpx.Client):
@@ -15,7 +16,7 @@ class InterruptedClient(httpx.Client):
         if self.before_submit:
             os._exit(73)
         response=super().post(url,**kwargs)
-        data,_=response_data(response,self.tenant)
+        data,_=receipt(response,self.tenant)
         if data['accepted'] is True and data['duplicate'] is False:
             os._exit(74)
         raise RuntimeError('Expected first acceptance')

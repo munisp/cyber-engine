@@ -509,6 +509,24 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(self.data)
 
+    def test_rehashed_evidence_must_cover_all_signed_and_reenrollment_paths(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'enrollment_check',key],value)
+            for provider in ('misp','opencti','wazuh','velero')
+            for key,value in [('signed_replay','accepted'),('prior_rejected',['signed']),
+                              ('new_rows',False),('new_rows',1),('revoked_before_read',1)]])
+        self.assert_evidence_rejected('loopback',[
+            (['assessments','signed_reports'],value) for value in (18,True,19.0)])
+
+    def test_assessment_summary_cannot_add_assurance_or_hide_review_state(self):
+        self.assert_evidence_rejected('loopback',[
+            (['assessments','production_accepted'],True),
+            (['assessments','overview','overdue'],1),
+            (['assessments','overview','awaiting_review'],True),
+            (['assessments','overview','counts','deferred'],False),
+            (['assessments','overview','compliant'],True),
+            (['assessments','profiles'],['access-policy']*19)])
+
     def test_incomplete_loopback_or_recovery_claims_fail_review(self):
         self.assert_evidence_rejected('loopback',[
             (['live_vendor_services'],False),(['sampled_reads','completed'],0),

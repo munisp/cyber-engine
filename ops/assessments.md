@@ -4,7 +4,7 @@ The assessment worker runs inside the isolated Cyber Engine service. It evaluate
 
 ## Exercise the complete path
 
-Run `make verify` using the environment described in the README. The HTTPS exercise enrolls one tenant, relays nineteen synthetic report examples, including eight with detached signatures, and checks four telemetry streams. It waits for the scheduler to evaluate the inputs, submits an unknown result followed by a pass, and checks that the gap has its own assessment. After a reviewer verifies the pass, a replacement pass must block closure and require fresh review. The exercise then revokes the plan. It checks the other tenant remains disabled. Both listeners stop when the test ends. The controlled exercise is repeatable with `python3 -m scripts.exercise`.
+Run `make verify` using the environment described in the README. The HTTPS exercise enrolls one tenant, verifies detached signatures on all nineteen synthetic reports, including eight extract formats, and checks four telemetry streams. It waits for the scheduler to evaluate the inputs, submits an unknown result followed by a pass, and checks that the gap has its own assessment. After a reviewer verifies the pass, a replacement pass must block closure and require fresh review. The exercise then revokes the plan. It checks the other tenant remains disabled. Both listeners stop when the test ends. The controlled exercise is repeatable with `python3 -m scripts.exercise`.
 
 ## Operating model
 
@@ -14,6 +14,14 @@ Run `make verify` using the environment described in the README. The HTTPS exerc
 4. The worker wakes every second. A due run, findings, alerts and audit receipt commit together. A competing worker rechecks the generation under a tenant-local write lock. An interrupted run remains due. Errors use per-tenant backoff up to one minute. Recovery resumes overdue work without replaying every missed interval.
 5. A first failure or unknown result opens an owned case. Further changes attach evidence to that case. Priority-one failures create a local duty inbox receipt. A fresh passing result is eligible for review. A reviewer verifies the bound evidence and a separate owner closes the case. A replacement report immediately blocks closure against the old evidence, even if both reports pass. After evaluation the reviewer must verify the new pass. A repeated poll of the same passing report preserves verification. Closure requires the matching verification record and its tenant audit receipt. Event freshness checks continue to use the live freshness window. No remediation is executed from a report.
 6. An owner can pause, resume, request a run or revoke the enrollment. Pause blocks the relay, so restart the relay after resuming. Expiry and revocation stop new collection and assessment. Prior history remains visible to authorized reviewers. A new enrollment cannot reuse the previous report records. A maintenance window defers evaluation for its source only.
+
+## Upgrading a file producer
+
+All 19 completed-report formats use the same six outer fields shown below. Both file relays now require the producer to include the exact enrollment. This changes the eleven formats that previously omitted it. The eight extract formats and ordered queue already require it. Four heartbeat checks remain derived from passive events only.
+
+Stop the old writer and relay, preserve existing reports under the retention policy, and configure the producer for its approved binding. Obtain a newly produced report for the active enrollment. Never attach the current enrollment to an old report or re-sign it under a replacement grant. Treat missing evidence as unknown until a valid observation arrives.
+
+The relay checks the grant again after projecting the report. It requires an unexpired grant and a matching tenant receipt with an audit reference and exactly one true flag (`accepted` or `duplicate`). If the response is lost or malformed, retry the same unchanged file while authorized. Use the [ordered queue](signed-queue.md) when delivery must survive a restart or a producer publishes multiple reports between polls.
 
 ## Local CLI demonstration
 
@@ -26,7 +34,7 @@ python3 -m cyberengine.stage token "$LAB" --subject identity --out "$LAB/identit
 python3 -c 'import json,time; print(json.dumps(dict(bindings=[dict(control="access-policy",asset="app")],interval_seconds=300,expires=int(time.time())+3600)))' |
   python3 -m scripts.client "$LAB" "$LAB/owner.token" assessment-plan > "$LAB/receipt.json"
 PLAN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["enrollment"])' "$LAB/receipt.json")
-python3 -c 'import time,json; print(json.dumps(dict(tenant="harbor",control="access-policy",asset="app",observed_at=int(time.time()),report=dict(result=False))))' > "$LAB/policy.json"
+python3 -c 'import time,json,sys; print(json.dumps(dict(tenant="harbor",enrollment=sys.argv[1],control="access-policy",asset="app",observed_at=int(time.time()),report=dict(result=False))))' "$PLAN" > "$LAB/policy.json"
 python3 -m cyberengine.relay harbor "$PLAN" access-policy app "$LAB/identity.token" "$LAB/policy.json" --ca "$LAB/tls.pem" --once
 sleep 5
 python3 -m scripts.client "$LAB" "$LAB/view.token" assessment-status

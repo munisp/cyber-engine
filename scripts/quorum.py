@@ -24,8 +24,28 @@ def partition_ready(topic,expected,leader):
             (leader is None or p.leader==leader))
 
 
+class BrokerLost(RuntimeError):
+    """Topic creation may have committed before the broker handle disappeared."""
+
+
+def create_streams(names,connect,create):
+    for attempt in (1,2):
+        admin,meta=connect()
+        existing=set(names).intersection(meta.topics)
+        require(attempt==2 or not existing,'unexpected existing receipt topic')
+        missing=[name for name in names if name not in existing]
+        try:
+            if missing:
+                create(admin,missing,attempt==2)
+            return admin,attempt
+        except BrokerLost:
+            if attempt==2:
+                raise
+    raise AssertionError('unreachable')
+
+
 def exercise(lab):
-    from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException
+    from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException,KafkaError
     from confluent_kafka.admin import AdminClient,NewTopic
     brokers={}
     endpoints=set()
@@ -70,19 +90,40 @@ group.initial.rebalance.delay.ms=0
         lab.ready(f'broker-{i}',lambda:lab.connected(brokers[i][0]))
     settings={'bootstrap.servers':','.join(p[0] for p in brokers.values()),
               'socket.timeout.ms':6000,'log_level':0}
-    admin=AdminClient(settings)
     topics={t:'receipts.'+t for t in TENANTS}
-    def ready():
-        try:
-            meta=admin.list_topics(timeout=3)
-            return same_cluster(meta,cluster,brokers,set(brokers)) and meta.controller_id in brokers
-        except KafkaException:
-            return False
-    wait(ready,'registered brokers and controller',50)
-    futures=admin.create_topics([NewTopic(name,num_partitions=1,replica_assignment=[[1,2,3]])
-                                  for name in topics.values()],request_timeout=30)
-    for f in futures.values():
-        f.result(timeout=35)
+    def connect():
+        client=AdminClient(settings)
+        meta=None
+        def ready():
+            nonlocal meta
+            try:
+                meta=client.list_topics(timeout=3)
+                return same_cluster(meta,cluster,brokers,set(brokers)) and meta.controller_id in brokers
+            except KafkaException:
+                return False
+        wait(ready,'registered brokers and controller',50)
+        return client,meta
+
+    def create(client,names,retry):
+        specs=[NewTopic(name,num_partitions=1,replica_assignment=[[1,2,3]]) for name in names]
+        futures=client.create_topics(specs,request_timeout=30)
+        require(set(futures)==set(names),'incomplete topic creation response')
+        lost=False
+        for future in futures.values():
+            try:
+                future.result(timeout=35)
+            except KafkaException as exc:
+                code=exc.args[0].code()
+                if code==KafkaError._DESTROY_BROKER:
+                    lost=True
+                elif not (retry and code==KafkaError.TOPIC_ALREADY_EXISTS):
+                    raise
+        if lost:
+            raise BrokerLost('broker handle lost during topic creation')
+
+    # A fresh handle must revalidate the cluster. Both streams still have to
+    # pass the topology check and produce contiguous offsets starting at zero.
+    admin,attempts=create_streams(list(topics.values()),connect,create)
     stages=[]
     def healthy(expected,leader=None):
         try:
@@ -146,5 +187,5 @@ group.initial.rebalance.delay.ms=0
                            duplicates=0,wrong_binding='denied')
         finally:
             client.close()
-    return dict(brokers=3,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
+    return dict(brokers=3,topic_setup_attempts=attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
                 tenants=result,write_recovery_ms=elapsed)

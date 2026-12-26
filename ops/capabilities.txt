@@ -4,7 +4,7 @@ Event management|Two tenant streams, three Kafka brokers with measured leader lo
 Endpoint protection|osquery file permission checks, local change detection and Wazuh Indexer SCA readback with tenant certificates, index isolation, role withdrawal and signed report recovery|Live endpoint agent management and containment
 Network monitoring|Suricata EVE alert and Zeek flow derived from one offline packet|Live sensors and flow-loss measurements
 Web and API protection|Coraza HTTPS marker rule, OPA decision, temporary local receipt and rollback|Managed policy deployment, false-positive measurement and rollback
-Identity and access|Keycloak collector key overlap and retirement, disabled collector denial and scoped browser approval with local password and TOTP verification|Managed identity federation, real human MFA, controlled key rotation and custody
+Identity and access|Keycloak collector key overlap and retirement, disabled collector denial, explicit enrollment checks for all 19 report profiles and scoped browser approval with local password and TOTP verification|Managed identity federation, real human MFA, controlled key rotation and custody
 Credential protection|OpenBao versioned secret, scoped token revocation and inert Gitleaks marker|Managed key custody and downstream credential turnover
 Supply chain|Syft CycloneDX inventory, signed Dependency-Track and Grype samples, scoped replacements|Trusted build provenance and actual deployment inventory
 Container defense|Kubernetes API server with etcd, Falco audit processing, Kyverno CLI policy and a Trivy report extract|Live workload runtime and admission enforcement

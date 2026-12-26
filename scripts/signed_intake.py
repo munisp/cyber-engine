@@ -1,52 +1,28 @@
-"""Optional signed file intake for the eight completed-report profiles in isolated staging."""
+"""Optional signed file intake for the 19 completed-report profiles in isolated staging."""
 import argparse
 import json
 import os
 from pathlib import Path
-import re
 import ssl
 import sys
-import tempfile
 import time
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import httpx
 
-from cyberengine.posture import PRODUCERS
-from cyberengine.relay import read_file, relay
-from cyberengine.reports import POLICIES
-from cyberengine.store import now
-
-SUPPORTED = {name for name,rule in POLICIES.items() if rule['profile'] in PRODUCERS}
+from cyberengine.relay import SUPPORTED,forward_snapshot,grant,read_file
 
 
 def deliver(client,tenant,enrollment,control,asset,token,export,signature,public_key):
-    if (not re.fullmatch('[a-z][a-z0-9-]{1,39}',tenant) or
-            not re.fullmatch('[a-f0-9]{64}',enrollment) or control not in SUPPORTED or
-            asset not in POLICIES[control]['assets']):
-        raise ValueError('Invalid binding')
-    auth = read_file(token,8192).decode().strip()
-    response = client.get('/v1/'+tenant+'/assessment-grant',headers={'Authorization':'Bearer '+auth})
-    if response.status_code!=200:
-        raise PermissionError('No grant')
-    receipt = response.json()
-    grant = receipt['data']
-    if (receipt['tenant']!=tenant or not receipt.get('audit_tag') or grant['enrollment']!=enrollment or
-            [control,asset] not in grant['bindings'] or grant['expires']<=now()):
-        raise PermissionError('Grant mismatch')
-    # The trusted key comes from the operator's configuration, never from an export.
-    verifier = Ed25519PublicKey.from_public_bytes(read_file(public_key,32))
-    sig = read_file(signature,64)
-    content = read_file(export,4194304)
+    binding=(tenant,enrollment,control,asset)
+    grant(client,binding,token)
+    public=read_file(public_key,32)
+    verifier=Ed25519PublicKey.from_public_bytes(public)
+    sig=read_file(signature,64)
+    content=read_file(export,4194304)
     verifier.verify(sig,content)
-    # Project the verified bytes only. Reopening the producer path could pick up a different version.
-    with tempfile.TemporaryDirectory() as directory:
-        private = Path(directory)/'verified.json'
-        with private.open('xb') as f:
-            os.fchmod(f.fileno(),0o600)
-            f.write(content)
-        return relay(client,tenant,enrollment,control,asset,token,private)
+    return forward_snapshot(client,binding,token,content,pin=public_key,verified_key=public)
 
 
 def main():

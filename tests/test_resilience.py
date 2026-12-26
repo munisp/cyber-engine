@@ -113,6 +113,8 @@ class Operations(unittest.TestCase):
         baseline=json.loads(Path('evidence/resilience.json').read_bytes())
         check_resilience(baseline)
         for area,key,value in [('kafka','leader_loss',False),('postgres','recovery_ms',True),
+                               ('kafka','topic_setup_attempts',0),('kafka','topic_setup_attempts',3),
+                               ('kafka','topic_setup_attempts',True),('kafka','topic_setup_attempts',1.0),
                                ('kafka','verified_topology',['initial','rejoined']),
                                ('kafka','verified_topology',['initial','rejoined','leader_loss']),
                                ('keycloak','human_mfa',True),('keycloak','retired',200),
@@ -137,6 +139,52 @@ class Operations(unittest.TestCase):
 
 class TopologyContracts(unittest.TestCase):
     """Metadata shapes only. The native recovery drill supplies live Kafka evidence."""
+
+    def test_topic_setup_after_ambiguous_ack_uses_only_missing_names(self):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import BrokerLost,create_streams
+        names=['receipts.harbor','receipts.summit']
+        for existing in ([],names[:1],names[1:],names):
+            with self.subTest(existing=existing):
+                calls=[]
+                handles=iter([('original',Row(topics={})),('renewed',Row(topics=existing))])
+                def create(client,requested,retry):
+                    calls.append((client,requested,retry))
+                    if not retry:
+                        raise BrokerLost()
+                self.assertEqual(create_streams(names,lambda:next(handles),create),('renewed',2))
+                missing=[t for t in names if t not in existing]
+                self.assertEqual(calls,[('original',names,False)]+(
+                    [('renewed',missing,True)] if missing else []))
+
+    def test_setup_never_adopts_existing_topics_or_retries_permanent_errors(self):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import BrokerLost,create_streams
+        names=['receipts.harbor','receipts.summit']
+        calls=[]
+        def lose(*args):
+            calls.append(args)
+            raise BrokerLost()
+        with self.assertRaisesRegex(RuntimeError,'existing receipt'):
+            create_streams(names,lambda:(0,Row(topics=names)),lose)
+        self.assertEqual(calls,[])
+        with self.assertRaises(BrokerLost):
+            create_streams(names,lambda:(1,Row(topics={})),lose)
+        self.assertEqual(len(calls),2)
+        def deny(*args):
+            calls.append(args)
+            raise PermissionError()
+        with self.assertRaises(PermissionError):
+            create_streams(names,lambda:(2,Row(topics={})),deny)
+        self.assertEqual(len(calls),3)
+        sessions=iter([True,False])
+        def validate():
+            if not next(sessions):
+                raise RuntimeError('cluster changed')
+            return 3,Row(topics={})
+        with self.assertRaisesRegex(RuntimeError,'cluster changed'):
+            create_streams(names,validate,lose)
+        self.assertEqual(len(calls),4)
 
     def test_registration_requires_the_original_cluster_and_bound_endpoints(self):
         from types import SimpleNamespace as Row

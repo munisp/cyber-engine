@@ -13,7 +13,6 @@ import httpx
 
 from legacy.defense import unique_keys
 from .reports import POLICIES, project
-from .posture import PRODUCERS
 from .store import now
 
 def read_file(path, limit):
@@ -28,44 +27,82 @@ def read_file(path, limit):
             raise ValueError('File changed while reading')
         return data
 
-def relay(client, tenant, enrollment, control, asset, token_path, report_path):
-    if not re.fullmatch('[a-z][a-z0-9-]{1,39}', tenant) or not re.fullmatch('[0-9a-f]{64}', enrollment):
+SUPPORTED={k for k,v in POLICIES.items() if v['profile']!='heartbeat'}
+
+
+def response_data(response,tenant):
+    if response.status_code in (408,429,500,502,503,504):
+        raise TimeoutError('Temporary API failure')
+    if response.status_code!=200:
+        raise PermissionError('Delivery denied')
+    if len(response.content)>65536:
+        raise ValueError('Oversize response')
+    body=json.loads(response.content,object_pairs_hook=unique_keys)
+    if (type(body) is not dict or set(body)!={'tenant','data','audit_tag'} or
+            body['tenant']!=tenant or type(body['data']) is not dict or
+            type(body['audit_tag']) is not str or not re.fullmatch('[0-9a-f]{64}',body['audit_tag'])):
+        raise ValueError('Invalid scoped response')
+    return body['data'],body['audit_tag']
+
+
+def grant(client,binding,token):
+    tenant,plan,control,asset=binding
+    if (not re.fullmatch('[a-z][a-z0-9-]{1,39}',tenant) or not re.fullmatch('[0-9a-f]{64}',plan)
+            or control not in SUPPORTED or asset not in POLICIES[control]['assets']):
         raise ValueError('Invalid binding')
-    if asset not in POLICIES[control]['assets']:
-        raise ValueError('Invalid asset')
-    token = read_file(token_path,8192).decode().strip()
-    headers = {'Authorization':'Bearer '+token}
-    prefix = f'/v1/{tenant}/assessment-'
-    grant = client.get(prefix+'grant',headers=headers)
-    if grant.status_code != 200:
-        raise PermissionError('No active grant')
-    response = grant.json()
-    if (response['tenant'] != tenant or response['data']['enrollment'] != enrollment
-            or [control,asset] not in response['data']['bindings']):
-        raise PermissionError('Scope changed')
-    data = json.loads(read_file(report_path,4194304),object_pairs_hook=unique_keys)
-    fields = {'tenant','asset','control','observed_at','report'}
-    if POLICIES[control]['profile'] in PRODUCERS:
-        fields.add('enrollment')
-        if data.get('enrollment')!=enrollment:
-            raise ValueError('Report enrollment mismatch')
-    if (set(data) != fields
-            or (data['tenant'],data['asset'],data['control']) != (tenant,asset,control)):
-        raise ValueError('Report binding mismatch')
-    observation = project(control,asset,data['report'],data['observed_at'],enrollment)
-    ack = client.post(prefix+'report',headers=headers,json=observation)
-    if ack.status_code != 200:
-        raise ValueError('No receipt')
-    body = ack.json()
-    if body.get('tenant')!=tenant or not body.get('audit_tag'):
+    auth={'Authorization':'Bearer '+read_file(token,8192).decode().strip()}
+    response=client.get('/v1/'+tenant+'/assessment-grant',headers=auth)
+    data,_=response_data(response,tenant)
+    if (set(data)!={'enrollment','bindings','expires'} or data['enrollment']!=plan or
+            type(data['expires']) is not int or data['expires']<=now() or
+            type(data['bindings']) is not list or [control,asset] not in data['bindings']):
+        raise PermissionError('Inactive binding')
+    seen=set()
+    for pair in data['bindings']:
+        if (type(pair) is not list or len(pair)!=2 or not all(type(v) is str for v in pair)
+                or pair[0] not in SUPPORTED or pair[1] not in POLICIES[pair[0]]['assets']
+                or POLICIES[pair[0]]['source']!=POLICIES[control]['source'] or tuple(pair) in seen):
+            raise PermissionError('Unexpected grant scope')
+        seen.add(tuple(pair))
+    return auth
+
+
+def receipt(response,tenant):
+    ack,tag=response_data(response,tenant)
+    if (set(ack)!={'accepted','duplicate'} or type(ack['accepted']) is not bool
+            or type(ack['duplicate']) is not bool or ack['accepted']==ack['duplicate']):
         raise ValueError('Invalid receipt')
-    return body['data']
+    return ack,tag
+
+
+def forward_snapshot(client,binding,token,content,*,pin=None,verified_key=None):
+    tenant,plan,control,asset=binding
+    data=json.loads(content.decode('utf8'),object_pairs_hook=unique_keys)
+    if (type(data) is not dict or set(data)!={'tenant','enrollment','control','asset','observed_at','report'}
+            or (data['tenant'],data['enrollment'],data['control'],data['asset'])!=tuple(binding)):
+        raise ValueError('Report binding mismatch')
+    if type(data['observed_at']) is not int or not 0<=data['observed_at']<=now():
+        raise ValueError('Invalid collection time')
+    observation=project(control,asset,data['report'],data['observed_at'],plan)
+    # Scope and producer custody may change during local projection.
+    auth=grant(client,binding,token)
+    if pin is not None and read_file(pin,32)!=verified_key:
+        raise PermissionError('Producer key changed')
+    response=client.post('/v1/'+tenant+'/assessment-report',headers=auth,json=observation)
+    return receipt(response,tenant)[0]
+
+
+def relay(client, tenant, enrollment, control, asset, token_path, report_path):
+    binding=(tenant,enrollment,control,asset)
+    grant(client,binding,token_path)
+    return forward_snapshot(client,binding,token_path,read_file(report_path,4194304))
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('tenant')
     p.add_argument('enrollment')
-    p.add_argument('control', choices=sorted(POLICIES))
+    p.add_argument('control', choices=sorted(SUPPORTED))
     p.add_argument('asset')
     p.add_argument('token',type=Path)
     p.add_argument('report',type=Path)

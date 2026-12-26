@@ -24,7 +24,8 @@ def check_document(doc):
                 raise ValueError('private provider configuration')
             purpose=item.get('purpose')
             if (isinstance(purpose,str) and purpose in PRIVATE_PURPOSES or
-                    {'tenant','enrollment','asset','control','sequence','previous','report'}<=item.keys()):
+                    ({'tenant','asset','control','report'}<=item.keys() and
+                     ('enrollment' in item or 'observed_at' in item))):
                 raise ValueError('private staging evidence')
             stack.extend(item.values())
 

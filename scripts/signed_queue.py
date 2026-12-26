@@ -16,12 +16,11 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import httpx
 
-from cyberengine.relay import read_file
+from cyberengine.relay import SUPPORTED,grant,read_file,receipt
 from cyberengine.reports import POLICIES,project
 from cyberengine.store import digest,now
 from legacy.defense import unique_keys
 
-SUPPORTED={k for k,v in POLICIES.items() if v['profile']!='heartbeat'}
 GENESIS='0'*64
 
 
@@ -33,29 +32,6 @@ def check(ok):
 def private(folder):
     check(not folder.is_symlink() and folder.is_dir() and folder.stat().st_uid==os.geteuid()
           and not folder.stat().st_mode & 0o077)
-
-
-def response_data(response,tenant):
-    if response.status_code in (408,429,500,502,503,504):
-        raise TimeoutError('Temporary API failure')
-    if response.status_code!=200:
-        raise PermissionError('Delivery denied')
-    check(len(response.content)<=65536)
-    body=json.loads(response.content,object_pairs_hook=unique_keys)
-    check(set(body)=={'tenant','data','audit_tag'} and body['tenant']==tenant
-          and re.fullmatch('[0-9a-f]{64}',body['audit_tag']))
-    return body['data'],body['audit_tag']
-
-
-def grant(client,binding,token):
-    tenant,plan,control,asset=binding
-    auth={'Authorization':'Bearer '+read_file(token,8192).decode().strip()}
-    response=client.get('/v1/'+tenant+'/assessment-grant',headers=auth)
-    data,_=response_data(response,tenant)
-    if (data['enrollment']!=plan or [control,asset] not in data['bindings']
-            or type(data['expires']) is not int or data['expires']<=now()):
-        raise PermissionError('Inactive binding')
-    return auth
 
 
 class JournalChanged(ValueError):
@@ -219,9 +195,7 @@ def step(client,binding,token,pin,inbox,state):
             auth=grant(client,binding,token)
             check(read_file(pin,32)==public)
             response=client.post('/v1/'+tenant+'/assessment-report',headers=auth,json=observation)
-            ack,tag=response_data(response,tenant)
-            check(set(ack)=={'accepted','duplicate'} and type(ack['accepted']) is bool
-                  and type(ack['duplicate']) is bool and ack['accepted']!=ack['duplicate'])
+            ack,tag=receipt(response,tenant)
             db.execute('UPDATE delivery SET receipt=?,duplicate=? WHERE seq=?',(tag,int(ack['duplicate']),seq))
             checkpoint(db,(*entry,tag,int(ack['duplicate'])))
         return dict(state='duplicate' if ack['duplicate'] else 'accepted',sequence=seq)

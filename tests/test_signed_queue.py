@@ -79,6 +79,164 @@ class Intake(unittest.TestCase):
         with patch.object(self.c,'post',interrupt),self.assertRaises(httpx.ReadTimeout):
             self.send()
 
+    def snapshot(self,**changes):
+        body=dict(zip(('tenant','enrollment','control','asset'),self.binding))
+        body.update(observed_at=self.at,report=self.report)
+        content=json.dumps(body|changes).encode()
+        self.export=self.inbox/'snapshot'
+        self.signature=self.inbox/'signature'
+        self.write(self.export,content)
+        self.write(self.signature,self.key.sign(content))
+
+    def submit_snapshot(self,signed=True):
+        from scripts.signed_intake import deliver
+        from cyberengine.relay import relay
+        args=(self.c,*self.binding,self.auth,self.export)
+        if signed:
+            return deliver(*args,self.signature,self.pin)
+        return relay(*args)
+
+    def test_snapshot_profiles_share_exactly_one_observation(self):
+        for name in sorted(self.inputs):
+            with self.subTest(name=name):
+                self.select(name)
+                self.snapshot()
+                self.assertEqual(self.submit_snapshot(),dict(accepted=True,duplicate=False))
+                self.assertEqual(self.submit_snapshot(False),dict(accepted=False,duplicate=True))
+                self.issue(observed_at=self.at)
+                self.assertEqual(self.send(),dict(state='duplicate',sequence=1))
+        with txn(self.cfg,'harbor',False) as db:
+            rows=db.execute('SELECT body FROM report_history').fetchall()
+            self.assertEqual(len(rows),19)
+            for body, in rows:
+                self.assertNotIn('DROP_THIS',body)
+                self.assertNotIn('REDACT',body)
+
+    def test_no_profile_may_infer_missing_enrollment_from_current_grant(self):
+        self.assertEqual(len(self.inputs),19)
+        for name in sorted(self.inputs):
+            self.select(name)
+            self.snapshot()
+            row=json.loads(self.export.read_bytes())
+            del row['enrollment']
+            raw=json.dumps(row).encode()
+            self.write(self.export,raw)
+            self.write(self.signature,self.key.sign(raw))
+            with patch.object(self.c,'post') as post:
+                for signed in (True,False):
+                    with self.subTest(control=name,signed=signed),self.assertRaisesRegex(
+                            ValueError,'Report binding mismatch'):
+                        self.submit_snapshot(signed)
+                post.assert_not_called()
+
+    def test_misbound_or_ambiguous_snapshot_never_reaches_collector(self):
+        with patch.object(self.c,'post') as post:
+            for change in (dict(tenant='summit'),dict(asset='other'),dict(control='build-policy'),
+                           dict(observed_at=True),dict(observed_at=now()+600),dict(extra=True)):
+                self.snapshot(**change)
+                for signed in (True,False):
+                    with self.subTest(change=change,signed=signed),self.assertRaises(ValueError):
+                        self.submit_snapshot(signed)
+            self.snapshot()
+            raw=b'{"tenant":"summit",'+self.export.read_bytes()[1:]
+            self.write(self.export,raw)
+            with self.assertRaises(InvalidSignature):
+                self.submit_snapshot()
+            self.write(self.signature,self.key.sign(raw))
+            for signed in (True,False):
+                with self.assertRaisesRegex(ValueError,'Repeated key'):
+                    self.submit_snapshot(signed)
+            post.assert_not_called()
+
+    def test_prior_signed_and_plain_snapshot_cannot_cross_reenrollment(self):
+        self.snapshot()
+        self.act(self.plan,'revoke')
+        new=self.enroll()
+        self.binding=('harbor',new,'access-policy','app')
+        for signed in (True,False):
+            with self.assertRaisesRegex(ValueError,'Report binding mismatch'):
+                self.submit_snapshot(signed)
+        self.snapshot()
+        self.assertTrue(self.submit_snapshot()['accepted'])
+
+    def test_grant_must_remain_active_through_projection(self):
+        from cyberengine.reports import project
+        self.snapshot()
+        def revoke(*args):
+            result=project(*args)
+            self.act(self.plan,'revoke')
+            return result
+        with patch('cyberengine.relay.project',revoke),self.assertRaises(PermissionError):
+            self.submit_snapshot()
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],0)
+
+    def test_key_rotation_before_submit_requires_new_verification(self):
+        from cyberengine.reports import project
+        self.snapshot()
+        def rotate(*args):
+            self.write(self.pin,Ed25519PrivateKey.generate().public_key().public_bytes_raw())
+            return project(*args)
+        with patch('cyberengine.relay.project',rotate),patch.object(self.c,'post') as post:
+            with self.assertRaisesRegex(PermissionError,'Producer key changed'):
+                self.submit_snapshot()
+            post.assert_not_called()
+
+    def test_invalid_grants_stop_before_opening_snapshot(self):
+        self.snapshot()
+        self.export.unlink()
+        self.pin.unlink()
+        pair=['access-policy','app']
+        good=dict(enrollment=self.plan,bindings=[pair],expires=now()+100)
+        for change in (dict(expires=now()),dict(expires=True),dict(expires=now()+1.5),
+                       dict(bindings=[pair,pair]),dict(bindings=[pair,['host-configuration','app']]),
+                       dict(bindings=[pair,['access-policy','other']]),dict(bindings=[pair,[]]),
+                       dict(bindings=[pair,['unregistered','app']]),dict(extra=True)):
+            body=dict(data=good|change,tenant='harbor',audit_tag='a'*64)
+            with patch.object(self.c,'get',return_value=httpx.Response(200,json=body)):
+                for signed in (False,True):
+                    with self.subTest(change=change,signed=signed),self.assertRaises(PermissionError):
+                        self.submit_snapshot(signed)
+
+    def test_snapshot_receipt_rejects_ambiguous_and_unscoped_responses(self):
+        from cyberengine.relay import receipt
+        data=dict(accepted=True,duplicate=False)
+        ack=dict(tenant='harbor',audit_tag='a'*64,data=data)
+        self.assertEqual(receipt(httpx.Response(200,json=ack),'harbor'),(data,'a'*64))
+        for change in (dict(audit_tag='unknown'),dict(tenant='summit'),dict(data=[]),
+                       dict(data=data|dict(duplicate=True)),dict(data=data|dict(accepted=1)),
+                       dict(data=data|dict(extra=True)),dict(extra=True)):
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                receipt(httpx.Response(200,json=ack|change),'harbor')
+        raw=json.dumps(ack).replace('"accepted": true','"accepted": false,"accepted": true')
+        with self.assertRaisesRegex(ValueError,'Repeated key'):
+            receipt(httpx.Response(200,content=raw),'harbor')
+
+    def test_interrupted_snapshot_and_queue_reconcile_the_same_commit(self):
+        self.snapshot()
+        packet=self.issue(observed_at=self.at)
+        submit=self.c.post
+
+        def obscure_receipt(*args,**kwargs):
+            reply=submit(*args,**kwargs)
+            self.assertTrue(reply.json()['data']['accepted'])
+            return httpx.Response(200,content=reply.content+b' '*65536)
+
+        with patch.object(self.c,'post',obscure_receipt),self.assertRaisesRegex(ValueError,'Oversize'):
+            self.submit_snapshot()
+        self.assertEqual(self.send(),dict(state='duplicate',sequence=1))
+        self.assertEqual(self.submit_snapshot(),dict(accepted=False,duplicate=True))
+        (fingerprint,tag,duplicate),=self.entries()
+        self.assertEqual((fingerprint,duplicate),(packet,1))
+        self.assertRegex(tag,'^[0-9a-f]{64}$')
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],1)
+        self.act(self.plan,'revoke')
+        for attempt in (self.send,self.submit_snapshot):
+            with self.assertRaises(PermissionError):
+                attempt()
+        self.assertEqual(self.entries(),[(packet,tag,1)])
+
     def test_all_profiles_and_data_minimization(self):
         self.assertEqual(set(self.inputs),SUPPORTED)
         self.assertEqual(len(SUPPORTED),19)

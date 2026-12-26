@@ -20,7 +20,6 @@ from scripts.signed_intake import deliver as signed_delivery
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.exceptions import InvalidSignature
 from cyberengine.reports import POLICIES
-from cyberengine.relay import relay
 from tests.test_service import ev
 
 def require(condition, label):
@@ -164,7 +163,7 @@ def run(root):
             bindings=[dict(control=c,asset=a) for c,a in pairs],
             interval_seconds=60,expires=now()+900))['enrollment']
 
-        signers = {key:Ed25519PrivateKey.generate() for key in added}
+        signers = {key:Ed25519PrivateKey.generate() for key in observations}
         for key,signer in signers.items():
             pinned=root/(key+'.pub')
             pinned.write_bytes(signer.public_key().public_bytes_raw())
@@ -175,23 +174,21 @@ def run(root):
             source_id=POLICIES[check_id]['source']
             path=root/(check_id+'.json')
             envelope=dict(tenant='harbor',control=check_id,asset=asset,observed_at=observed,report=data)
-            if check_id in added:
-                envelope['enrollment']=binding
+            envelope['enrollment']=binding
             path.write_text(canonical(envelope))
             path.chmod(0o600)
             credential=root/(source_id+'.token')
             credential.write_text(token(source_id))
             credential.chmod(0o600)
             with httpx.Client(base_url=base,verify=context,trust_env=False,timeout=5) as local:
-                if check_id in signers:
-                    sig=root/(check_id+'.sig')
-                    sig.write_bytes(signers[check_id].sign(path.read_bytes()))
-                    sig.chmod(0o600)
-                    if damage:
-                        path.write_bytes(path.read_bytes()+b' ')
-                    return signed_delivery(local,'harbor',binding,check_id,asset,credential,path,sig,
-                                           root/(check_id+'.pub'))
-                return relay(local,'harbor',binding,check_id,asset,credential,path)
+                sig=root/(check_id+'.sig')
+                sig.write_bytes(signers[check_id].sign(path.read_bytes()))
+                sig.chmod(0o600)
+                if damage:
+                    path.write_bytes(path.read_bytes()+b' ')
+                return signed_delivery(local,'harbor',binding,check_id,asset,credential,path,sig,
+                                       root/(check_id+'.pub'))
+
 
         def await_result(predicate):
             deadline=time.monotonic()+20
@@ -275,7 +272,7 @@ def run(root):
         require(not api('owner','assessment-overview')['checks'],'withdrawn plan')
         summary=dict(overview={k:overview[k] for k in ('coverage_percent','failed_weight_percent',
                      'counts','awaiting_review','overdue')},additional_extracts=expected,
-                     signed_extracts=len(signers),modified_export_rejected=True,duplicate_recognized=True,profiles=sorted(observations),checks=len(initial),
+                     signed_extracts=len(added),signed_reports=len(signers),modified_export_rejected=True,duplicate_recognized=True,profiles=sorted(observations),checks=len(initial),
                      first={k:v['result'] for k,v in initial.items()},
                      runs=after['generation'],retest=latest['access-policy']['result'],
                      review=dict(intermediate_gaps=len(gaps),stale_closure=409,stale_verification=409,

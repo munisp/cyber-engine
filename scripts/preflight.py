@@ -122,8 +122,10 @@ def check_providers(report):
         row = checks[name]
         require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
-                           'revoked_grant','revoked_report','signed_queue'})
+                           'revoked_grant','revoked_report','signed_queue','enrollment_check'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
+        exact(row['enrollment_check'],dict(signed_replay='duplicate',prior_rejected=['plain','signed'],
+                                           new_rows=0,revoked_before_read=True))
         queue=row['signed_queue']
         require(queue.get('journal_rejections')==['lost_reservation','invented_receipt','changed_duplicate','lost_database'])
         require(set(queue)=={'journal_rejections','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
@@ -208,8 +210,9 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'brokers','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'brokers','topic_setup_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
     require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
+    require(type(kafka['topic_setup_attempts']) is int and kafka['topic_setup_attempts'] in (1,2))
     require(kafka['verified_topology']==['initial','leader_loss','rejoined'])
     require(kafka['leader_loss'] is True and kafka['brokers']==kafka['replicas_after_rejoin']==3 and
             kafka['minimum_in_sync']==2 and integers([kafka[k] for k in
@@ -280,6 +283,9 @@ def inspect(files):
             stale_confirmation=409,local_retests=32,production_accepted=0,other_tenant_verified=0,coverage=mapped))
     require(integers([value for value in scope.values() if not isinstance(value,(dict,list))]))
     assessments = loop['assessments']
+    require(set(assessments)=={'overview','additional_extracts','signed_extracts','signed_reports',
+             'modified_export_rejected','duplicate_recognized','profiles','checks','first','runs',
+             'retest','review','human_review_required','revoked','other_tenant'})
     require(assessments['revoked'] is True and assessments['other_tenant']=='disabled' and
             assessments['human_review_required'] is True and len(assessments['first'])==assessments['checks'])
     expected={'image-inventory':'fail','package-review':'fail','exposure-review':'fail',
@@ -292,8 +298,8 @@ def inspect(files):
             'misp-attribute':'unknown','network-reporting':'pass','restore-report':'fail',
             'sbom-inventory':'pass','storage-reporting':'pass','workload-policy':'unknown'}
     exact(assessments['first'],initial)
-    require(integers([assessments['signed_extracts'],assessments['checks']]))
-    require(assessments['signed_extracts']==8 and assessments['modified_export_rejected'] is True)
+    require(integers([assessments['signed_extracts'],assessments['signed_reports'],assessments['checks']]))
+    require(assessments['signed_extracts']==8 and assessments['signed_reports']==19 and assessments['modified_export_rejected'] is True)
     require(assessments['additional_extracts']==expected and assessments['checks']==23 and
             assessments['duplicate_recognized'] is True and assessments['retest']=='pass')
     review=dict(intermediate_gaps=1,stale_closure=409,stale_verification=409,
@@ -303,17 +309,19 @@ def inspect(files):
     overview=assessments['overview']
     after=assessments['first']|{'access-policy':assessments['retest']}
     require(set(after)==set(POLICIES) and assessments['first']['access-policy']=='fail')
-    require(sorted(assessments['profiles'])==sorted(name for name,rule in POLICIES.items()
-                                                  if rule['profile']!='heartbeat'))
+    completed=sorted(name for name,rule in POLICIES.items() if rule['profile']!='heartbeat')
+    exact(assessments['profiles'],completed)
+    require(assessments['signed_reports']==len(completed))
     counts={status:list(after.values()).count(status) for status in ('fail','pass','unknown','deferred')}
     # Recompute the two reported rates from the synthetic plan independently of the dashboard.
     critical={'web','node','app','db','backup'}
     weights={control:1+int(POLICIES[control]['assets'][0] in critical)
              for control,value in after.items() if value in ('fail','pass')}
     failed=sum(weight for name,weight in weights.items() if after[name]=='fail')
-    require(overview['counts']==counts and sum(counts.values())==23 and overview['awaiting_review']==1 and
-            overview['coverage_percent']==round(100*(counts['pass']+counts['fail'])/23,1) and
-            overview['failed_weight_percent']==round(100*failed/sum(weights.values()),1))
+    require(sum(counts.values())==23)
+    exact(overview,dict(counts=counts,awaiting_review=1,overdue=0,
+          coverage_percent=round(100*(counts['pass']+counts['fail'])/23,1),
+          failed_weight_percent=round(100*failed/sum(weights.values()),1)))
     check_services(report('services'),report('cluster'))
     check_providers(report('providers'))
     check_custody(report('custody'))

@@ -267,7 +267,7 @@ class ScanSuite(unittest.TestCase):
         d=self.root/'conflict'
         d.mkdir()
         f=d/'input'
-        f.write_text(json.dumps(dict(tenant='summit',control='access-policy',asset='app',
+        f.write_text(json.dumps(dict(tenant='summit',enrollment=a,control='access-policy',asset='app',
                                      observed_at=now(),report=dict(result=True))))
         f.chmod(0o600)
         sym=d/'link'
@@ -279,8 +279,8 @@ class ScanSuite(unittest.TestCase):
         secret.chmod(0o600)
         def get_only(request):
             self.assertEqual(request.method,'GET')
-            return httpx.Response(200,json={'tenant':'harbor','data':{
-                'enrollment':a,'bindings':[['access-policy','app']]}})
+            return httpx.Response(200,json={'tenant':'harbor','audit_tag':'a'*64,'data':{
+                'enrollment':a,'expires':now()+120,'bindings':[['access-policy','app']]}})
         with httpx.Client(base_url='https://127.0.0.1',transport=httpx.MockTransport(get_only)) as client:
             with self.assertRaises(ValueError):
                 relay(client,'harbor',a,'access-policy','app',secret,f)

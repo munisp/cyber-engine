@@ -54,6 +54,17 @@ class SignedRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 contents(root)
 
+    def test_renamed_report_files_stay_out_of_releases(self):
+        import json
+        from scripts.release import check_source
+        sample=dict(tenant='harbor',control='access-policy',asset='app',observed_at=1)
+        check_source('summary.json',json.dumps(sample|dict(state='unknown')).encode())
+        for metadata in ({},dict(enrollment='a'*64),dict(enrollment='a'*64,signature='synthetic')):
+            body=sample|metadata|dict(report=dict(result=False))
+            for content in (body,dict(records=[body])):
+                with self.assertRaisesRegex(ValueError,'private staging evidence'):
+                    check_source('renamed',json.dumps(content).encode())
+
     def test_private_review_and_audit_metadata_do_not_enter_archives(self):
         import json
         from scripts.release import check_source
