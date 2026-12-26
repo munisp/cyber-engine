@@ -13,9 +13,9 @@ import tempfile
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cyberengine.stage import issue,write_private
-from cyberengine.store import canonical,load,now,txn,verify
+from cyberengine.store import canonical,digest,load,now,txn,verify
 from scripts import queue_custody as custody
-from scripts.lab import Lab,require
+from scripts.lab import Lab,require,wait
 from scripts.signed_queue import GENESIS,JournalChanged,step
 
 TENANTS=('harbor','summit')
@@ -61,7 +61,7 @@ class Source:
             seq=len(self.packets)+1
             packet=canonical(dict(tenant=self.tenant,enrollment=self.binding[1],control='access-policy',
                 asset='app',sequence=seq,observed_at=self.observed+seq,previous=self.prev,
-                report={'result':seq%3!=0,'message':'omit-this-local-value'})).encode()
+                report={'result':None if seq%6==5 else seq%3!=0,'message':'omit-this-local-value'})).encode()
             signature=self.source.sign(packet)
             self.packets.append((packet,signature))
             write_private(self.inbox/f'{seq:08d}.sig',signature)
@@ -118,13 +118,51 @@ class Source:
         require(result==dict(sequence=HALF+1,state='waiting'),'wrong restored cursor')
         return result['sequence']
 
+    def evaluations(self, stopped=False):
+        """Compare committed results to the independent per-tenant delivery journal."""
+        cfg=load(self.lab.path)
+        with txn(cfg,self.tenant,False) as db:
+            verify(db,cfg,self.tenant)
+            expected=[]
+            body=None
+            for raw, in db.execute('SELECT body FROM report_history ORDER BY observed'):
+                body=json.loads(raw)
+                if body['result']!='pass':
+                    expected.append((body['observed_at'],body['result'],digest(body)))
+            actual=[]
+            latest=None
+            for raw, in db.execute('SELECT results FROM assessment WHERE plan=? ORDER BY generation',
+                                   (self.binding[1],)):
+                item,=json.loads(raw)
+                if 'report_ref' not in item:
+                    continue
+                latest=item['observed_at'],item['result'],item['report_ref']
+                if item['result']!='pass':
+                    actual.append(latest)
+            require(actual==expected[:len(actual)],'out of order or duplicate adverse assessment')
+            if stopped:
+                require(0<len(actual)<len(expected),'restart requires partially consumed backlog')
+                self.prefix=actual
+                return True
+            if len(self.packets)==HALF:
+                return bool(actual)
+            require(actual[:len(self.prefix)]==self.prefix,'lost assessment prefix')
+            if not body or actual!=expected or latest!=(body['observed_at'],'pass',digest(body)):
+                return False
+            self.drain=dict(failures=sum(row[1]=='fail' for row in actual),
+                            unknowns=sum(row[1]=='unknown' for row in actual),
+                            ordered_references=len(actual),partial_restart=True,
+                            final_pass_sequence=latest[0]-self.observed)
+            return True
+
     def check_history(self):
         cfg=load(self.lab.path)
         with txn(cfg,self.tenant,False) as db:
             verify(db,cfg,self.tenant)
             rows=db.execute('SELECT body FROM report_history ORDER BY observed').fetchall()
             expected=[dict(control='access-policy',asset='app',enrollment=self.binding[1],
-                           observed_at=self.observed+n,result='fail' if n%3==0 else 'pass')
+                           observed_at=self.observed+n,result='fail' if n%3==0 else
+                           'unknown' if n%6==5 else 'pass')
                       for n in range(1,2*HALF+1)]
             require([json.loads(r[0]) for r in rows]==expected,'tenant observation history')
             return len(rows)
@@ -169,13 +207,17 @@ def exercise(lab):
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(Source.batch,feeds))
         archives=[feed.checkpoint() for feed in feeds]
+        wait(lambda:all(feed.evaluations() for feed in feeds),'initial assessments')
         lab.stop('engine')
+        for feed in feeds:
+            feed.evaluations(stopped=True)
         lab.engine()
         lab.client.base_url=lab.api
         cursors=[feed.restore(a) for feed,a in zip(feeds,archives,strict=True)]
     damage=[]
     feeds[0].batch(lambda:damage.append(isolate_damage(feeds[0],feeds[1],archives[0])))
     incident,=damage
+    wait(lambda:all(feed.evaluations() for feed in feeds),'adverse backlog recovery',seconds=150)
     stats={}
     for i,feed in enumerate(feeds):
         cfg=load(lab.path)
@@ -197,7 +239,7 @@ def exercise(lab):
             raise RuntimeError('revocation ignored')
         records=custody.confirm(cfg,feed.binding,feed.public,feed.second,*archive)
         stats[feed.tenant]=dict(restored_next=cursors[i],ordered_rows=feed.check_history(),
-            interruption=feed.recovery,
+            interruption=feed.recovery,assessments=feed.drain,
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,
             revoked_before_read=True,post_revocation_review='metadata only')
     return dict(scope='isolated synthetic HTTPS',api_restarts=1,tenants=stats,journal_damage=incident,production='held',

@@ -139,6 +139,9 @@ class EventRetention(unittest.TestCase):
         stamp=now()-1
         ScanSuite.report(self,plan,at=stamp)
         ScanSuite.report(self,plan,at=stamp)
+        from cyberengine.assessment import cycle
+        ScanSuite.act(self,plan,'run')
+        self.assertEqual(cycle(self.cfg,'harbor')[0]['result'],'fail')
         ScanSuite.act(self,plan,'revoke')
         replacement=ScanSuite.enroll(self)
         ScanSuite.act(self,replacement,'revoke')
@@ -158,7 +161,26 @@ class EventRetention(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             summary=recovery_drill(SimpleNamespace(path=self.path,root=Path(root)),plans,report,second)
             self.assertEqual(summary,dict(history_rows=1,withdrawals=2,duplicate_linked=True,
-                             wrong_tenant='denied',rejected=['receipt','reactivation']))
+                             evaluated='fail',case_checked=True,wrong_tenant='denied',
+                             rejected=['receipt','reactivation','case']))
+
+    def test_delivered_but_unevaluated_record_cannot_prove_recovery(self):
+        import json
+        from scripts.providers import check_retired_copy
+        from tests.test_assessment import ScanSuite
+        plan=ScanSuite.enroll(self)
+        stamp=now()-4
+        for _ in range(2):
+            ScanSuite.report(self,plan,'unknown',stamp)
+        ScanSuite.act(self,plan,'revoke')
+        replacement=ScanSuite.enroll(self)
+        ScanSuite.act(self,replacement,'revoke')
+        with txn(self.cfg,'harbor',False) as db:
+            report=json.loads(db.execute('SELECT body FROM report_history').fetchone()[0])
+            tag=db.execute("SELECT tag FROM audit WHERE verb='assessment-report' ORDER BY seq DESC LIMIT 1").fetchone()[0]
+            head=verify(db,self.cfg,'harbor')
+            with self.assertRaisesRegex(RuntimeError,'missing restored evaluation'):
+                check_retired_copy(db,self.cfg,head,[plan,replacement],report,tag)
 
     def test_collection_delay_does_not_shorten_the_retention_period(self):
         self.scope['retention_days']=1

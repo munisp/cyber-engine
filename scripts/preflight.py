@@ -138,7 +138,7 @@ def check_providers(report):
         exact(row['scope_fault'],dict(scheduler='blocked',grant=503,report=503,command=503,
               overview=503,peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404))
         exact(row['quarantine'],dict(history_rows=1,withdrawals=2,duplicate_linked=True,
-              wrong_tenant='denied',rejected=['receipt','reactivation']))
+              evaluated=verdict,case_checked=True,wrong_tenant='denied',rejected=['receipt','reactivation','case']))
         exact(row['enrollment_check'],dict(signed_replay='duplicate',prior_rejected=['plain','signed'],
                                            new_rows=0,revoked_before_read=True))
         queue=row['signed_queue']
@@ -205,6 +205,8 @@ def check_providers(report):
 def check_custody(report):
     # Keep this expectation independent of the drill and distinguish 1 from true.
     tenant=dict(restored_next=33,ordered_rows=64,verified_receipts=64,stale_rejected=True,
+                assessments=dict(failures=21,unknowns=10,ordered_references=31,
+                                 partial_restart=True,final_pass_sequence=64),
                 cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')
     expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
                   journal_damage=dict(tenant='harbor',missing_sequence=16,server_rows=32,peer_rows=64,

@@ -333,6 +333,113 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(len({row['report_ref'] for row in results}),3)
         self.assertEqual(self.run_due(plan)[0]['evidence'],results[-1]['evidence'])
 
+    def test_each_adverse_report_before_correction_has_its_own_generation(self):
+        plan=self.enroll()
+        at=now()-20
+        states=['unknown','fail','pass','fail','fail','unknown','unknown','pass','pass']
+        for n,result in enumerate(states):
+            self.report(plan,result,at+n)
+        for index in (0,1,3,4,5,6,8):
+            row,=self.run_due(plan)
+            report=dict(enrollment=plan,control='access-policy',asset='app',
+                        result=states[index],observed_at=at+index)
+            self.assertEqual((row['result'],row['observed_at'],row['report_ref']),
+                             (states[index],at+index,digest(report)))
+            with txn(self.cfg,'harbor',False) as db:
+                verify(db,self.cfg,'harbor')
+                pending,=db.execute('SELECT pending_failure FROM report').fetchone()
+                self.assertEqual(pending,at+4 if index<4 else None)
+        self.assertEqual(len(self.cases()),1)
+        self.assertEqual(self.status()['generation'],7)
+
+    def test_interrupted_cursor_and_maintenance_preserve_unread_failures(self):
+        plan=self.enroll()
+        at=now()
+        for n,result in enumerate(['fail','unknown','fail','pass']):
+            self.report(plan,result,at-10+n)
+        self.assertEqual(self.run_due(plan)[0]['observed_at'],at-10)
+        self.request('admin','maintenance',dict(source='identity',expires=at+70))
+        self.assertEqual(self.run_due(plan)[0]['result'],'deferred')
+        self.assertEqual(cycle(self.cfg,'harbor',lambda:at+80)[0]['observed_at'],at-9)
+        with patch('cyberengine.assessment.record_plans',side_effect=RuntimeError('before commit')):
+            with self.assertRaises(RuntimeError):
+                cycle(self.cfg,'harbor',lambda:at+82)
+        cfg=create(self.path).state.cfg
+        with txn(cfg,'harbor',False) as db:
+            verify(db,cfg,'harbor')
+            self.assertEqual(db.execute('SELECT pending_failure FROM report').fetchone()[0],at-8)
+        self.assertEqual(cycle(cfg,'harbor',lambda:at+82)[0]['observed_at'],at-8)
+        self.assertEqual(cycle(cfg,'harbor',lambda:at+84)[0]['observed_at'],at-7)
+        self.assertEqual(self.status()['generation'],5)
+
+    def test_stale_failure_does_not_consume_newer_adverse_reports(self):
+        plan=self.enroll()
+        at=now()
+        for stamp,result in [(at-960,'fail'),(at-5,'unknown'),(at-4,'fail'),(at-3,'pass')]:
+            self.report(plan,result,stamp)
+        rows=[self.run_due(plan)[0] for _ in range(4)]
+        self.assertEqual([(row['result'],row['reason']) for row in rows],
+            [('unknown','stale'),('unknown','reported'),('fail','reported'),('pass','reported')])
+
+    def test_shared_host_control_keeps_independent_asset_cursors(self):
+        plan=self.enroll([('host-configuration','app'),('host-configuration','db')])
+        at=now()-12
+        for asset,states in [('app',['unknown','fail','pass']),('db',['fail','pass','pass'])]:
+            for n,state in enumerate(states):
+                self.request('runtime','assessment-report',dict(enrollment=plan,
+                    asset=asset,control='host-configuration',observed_at=at+n,result=state))
+        for expected in [dict(app=('unknown',0),db=('fail',0)),
+                         dict(app=('fail',1),db=('pass',2)),
+                         dict(app=('pass',2),db=('pass',2))]:
+            results=self.run_due(plan)
+            self.assertEqual({row['asset']:(row['result'],row['observed_at']-at)
+                              for row in results},expected)
+        self.assertEqual(len({row['incident'] for row in results}),2)
+
+    def test_revoke_mid_backlog_keeps_new_plan_separate(self):
+        old=self.enroll()
+        at=now()-6
+        for n,result in enumerate(['unknown','fail','pass']):
+            self.report(old,result,at+n)
+        self.assertEqual(self.run_due(old)[0]['result'],'unknown')
+        self.act(old,'revoke')
+        new=self.enroll()
+        self.report(new,'pass',at+2)
+        self.assertEqual(self.run_due(new)[0]['result'],'pass')
+        self.report(old,'pass',at+3,code=404)
+        with txn(self.cfg,'harbor',False) as db:
+            verify(db,self.cfg,'harbor')
+            self.assertEqual(dict(db.execute('SELECT plan,pending_failure FROM report')),
+                             {old:at+1,new:None})
+
+    def test_signed_result_must_reference_its_actual_observation(self):
+        from cyberengine.assessment import record
+        plan=self.enroll()
+        self.report(plan,'pass',now()-2)
+        def mismatch(*args):
+            return record(*args)|{'report_ref':digest('different report')}
+        with patch('cyberengine.assessment.record',side_effect=mismatch):
+            self.run_due(plan)
+        with self.assertRaisesRegex(ValueError,'unbound assessment report'):
+            with txn(self.cfg,'harbor',False) as db:
+                verify(db,self.cfg,'harbor')
+        self.request('identity','assessment-grant',code=503)
+
+    def test_backlog_and_read_only_views_cannot_authorize_old_closure(self):
+        plan,at,prior,decide=self.verified_report()
+        for n,result in enumerate(['unknown','fail','unknown','pass'],2):
+            self.report(plan,result,at+n)
+        for n in range(2,6):
+            for _ in range(2):
+                view=self.request('reviewer','assessment-overview')
+                self.assertEqual(view['counts']['pass'],0)
+                decide('owner','close',prior,409)
+            row,=self.run_due(plan)
+            self.assertEqual(row['observed_at'],at+n)
+        decide('owner','close',row,403)
+        decide('reviewer','verify',row)
+        self.assertEqual(decide('owner','close',row)['state'],'closed')
+
     def verified_report(self):
         plan=self.enroll()
         at=now()-10

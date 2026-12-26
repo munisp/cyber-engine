@@ -202,6 +202,7 @@ def verify(db, cfg, t):
     if actual_plans!=plan_ref or (plan_ref is None and (enrolled or signed_runs or observation_tags)):
         raise ValueError('assessment plan integrity')
     consumed = {}
+    referenced = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessment'").fetchone():
         for identifier,plan,stamp,generation,results in db.execute('SELECT * FROM assessment'):
             receipt = digest([identifier,stamp,json.loads(results)])
@@ -209,9 +210,13 @@ def verify(db, cfg, t):
                 raise ValueError('assessment history integrity')
             signed_runs.remove(receipt)
             for item in json.loads(results):
-                if item['result']!='deferred':
+                if 'report_ref' in item:
                     binding = (plan,item['control'],item['asset'])
-                    consumed[binding]=max(consumed.get(binding,0),run_sequence[receipt])
+                    observed = item['observed_at']
+                    consumed[binding]=max(consumed.get(binding,-1),observed)
+                    link = (*binding,observed,item['report_ref'])
+                    seq = run_sequence[receipt]
+                    referenced[link] = min(referenced.get(link,seq),seq)
     if signed_runs:
         raise ValueError('missing assessment history')
     # Reconstruct the latest accepted report and any failure still awaiting a worker.
@@ -225,9 +230,14 @@ def verify(db, cfg, t):
                     tag!=row[5] or ref!=digest(body)):
                 raise ValueError('report history integrity')
             pending = latest[binding][-1] if binding in latest else None
-            if body['result']=='fail' and seq>consumed.get(binding,0):
+            first_run=referenced.pop((*binding,row[3],ref),None)
+            if first_run is not None and first_run<=seq:
+                raise ValueError('assessment predates report')
+            if body['result']=='fail' and row[3]>consumed.get(binding,-1):
                 pending = row[3]
             latest[binding]=(row[3],body['result'],ref,pending)
+        if referenced:
+            raise ValueError('unbound assessment report')
         if db.execute('SELECT count(*) FROM report').fetchone()[0]!=len(latest):
             raise ValueError('report projection integrity')
         for binding,expected in latest.items():

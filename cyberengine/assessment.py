@@ -29,8 +29,8 @@ CREATE TABLE IF NOT EXISTS assessment(
 CREATE TABLE IF NOT EXISTS control_case(
   control TEXT, asset TEXT, incident TEXT, verdict TEXT, last_evidence TEXT,
   PRIMARY KEY(control,asset));
-CREATE INDEX IF NOT EXISTS unknown_reports ON report_history(plan,control,asset,observed DESC)
-  WHERE json_extract(body,'$.result')='unknown';
+CREATE INDEX IF NOT EXISTS adverse_reports ON report_history(plan,control,asset,observed)
+  WHERE json_extract(body,'$.result') IN ('fail','unknown');
 CREATE INDEX IF NOT EXISTS scan_timeline ON assessment(plan, generation DESC);
 CREATE INDEX IF NOT EXISTS feed_timeline ON event(source, asset, at);
 """
@@ -122,21 +122,18 @@ def observe(db, cfg, t, who, source, x, at):
     db.execute('UPDATE plan SET due=min(due,?) WHERE id=?', (at+2,plan['id']))
     return {'accepted': True, 'duplicate': False}
 
-def pending_gap(db, plan, control, asset):
-    """Derive the cursor from signed results. Maintenance never consumes a gap."""
-    gap=db.execute("""SELECT observed FROM report_history
-        WHERE plan=? AND control=? AND asset=? AND json_extract(body,'$.result')='unknown'
-        ORDER BY observed DESC LIMIT 1""",(plan,control,asset)).fetchone()
-    if gap is None:
-        return None
+def pending_adverse(db, binding):
+    """Return the oldest unevaluated failure or gap after the last signed report result."""
     prior=db.execute("""SELECT json_extract(item.value,'$.observed_at')
         FROM assessment a, json_each(a.results) item WHERE a.plan=?
         AND json_extract(item.value,'$.control')=? AND json_extract(item.value,'$.asset')=?
-        AND json_extract(item.value,'$.result')!='deferred'
-        ORDER BY a.generation DESC LIMIT 1""",(plan,control,asset)).fetchone()
-    if prior is None or prior[0] is None or gap[0]>prior[0]:
-        return gap[0]
-    return None
+        AND json_extract(item.value,'$.report_ref') IS NOT NULL
+        ORDER BY a.generation DESC LIMIT 1""",binding).fetchone()
+    cursor = prior[0] if prior else -1
+    return db.execute("""SELECT observed,json_extract(body,'$.result') FROM report_history
+        WHERE plan=? AND control=? AND asset=? AND observed>?
+        AND json_extract(body,'$.result') IN ('fail','unknown')
+        ORDER BY observed LIMIT 1""",(*binding,cursor)).fetchone()
 
 
 def read_signal(db, plan, control, asset, at, consume=True):
@@ -151,20 +148,20 @@ def read_signal(db, plan, control, asset, at, consume=True):
         seen = row[0]
         result = 'pass'
     else:
+        binding = (plan['id'],control,asset)
         row = db.execute('SELECT at,verdict,pending_failure FROM report WHERE plan=? AND control=? AND asset=?',
-                         (plan['id'],control,asset)).fetchone()
+                         binding).fetchone()
         if not row:
             return 'unknown', None, 'missing'
         seen, result, failed_at = row
-        if failed_at is not None:
-            if consume:
-                db.execute('UPDATE report SET pending_failure=NULL WHERE plan=? AND asset=? AND control=?',
-                           (plan['id'], asset, control))
-            result, seen = 'fail', failed_at
-        elif result=='pass':
-            gap=pending_gap(db,plan['id'],control,asset)
-            if gap is not None:
-                result,seen='unknown',gap
+        pending = pending_adverse(db,binding)
+        if pending:
+            seen, result = pending
+            # The projection marks the newest outstanding failure. Earlier
+            # results advance only the signed cursor, never this high-water mark.
+            if consume and seen == failed_at:
+                db.execute('UPDATE report SET pending_failure=NULL WHERE plan=? AND control=? AND asset=?',
+                           binding)
     if seen is None:
         return 'unknown', None, 'missing'
     if seen > at or at-seen > rule['max_age']:

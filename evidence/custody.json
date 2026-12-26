@@ -14,6 +14,13 @@
   "scope": "isolated synthetic HTTPS",
   "tenants": {
     "harbor": {
+      "assessments": {
+        "failures": 21,
+        "final_pass_sequence": 64,
+        "ordered_references": 31,
+        "partial_restart": true,
+        "unknowns": 10
+      },
       "cross_tenant_rejected": true,
       "interruption": {
         "child_exit": 73,
@@ -30,6 +37,13 @@
       "verified_receipts": 64
     },
     "summit": {
+      "assessments": {
+        "failures": 21,
+        "final_pass_sequence": 64,
+        "ordered_references": 31,
+        "partial_restart": true,
+        "unknowns": 10
+      },
       "cross_tenant_rejected": true,
       "interruption": {
         "child_exit": 74,

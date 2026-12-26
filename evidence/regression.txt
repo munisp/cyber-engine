@@ -13,15 +13,18 @@ test_reversed_time (legacy.test_defense.DefenseTests.test_reversed_time) ... ok
 test_tenant (legacy.test_defense.DefenseTests.test_tenant) ... ok
 test_times (legacy.test_defense.DefenseTests.test_times) ... ok
 test_audit_rejects_edited_history (tests.test_assessment.ScanSuite.test_audit_rejects_edited_history) ... ok
+test_backlog_and_read_only_views_cannot_authorize_old_closure (tests.test_assessment.ScanSuite.test_backlog_and_read_only_views_cannot_authorize_old_closure) ... ok
 test_competing_workers_keep_tenant_gap_cursors_separate (tests.test_assessment.ScanSuite.test_competing_workers_keep_tenant_gap_cursors_separate) ... ok
 test_completed_restore_with_partial_evidence_stays_under_review (tests.test_assessment.ScanSuite.test_completed_restore_with_partial_evidence_stays_under_review) ... ok
 test_concurrent_ticks_and_restart (tests.test_assessment.ScanSuite.test_concurrent_ticks_and_restart) ... ok
 test_config_drift_freezes_plan (tests.test_assessment.ScanSuite.test_config_drift_freezes_plan) ... ok
 test_disabled_and_scope_bounds (tests.test_assessment.ScanSuite.test_disabled_and_scope_bounds) ... ok
+test_each_adverse_report_before_correction_has_its_own_generation (tests.test_assessment.ScanSuite.test_each_adverse_report_before_correction_has_its_own_generation) ... ok
 test_edited_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_edited_review_cannot_support_closure) ... ok
 test_failure_then_gap_then_correction (tests.test_assessment.ScanSuite.test_failure_then_gap_then_correction) ... ok
 test_grants_stop_before_file_access (tests.test_assessment.ScanSuite.test_grants_stop_before_file_access) ... ok
 test_incomplete_never_passes (tests.test_assessment.ScanSuite.test_incomplete_never_passes) ... ok
+test_interrupted_cursor_and_maintenance_preserve_unread_failures (tests.test_assessment.ScanSuite.test_interrupted_cursor_and_maintenance_preserve_unread_failures) ... ok
 test_maintenance_suppression (tests.test_assessment.ScanSuite.test_maintenance_suppression) ... ok
 test_metrics_content_negotiation (tests.test_assessment.ScanSuite.test_metrics_content_negotiation) ... ok
 test_missing_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_missing_review_cannot_support_closure) ... ok
@@ -32,8 +35,12 @@ test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_
 test_profiles_and_metrics (tests.test_assessment.ScanSuite.test_profiles_and_metrics) ... ok
 test_relay_rejects_mixed_scope_and_links (tests.test_assessment.ScanSuite.test_relay_rejects_mixed_scope_and_links) ... ok
 test_replay_and_bad_source (tests.test_assessment.ScanSuite.test_replay_and_bad_source) ... ok
+test_revoke_mid_backlog_keeps_new_plan_separate (tests.test_assessment.ScanSuite.test_revoke_mid_backlog_keeps_new_plan_separate) ... ok
+test_shared_host_control_keeps_independent_asset_cursors (tests.test_assessment.ScanSuite.test_shared_host_control_keeps_independent_asset_cursors) ... ok
+test_signed_result_must_reference_its_actual_observation (tests.test_assessment.ScanSuite.test_signed_result_must_reference_its_actual_observation) ... ok
 test_source_freshness (tests.test_assessment.ScanSuite.test_source_freshness) ... ok
 test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_and_missing_are_unknown) ... ok
+test_stale_failure_does_not_consume_newer_adverse_reports (tests.test_assessment.ScanSuite.test_stale_failure_does_not_consume_newer_adverse_reports) ... ok
 test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
 test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
@@ -67,6 +74,7 @@ test_weighted_and_critical (tests.test_desk.Model.test_weighted_and_critical) ..
 test_collection_delay_does_not_shorten_the_retention_period (tests.test_event_retention.EventRetention.test_collection_delay_does_not_shorten_the_retention_period) ... ok
 test_corrupt_final_summary_rolls_back_without_a_partial_retirement (tests.test_event_retention.EventRetention.test_corrupt_final_summary_rolls_back_without_a_partial_retirement) ... ok
 test_cutoff_boundary_and_secondary_review_reference (tests.test_event_retention.EventRetention.test_cutoff_boundary_and_secondary_review_reference) ... ok
+test_delivered_but_unevaluated_record_cannot_prove_recovery (tests.test_event_retention.EventRetention.test_delivered_but_unevaluated_record_cannot_prove_recovery) ... ok
 test_identical_ids_and_expiry_are_isolated_by_tenant (tests.test_event_retention.EventRetention.test_identical_ids_and_expiry_are_isolated_by_tenant) ... ok
 test_incomplete_or_reassigned_receipts_do_not_authorize_deletion (tests.test_event_retention.EventRetention.test_incomplete_or_reassigned_receipts_do_not_authorize_deletion) ... ok
 test_missing_unreferenced_event_stops_retention_and_backup (tests.test_event_retention.EventRetention.test_missing_unreferenced_event_stops_retention_and_backup) ... ok
@@ -136,6 +144,7 @@ test_rehashed_restart_and_reader_claims (tests.test_hold.PreflightTests.test_reh
 test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery (tests.test_hold.PreflightTests.test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery) ... ok
 test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_search_claims_are_rejected) ... ok
 test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.test_hold.PreflightTests.test_rehashed_service_claims_require_both_routes_and_actual_observations) ... ok
+test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
@@ -317,6 +326,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 317 tests in 62.033s
+Ran 326 tests in 48.236s
 
 OK

@@ -49,6 +49,18 @@ def check_retired_copy(db,cfg,head,plans,report,tag):
                            (ref,)).fetchone()[0]==1,'restored withdrawal receipt')
     stored=db.execute('SELECT body FROM report_history').fetchall()
     require(len(stored)==1 and json.loads(stored[0][0])==report,'restored provider observation')
+    latest=db.execute("""SELECT results FROM assessment WHERE plan=?
+                         ORDER BY generation DESC LIMIT 1""",(plans[0],)).fetchone()
+    require(latest is not None,'missing restored evaluation')
+    item,=json.loads(latest[0])
+    require(item.get('report_ref')==digest(report) and item['reason']=='reported' and
+            all(item[k]==report[k] for k in ('control','asset','observed_at','result')),
+            'restored evaluation mismatch')
+    cases=[tuple(row) for row in db.execute(
+        'SELECT control,asset,incident,verdict,last_evidence FROM control_case')]
+    expected=[] if report['result']=='pass' else [
+        (item['control'],item['asset'],item['incident'],item['result'],item['evidence'])]
+    require(cases==expected,'restored case projection')
     ref=digest([{},Observation.model_validate(report).model_dump(),dict(accepted=False,duplicate=True)])
     require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND tag=? AND ref=?",
                        (tag,ref)).fetchone()[0]==1,'restored delivery receipt')
@@ -73,14 +85,22 @@ def recovery_drill(lab,plans,report,tag):
             check_retired_copy(db,cfg,head,plans,report,receipt)
         check(tag)
         rejected=[]
-        for change in ('receipt','reactivation'):
+        errors={'receipt':'restored delivery receipt','reactivation':'assessment plan integrity',
+                'case':'restored case projection'}
+        for change,expected in errors.items():
+            if change=='case':
+                if report['result']=='pass':
+                    db.execute('INSERT INTO control_case VALUES(?,?,?,?,?)',
+                               (report['control'],report['asset'],digest('extra'),'pass',digest('extra')))
+                else:
+                    require(db.execute('UPDATE control_case SET last_evidence=?',
+                                       (digest('substitution'),)).rowcount==1,'test case missing')
             if change=='reactivation':
                 require(db.execute("UPDATE plan SET state='active' WHERE id=?",(plans[0],)).rowcount==1,
                         'test plan missing')
             try:
                 check(head if change=='receipt' else tag)
             except (ValueError,RuntimeError) as exc:
-                expected='restored delivery receipt' if change=='receipt' else 'assessment plan integrity'
                 require(str(exc)==expected,'unrelated quarantine error')
                 rejected.append(change)
             else:
@@ -89,7 +109,7 @@ def recovery_drill(lab,plans,report,tag):
                 db.rollback()
         check(tag)
     return dict(history_rows=1,withdrawals=len(plans),duplicate_linked=True,
-                wrong_tenant='denied',rejected=rejected)
+                evaluated=report['result'],case_checked=True,wrong_tenant='denied',rejected=rejected)
 
 
 def interrupted_scope(lab,api,actor,report):
@@ -283,7 +303,7 @@ def exercise(lab,home,service,control,asset,expected):
                            (tag,)).fetchone()[0]==1,'missing audit receipt')
     def measured():
         rows = api('analyst','assessment-status')['results']
-        return len(rows)==1 and rows[0]['reason']=='reported' and all(
+        return len(rows)==1 and rows[0].get('report_ref')==digest(report) and rows[0]['reason']=='reported' and all(
             rows[0][k]==report[k] for k in ('control','asset','result','observed_at'))
     wait(measured,'bound assessment',20)
     cases = api('analyst','cases')

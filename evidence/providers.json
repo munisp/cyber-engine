@@ -45,11 +45,14 @@
         "version": "3.0.2"
       },
       "quarantine": {
+        "case_checked": true,
         "duplicate_linked": true,
+        "evaluated": "fail",
         "history_rows": 1,
         "rejected": [
           "receipt",
-          "reactivation"
+          "reactivation",
+          "case"
         ],
         "withdrawals": 2,
         "wrong_tenant": "denied"
@@ -150,11 +153,14 @@
         "version": "7.261224.0"
       },
       "quarantine": {
+        "case_checked": true,
         "duplicate_linked": true,
+        "evaluated": "pass",
         "history_rows": 1,
         "rejected": [
           "receipt",
-          "reactivation"
+          "reactivation",
+          "case"
         ],
         "withdrawals": 2,
         "wrong_tenant": "denied"
@@ -248,11 +254,14 @@
         "workloads": 0
       },
       "quarantine": {
+        "case_checked": true,
         "duplicate_linked": true,
+        "evaluated": "unknown",
         "history_rows": 1,
         "rejected": [
           "receipt",
-          "reactivation"
+          "reactivation",
+          "case"
         ],
         "withdrawals": 2,
         "wrong_tenant": "denied"
@@ -344,11 +353,14 @@
         ]
       },
       "quarantine": {
+        "case_checked": true,
         "duplicate_linked": true,
+        "evaluated": "fail",
         "history_rows": 1,
         "rejected": [
           "receipt",
-          "reactivation"
+          "reactivation",
+          "case"
         ],
         "withdrawals": 2,
         "wrong_tenant": "denied"

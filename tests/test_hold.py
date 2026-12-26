@@ -413,6 +413,14 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_resealed_assessment_recovery_requires_both_tenant_histories(self):
+        self.assert_evidence_rejected('custody',[
+            (['tenants',tenant,'assessments',field],bad)
+            for tenant in ('harbor','summit')
+            for field,bad in [('failures',20),('unknowns',0),('ordered_references',30),
+                              ('partial_restart',False),('partial_restart',1),
+                              ('final_pass_sequence',62),('accepted',True)]])
+
     def test_rehashed_journal_damage_claims(self):
         from scripts.preflight import inspect
         path='evidence/custody.json'
@@ -617,7 +625,8 @@ class PreflightTests(unittest.TestCase):
             (['checks',name,'quarantine',key],value)
             for name in ('wazuh','misp','opencti','velero')
             for key,value in [('duplicate_linked',1),('history_rows',True),('withdrawals',1),
-                              ('wrong_tenant','allowed'),('rejected',['receipt'])]])
+                              ('wrong_tenant','allowed'),('evaluated','accepted'),('case_checked',1),
+                              ('rejected',['receipt','reactivation'])]])
 
     def test_rehashed_crash_and_hold_claims_are_checked_per_tenant(self):
         path=['crash_recovery']
