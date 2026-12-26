@@ -5,6 +5,7 @@
     "external_execution": false,
     "local_reads": 1,
     "member_denial": 403,
+    "prior_gap_acknowledged": true,
     "replay": "duplicate",
     "restart_denial": 403,
     "revoked": true,

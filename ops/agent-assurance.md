@@ -4,7 +4,7 @@ This opt-in workflow evaluates completed observations for an AI asset. The synth
 
 ## Try it in the console
 
-Use the [isolated console instructions](assurance.md). In `make desk-demo`, select Harbor and open **AI agents** as the reviewer. Check the artifact, tool manifest and observation receipt in **Evidence fingerprints**. Inspect the 16 outcomes and requested read scope. Select **Approve local reads** or **Deny local reads**. The owner can withdraw the entire enrollment. Switching to Summit shows an independent disabled asset until explicitly enrolled.
+Use the [isolated console instructions](assurance.md). In `make desk-demo`, select Harbor and open **AI agents** as the reviewer. Acknowledge the earlier evidence gap before reviewing the replacement. Check the artifact, tool manifest and observation receipt in **Evidence fingerprints**. Inspect the 16 outcomes and requested read scope. Select **Approve local reads** or **Deny local reads**. The owner can withdraw the entire enrollment. Switching to Summit shows an independent disabled asset until explicitly enrolled.
 
 The automated `make desk` exercise signs a synthetic observation, delivers it twice over loopback TLS, verifies the duplicate, reviews it under Keycloak and TOTP, reads one local aggregate, revokes the enrollment, restarts the service and requires the previous read to be denied. An invited stakeholder has no access to this view. The evidence is recorded in [desk.json](../evidence/desk.json).
 
@@ -30,6 +30,7 @@ All paths are below `/v1/{tenant}/`. See the [request schemas](openapi.json) and
 | GET agent-grant | Release collector | Obtain only active asset and enrollment bindings before reading a private packet. |
 | POST agent-report | Release collector | Submit signed evidence for that exact tenant, asset and enrollment. |
 | GET agent-status | Analyst, reviewer, owner, custodian | Read current verdict, reason, fingerprints, control results and bounded read scope. |
+| POST agent-ack | Reviewer | Acknowledge the oldest outstanding failure or unknown by receipt under the current active enrollment. |
 | POST agent-review | Reviewer | Approve the current passing observation or deny it. Denial cannot be reversed against the same observation. |
 | POST agent-read | Analyst | Present enrollment, observation and approval receipts plus an allowed tool. Return only event totals or counts by case state. |
 | POST agent-revoke | Owner | Retire the enrollment and invalidate prior access. Rotation requires a fresh enrollment and review. |
@@ -53,3 +54,9 @@ python3 -m scripts.agent_intake harbor model "$ENROLLMENT" "$TOKEN_FILE" "$PACKE
 The relay rechecks grant and pin before submission. A failed read, signature check or delivery stops polling. Correct the problem and retry the same packet. Exact replay returns the prior receipt. Older or conflicting same-time evidence is refused. Polling reads the latest file, so keep each version until acknowledged. The relay cannot recover intermediate versions overwritten by a producer.
 
 The API independently checks signatures, source, scope, enrollment and time. The authenticated tenant history retains signed observations and reviewer decisions. Backup recovery needs an independently retained audit head to detect wholesale rollback. The lab does not establish producer truth, runtime isolation, immutable external custody or customer acceptance.
+
+## Prior observations
+
+The status view reports the number of unresolved failed or unknown observations and the oldest outstanding receipt for each active tenant asset. Review follows ledger order, including earlier enrollments of the same asset. A newer pass cannot erase these records. Only the reviewer may post the current asset, enrollment and oldest observation receipt to `agent-ack`. Repeated, out-of-order and previous-enrollment requests are rejected.
+
+Acknowledgment records that a reviewer examined the evidence. It cannot close the investigation, turn a finding into a pass or release data. After the queue clears, a current passing observation still needs its own approval. A historical approval that predates a required acknowledgment must be renewed. When inactive, the asset remains blocked. Restoring valid scope reveals any remaining backlog.

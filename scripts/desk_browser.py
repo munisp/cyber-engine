@@ -157,6 +157,10 @@ def exercise(lab, credentials, kc, plan):
             reviewer = login(browser, lab, kc, "reviewer", credentials)
 
             click(reviewer, "AI agents")
+            expect(reviewer.locator("#screen")).to_contain_text("prior observations pending")
+            expect(reviewer.get_by_text("Approve local reads")).to_have_count(0)
+            reviewer.once("dialog", lambda dialog: dialog.accept())
+            click(reviewer, "Acknowledge observation")
             expect(reviewer.locator("#screen")).to_contain_text("awaiting review")
             expect(reviewer.locator("#screen section > .scroll tbody tr")).to_have_count(16)
             reviewer.locator("#screen summary").click()
@@ -305,7 +309,7 @@ def exercise(lab, credentials, kc, plan):
                 second_factor="TOTP",
                 invalid_code=401,
                 csrf=csrf,
-                agent_review=dict(synthetic=True, controls=16, replay="duplicate", local_reads=1,
+                agent_review=dict(prior_gap_acknowledged=True,synthetic=True, controls=16, replay="duplicate", local_reads=1,
                                   revoked=True, restart_denial=403, member_denial=403, external_execution=False),
                 accounts=5,
                 tenant_denial=403,

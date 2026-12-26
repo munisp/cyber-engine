@@ -134,6 +134,10 @@ class AgentChecks(TestCase):
         with patch('cyberengine.agents.now',return_value=stamp+1):
             self.request('release','agent-report',self.report(observed_at=stamp+1))
             self.review(query['observation'],409)
+            self.assertEqual(self.view()['reason'],'prior_observations_pending')
+            self.review(self.view()['observation'],409)
+            ack=self.binding.model_dump()|dict(observation=receipt['observation'])
+            self.request('reviewer','agent-ack',ack)
             self.assertEqual(self.view()['reason'],'awaiting_review')
             self.assertEqual(self.request('analyst','cases')[0]['state'],'open')
 
@@ -232,6 +236,52 @@ class AgentChecks(TestCase):
         for value in [self.plan,self.report(),dict(skill_identifier=NAME,status='SECURE')]:
             with self.assertRaises(ValueError):
                 check_source('nested.json',canonical([value]).encode())
+
+
+    def test_adverse_queue_is_ordered_across_reenrollment_and_restart(self):
+        from cyberengine.api import create
+        from fastapi.testclient import TestClient
+        first=self.request('release','agent-report',self.report(trace=None))
+        old=self.binding.model_dump()|dict(observation=first['observation'])
+        self.request('owner','agent-revoke',self.binding.model_dump())
+        self.enroll()
+        second=self.request('release','agent-report',self.report(artifact_sha256='9'*64))
+        stamp=now()+1
+        with patch('cyberengine.agents.now',return_value=stamp):
+            current=self.request('release','agent-report',self.report(observed_at=stamp))
+            self.c.close()
+            self.c=TestClient(create(self.path))
+            self.addCleanup(self.c.close)
+            queue=self.view()['queue']
+            self.assertEqual((queue['outstanding'],queue['oldest']['result']),(2,'unknown'))
+            self.assertNotIn('queue',self.view('summit'))
+            self.request('reviewer','agent-ack',old,409)
+            one=self.binding.model_dump()|dict(observation=first['observation'])
+            two=self.binding.model_dump()|dict(observation=second['observation'])
+            self.request('reviewer','agent-ack',two,409)
+            self.request('owner','agent-ack',one,403)
+            self.request('reviewer','agent-ack',one,409,t='summit')
+            self.review(current['observation'],409)
+            ack=self.request('reviewer','agent-ack',one)
+            self.assertEqual(ack['outstanding'],1)
+            self.request('reviewer','agent-ack',one,409)
+            self.assertEqual(self.view()['queue']['oldest']['result'],'fail')
+            self.review(current['observation'],409)
+            self.request('reviewer','agent-ack',two)
+            self.assertFalse(self.view()['allowed'])
+            self.review(current['observation'])
+            self.assertTrue(self.view()['allowed'])
+            with txn(self.cfg,'harbor') as db:
+                db.execute('DELETE FROM assurance_history WHERE tag=?',(ack['receipt'],))
+            self.request('analyst','agent-status',code=503)
+
+    def test_acknowledgment_does_not_change_verdict_or_close_case(self):
+        first=self.request('release','agent-report',self.report(manifest_digest='0'*64))
+        ack=self.binding.model_dump()|dict(observation=first['observation'])
+        self.request('reviewer','agent-ack',ack)
+        self.review(first['observation'],409)
+        self.assertEqual(self.view()['result'],'fail')
+        self.assertEqual(self.request('analyst','cases')[0]['state'],'open')
 
 
 class AgentMaterial(TestCase):

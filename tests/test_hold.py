@@ -263,7 +263,7 @@ class PreflightTests(unittest.TestCase):
         self.assert_evidence_rejected('desk',[
             (['agent_review',field],value) for field,value in [
                 ('synthetic',False),('external_execution',True),('controls',15),
-                ('replay','accepted'),('member_denial',200),('revoked',1),('local_reads',0),('restart_denial',200)]])
+                ('replay','accepted'),('member_denial',200),('revoked',1),('local_reads',0),('restart_denial',200),('prior_gap_acknowledged',1)]])
 
     def test_rehashed_assessment_review_claims(self):
         from scripts.preflight import inspect

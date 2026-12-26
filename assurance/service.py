@@ -209,6 +209,7 @@ def dispatch(cfg, session, t, op, data):
                     "stakeholder-decision",
                     "capability-board",
                     "agent-status",
+                    "agent-ack",
                     "agent-review",
                     "agent-revoke",
                     "assessment-plan",

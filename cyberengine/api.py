@@ -20,6 +20,7 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'agent-ack':({'reviewer'},agents.AgentAcknowledgment),
  'agent-plan':({'owner'},agents.AgentPlan),
  'agent-revoke':({'owner'},agents.AgentBinding),
  'agent-report':({'collector'},agents.AgentReport),

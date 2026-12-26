@@ -49,6 +49,11 @@ def seed_agent(lab):
     token,report,pin=[lab.root / ('synthetic-agent-'+name) for name in ('token','report','pin')]
     write_private(token,issue(lab.path,'harbor','release').encode())
     write_private(pin,key.public_key().public_bytes_raw())
+    # Exercise a superseded gap before the passing packet. Keep original observation times.
+    from scripts.lab import wait
+    gap=observation(binding,trace=None)
+    request(lab,'release','agent-report',packet(key,gap))
+    wait(lambda:now()>gap.observed_at,'next observation second',5)
     write_private(report,canonical(packet(key,observation(binding))).encode())
     with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
                       trust_env=False,follow_redirects=False,timeout=10) as client:

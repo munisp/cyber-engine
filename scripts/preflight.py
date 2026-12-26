@@ -265,7 +265,7 @@ def check_console(report):
     # Expected outcomes for the fixed 23-check browser fixture, before remediation.
     # Compare canonical JSON to avoid accepting booleans as counts.
     expected=dict(scope='isolated synthetic browser',identity='Keycloak 26.4.7',second_factor='TOTP',
-                  agent_review=dict(synthetic=True,controls=16,replay='duplicate',local_reads=1,
+                  agent_review=dict(prior_gap_acknowledged=True,synthetic=True,controls=16,replay='duplicate',local_reads=1,
                                     revoked=True,restart_denial=403,member_denial=403,external_execution=False),
                   accounts=5,invalid_code=401,csrf=403,tenant_denial=403,member_denial=403,
                   withdrawal=403,stale_withdrawal=409,logout=401,restart_session=401,

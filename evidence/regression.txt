@@ -12,6 +12,8 @@ test_render (legacy.test_defense.DefenseTests.test_render) ... ok
 test_reversed_time (legacy.test_defense.DefenseTests.test_reversed_time) ... ok
 test_tenant (legacy.test_defense.DefenseTests.test_tenant) ... ok
 test_times (legacy.test_defense.DefenseTests.test_times) ... ok
+test_acknowledgment_does_not_change_verdict_or_close_case (tests.test_agents.AgentChecks.test_acknowledgment_does_not_change_verdict_or_close_case) ... ok
+test_adverse_queue_is_ordered_across_reenrollment_and_restart (tests.test_agents.AgentChecks.test_adverse_queue_is_ordered_across_reenrollment_and_restart) ... ok
 test_changed_packet_wrong_key_unexpected_payload_and_replay (tests.test_agents.AgentChecks.test_changed_packet_wrong_key_unexpected_payload_and_replay) ... ok
 test_completed_trace_overrides_conflicting_passes (tests.test_agents.AgentChecks.test_completed_trace_overrides_conflicting_passes) ... ok
 test_every_safeguard_blocks_on_failure_or_omission (tests.test_agents.AgentChecks.test_every_safeguard_blocks_on_failure_or_omission) ... ok
@@ -369,6 +371,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 369 tests in 55.592s
+Ran 371 tests in 60.278s
 
 OK

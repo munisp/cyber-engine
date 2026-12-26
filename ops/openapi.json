@@ -23,6 +23,33 @@
       }
     },
     "schemas": {
+      "AgentAcknowledgment": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "observation": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Observation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset",
+          "enrollment",
+          "observation"
+        ],
+        "title": "AgentAcknowledgment",
+        "type": "object"
+      },
       "AgentPlan": {
         "additionalProperties": false,
         "properties": {
@@ -1567,6 +1594,42 @@
           },
           "default": {
             "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-ack": {
+      "post": {
+        "operationId": "agent-ack",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentAcknowledgment"
+              }
+            }
           }
         }
       }

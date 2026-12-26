@@ -1,4 +1,5 @@
 """Signed, pre-existing agent evidence and a read-only local release decision."""
+import json
 from typing import Annotated, Literal
 
 from cryptography.exceptions import InvalidSignature
@@ -106,6 +107,10 @@ class AgentReport(Strict):
     signature: Annotated[str, Field(pattern='^[0-9a-f]{128}$')]
 
 
+class AgentAcknowledgment(AgentBinding):
+    observation: HashId
+
+
 class AgentReview(AgentBinding):
     observation: HashId
     decision: Literal['approve','reject']
@@ -161,6 +166,26 @@ def state(db, scope, asset, stamp):
     return plan, 'active'
 
 
+def backlog(db, asset):
+    """Fold verified history in receipt order across enrollments of this tenant asset."""
+    pending = {}
+    anchor = None
+    for body, tag in db.execute("SELECT body,tag FROM assurance_history ORDER BY seq"):
+        item = json.loads(body)
+        if item['kind']=='agent_report' and item['result'] in ('fail','unknown'):
+            evidence = item['signed_packet']['evidence']
+            if evidence['asset']==asset:
+                pending[tag] = dict(observation=tag, observed_at=item['observed_at'],
+                                    result=item['result'], incident=item['incident'],
+                                    controls=sorted(k for k,v in item['results'].items() if v!='pass'))
+        if item['kind']=='agent_ack' and item['id']==asset:
+            if not pending or item['observation']!=next(iter(pending)) or item['previous']!=anchor:
+                raise ValueError('invalid agent review order')
+            del pending[item['observation']]
+            anchor = tag
+    return dict(outstanding=len(pending), oldest=next(iter(pending.values()),None), anchor=anchor)
+
+
 def decision(db, scope, asset, stamp):
     plan, status = state(db, scope, asset, stamp)
     view = dict(asset=asset, state=status, result='unknown', allowed=False, reason=status,
@@ -171,6 +196,7 @@ def decision(db, scope, asset, stamp):
     if status != 'active':
         return view
     key = plan['enrollment']
+    view['queue'] = backlog(db, asset)
     observation = latest(db, 'agent_report').get(key)
     view.update(tools=plan['tools'], reason='missing', skill=plan['identifier_digest'],
                 baseline=plan['artifact_sha256'], manifest=plan['manifest_digest'],
@@ -191,8 +217,10 @@ def decision(db, scope, asset, stamp):
                 incident=observation['incident'], clearance=observation['clearance'])
     if view['result'] != 'pass':
         return view | dict(reason='findings' if view['result']=='fail' else 'incomplete')
+    if view['queue']['outstanding']:
+        return view | dict(reason='prior_observations_pending')
     review = latest(db, 'agent_review').get(tag)
-    if not review:
+    if not review or (review['decision']=='approve' and review.get('anchor')!=view['queue']['anchor']):
         return view | dict(reason='awaiting_review')
     if review['decision'] != 'approve' or not active(scope, review['actor'], 'reviewer', stamp):
         return view | dict(reason='review_denied')
@@ -261,15 +289,22 @@ def handle(db, cfg, t, who, source, op, x):
                              clearance=data.status, signed_packet=x.model_dump()))
         return dict(observation=record['tag'],duplicate=False)
     view = decision(db,scope,asset,stamp)
+    if op=='agent-ack':
+        check(who!=plan['actor'],403)
+        queue = view['queue']
+        check(queue['oldest'] and queue['oldest']['observation']==x.observation,409)
+        row = append(db,cfg,t,who,'agent_ack',asset,
+                     dict(enrollment=key,observation=x.observation,previous=queue['anchor']))
+        return dict(receipt=row['tag'],outstanding=queue['outstanding']-1)
     check(view.get('observation')==x.observation,409)
     if op == 'agent-review':
         check(who!=plan['actor'],403)
         previous = latest(db,'agent_review').get(x.observation)
         if x.decision=='approve':
-            check(view['reason']=='awaiting_review' and not previous,409)
+            check(view['reason']=='awaiting_review',409)
         else:
             check(not previous or previous['decision']=='approve',409)
-        row = append(db,cfg,t,who,'agent_review',x.observation,dict(decision=x.decision))
+        row = append(db,cfg,t,who,'agent_review',x.observation,dict(decision=x.decision,anchor=view['queue']['anchor']))
         return dict(review=row['tag'],decision=x.decision)
     check(op=='agent-read' and view['allowed'] and x.tool in view['tools']
           and view['approval']==x.approval,403)

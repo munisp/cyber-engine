@@ -474,6 +474,12 @@ function agentView() {
           (r.incident ? "<p>Review case · " + esc(r.incident) + "</p>" : "") +
           table(["Control", "Evidence"], rows.map(([name, result]) =>
             [esc(name.replaceAll("_", " ")), badge(result)])) : "") +
+        (r.queue?.oldest ? "<h3>Earlier evidence to review · " + esc(r.queue.outstanding) +
+          "</h3><p>Oldest observation · " + badge(r.queue.oldest.result) + " · " +
+          esc(new Date(r.queue.oldest.observed_at * 1000).toISOString()) + "</p><p>" +
+          esc(r.queue.oldest.controls.map(k => k.replaceAll("_", " ")).join(", ")) +
+          "</p><p>Acknowledgment records review only. Access stays blocked until separate approval.</p>" +
+          (role === "reviewer" ? btn("Acknowledge observation", "agent-ack", i) : "") : "") +
         (canReview ? btn("Approve local reads", "agent-approve", i, true) : "") +
         (canReview || (role === "reviewer" && r.allowed) ?
           btn("Deny local reads", "agent-reject", i) : "") +
@@ -621,11 +627,12 @@ document.addEventListener("click", async (e) => {
       location.replace("/");
       return;
     }
-    if (["agent-approve", "agent-reject", "agent-revoke"].includes(op)) {
+    if (["agent-ack", "agent-approve", "agent-reject", "agent-revoke"].includes(op)) {
       const row = agentRows[id];
       if (!confirm(b.textContent + " for " + tenant + " / " + row.asset + "?")) return;
       const target = { asset: row.asset, enrollment: row.enrollment };
       if (op === "agent-revoke") await call(op, target);
+      else if (op === "agent-ack") await call(op, { ...target, observation: row.queue.oldest.observation });
       else await call("agent-review", { ...target, observation: row.observation,
         decision: op === "agent-approve" ? "approve" : "reject" });
       return await load("AI agents");
