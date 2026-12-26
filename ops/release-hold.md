@@ -39,4 +39,6 @@ The local artifacts listed under each gate provide context only. Do not submit c
 
 ## Independent checks in isolated staging
 
+The TLS exercise signs a local review for each gate and verifies rejection under the wrong tenant and a different gate. It withdraws each decision, checks rejection again, then repeats the owner and reviewer process for the same scope. The old packet must remain invalid after re-examination. Each replacement must verify even after the other gates change. The evidence records rejection counts only. Both signing keys are local and the release remains held.
+
 The [recovery and evidence guide](resilience.md) covers signed review packets, rollback detection against a retained audit checkpoint, publisher pin verification and the new broker and database drills. Signed synthetic review packets do not change the eight pending decisions. A missing or failed service exercise must be rerun before refreshing the staging inventory.

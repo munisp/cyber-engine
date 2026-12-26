@@ -53,3 +53,111 @@ class SignedRelease(unittest.TestCase):
             subprocess.run(['git','add','-f','.gitignore','journal.id'],cwd=root,check=True)
             with self.assertRaises(ValueError):
                 contents(root)
+
+    def test_private_review_and_audit_metadata_do_not_enter_archives(self):
+        import json
+        from scripts.release import check_source
+        for purpose in ('staging-audit','cyber-engine-staging-review-v1',
+                        'cyber-engine/interrupted-delivery/v1'):
+            record=dict(purpose=purpose,tenant='harbor')
+            for value in (record,[record],dict(history=[dict(body=record)])):
+                with self.subTest(purpose=purpose),self.assertRaises(ValueError):
+                    check_source('renamed',b'\xef\xbb\xbf'+json.dumps(value).encode())
+        for raw in (b'{"purpose":"staging-audit","purpose":"example"}',b'{"incomplete":'):
+            with self.assertRaises(ValueError):
+                check_source('nested/export.json',raw)
+        check_source('example.json',b'{"status":"unknown","review":"pending"}')
+
+    def test_archive_signing_does_not_reopen_output(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'sample.zip'
+            key=Ed25519PrivateKey.generate()
+            files={'example':b'synthetic'}
+            with patch.object(Path,'read_bytes',side_effect=AssertionError('unexpected path read')):
+                signature=build(files,path,key)
+            verify(path,signature,key.public_key(),files)
+
+    def test_activation_uses_exact_verified_snapshot(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            archive=root/'source.zip'
+            key=Ed25519PrivateKey.generate()
+            sig=build({'example':b'synthetic'},archive,key)
+            original=archive.read_bytes()
+            read=Path.read_bytes
+            def replace_after_read(path):
+                data=read(path)
+                if path==archive:
+                    archive.write_bytes(b'changed')
+                return data
+            with patch.object(Path,'read_bytes',replace_after_read):
+                digest=activate(root,archive,sig,key.public_key())
+            self.assertEqual((root/(digest+'.zip')).read_bytes(),original)
+            self.assertEqual(archive.read_bytes(),b'changed')
+
+    def test_interrupted_activation_preserves_prior_selection_and_retries(self):
+        from unittest.mock import patch
+        for failure in ('os.link','os.replace','os.fsync'):
+            with self.subTest(failure=failure),tempfile.TemporaryDirectory() as d:
+                root=Path(d)
+                archive=root/'source.zip'
+                key=Ed25519PrivateKey.generate()
+                sig=build({'example':b'synthetic'},archive,key)
+                active=root/'active'
+                active.write_text('prior')
+                digest=verify(archive,sig,key.public_key())
+                with patch('scripts.release.'+failure,side_effect=OSError('interrupted')):
+                    with self.assertRaises(OSError):
+                        activate(root,archive,sig,key.public_key())
+                self.assertEqual(active.read_text(),'prior')
+                self.assertLessEqual({f.name for f in root.iterdir()},{'active','source.zip',digest+'.zip'})
+                self.assertEqual(activate(root,archive,sig,key.public_key()),digest)
+                self.assertEqual(active.read_text(),digest)
+
+    def test_existing_wrong_or_linked_artifact_cannot_be_selected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            key=Ed25519PrivateKey.generate()
+            archive=root/'source.zip'
+            sig=build({'example':b'synthetic'},archive,key)
+            cached=root/(verify(archive,sig,key.public_key())+'.zip')
+            cached.write_bytes(b'wrong')
+            with self.assertRaises(ValueError):
+                activate(root,archive,sig,key.public_key())
+            self.assertEqual(cached.read_bytes(),b'wrong')
+            cached.unlink()
+            cached.symlink_to(archive)
+            with self.assertRaises(ValueError):
+                activate(root,archive,sig,key.public_key())
+            self.assertFalse((root/'active').exists())
+
+    def test_provider_authentication_documents_are_private(self):
+        import json
+        from scripts.release import check_source
+        for item in ({'kind':'Config','users':[],'clusters':[],'contexts':[]},
+                     {'AuthKey':{'authkey_raw':'synthetic'}},{'client-key-data':'synthetic'},
+                     {'client-key':'key','client-certificate':'certificate'}):
+            with self.assertRaises(ValueError):
+                check_source('renamed',json.dumps([item]).encode())
+
+    def test_source_directory_link_cannot_redirect_review(self):
+        import subprocess
+        from scripts.release import contents,check_source
+        for path in ('../a','/a','a//b','a/./b','a/../b','a\\b','a'+chr(0)+'b'):
+            with self.assertRaises(ValueError):
+                check_source(path,b'synthetic')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/'lab'
+            folder=root/'evidence'
+            folder.mkdir(parents=True)
+            (folder/'record').write_bytes(b'synthetic')
+            subprocess.run(['git','init','-q'],cwd=root,check=True)
+            subprocess.run(['git','add','evidence/record'],cwd=root,check=True)
+            self.assertEqual(contents(root),{'evidence/record':b'synthetic'})
+            elsewhere=Path(d)/'elsewhere'
+            folder.rename(elsewhere)
+            folder.symlink_to(elsewhere,target_is_directory=True)
+            with self.assertRaises(ValueError):
+                contents(root)

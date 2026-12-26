@@ -301,21 +301,43 @@ def run(root):
                               stale_replay=409,other_tenant='unreviewed',release=reviewed['release'])
         # Local test keys only. No customer identity, acceptance or private evidence is exported.
         owner_key,review_key=Ed25519PrivateKey.generate(),Ed25519PrivateKey.generate()
-        signed_count=0
-        for gate in reviewed['gates']:
+        def signed_review(gate):
             payload=canonical(review_packet.packet(cfg,'harbor',gate)).encode()
             def signed(key):
                 return key.public_key().public_bytes_raw(),key.sign(payload)
-            first,second=signed(owner_key),signed(review_key)
-            verified=review_packet.verify_packet(cfg,'harbor',gate,payload,first,second)
+            pair=(signed(owner_key),signed(review_key))
+            verified=review_packet.verify_packet(cfg,'harbor',gate,payload,*pair)
             require(not verified['production_ready'] and verified['review_signatures']==2,'staging packet')
-            signed_count+=1
-        try:
-            review_packet.verify_packet(cfg,'harbor',gate,payload,first,first)
-        except ValueError:
-            pass
-        else:
-            raise RuntimeError('duplicate reviewer')
+            return payload,*pair
+
+        def rejected(tenant,gate,packet,reason):
+            try:
+                review_packet.verify_packet(cfg,tenant,gate,*packet)
+            except ValueError as exc:
+                require(str(exc)==reason,'unexpected review failure')
+                return 1
+            raise RuntimeError('superseded or misbound packet accepted')
+
+        names=list(reviewed['gates'])
+        packets={gate:signed_review(gate) for gate in names}
+        denials=dict(tenant=0,gate=0,withdrawn=0,superseded=0)
+        for index,gate in enumerate(names):
+            old=packets[gate]
+            rejected('harbor',gate,(old[0],old[1],old[1]),'independent pinned signing keys required')
+            denials['tenant']+=rejected('summit',gate,old,'no current two-person local review')
+            denials['gate']+=rejected('harbor',names[(index+1)%len(names)],old,'different or expired review')
+            gate_ref=dict(gate=gate,version=reviewed['version'])
+            prior=reviewed['gates'][gate]['last']['tag']
+            withdrawal=api('owner','release-review',dict(gate_ref,previous=prior,action='withdraw'))
+            denials['withdrawn']+=rejected('harbor',gate,old,'no current two-person local review')
+            fresh=api('owner','release-review',dict(gate_ref,previous=withdrawal['tag'],action='submit'))
+            api('reviewer','release-review',dict(gate_ref,previous=fresh['tag'],action='examine'))
+            # A new decision for the same gate and scope must not revive the old signatures.
+            denials['superseded']+=rejected('harbor',gate,old,'different or expired review')
+            packets[gate]=signed_review(gate)
+        for gate,packet in packets.items():
+            result=review_packet.verify_packet(cfg,'harbor',gate,*packet)
+            require(result['release']=='held' and result['customer_acceptance']=='pending','review hold')
         custody_key=Ed25519PrivateKey.generate()
         marker=anchor.seal(cfg,'harbor',custody_key)
         expected=digest(marker)
@@ -323,7 +345,7 @@ def run(root):
         api('custodian','audit')
         proof=anchor.confirm(cfg,'harbor',marker,custody_key.public_key(),expected)
         require(proof['unanchored']>0,'signed prefix after new events')
-        custody=dict(local_packets=signed_count,distinct_keys_required=True,
+        custody=dict(local_packets=len(packets),rejected_packets=denials,distinct_keys_required=True,
                      audit_prefix_checked=True,independent_custody=False,production_approved=False)
         timings = []
 

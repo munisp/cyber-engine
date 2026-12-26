@@ -1,6 +1,12 @@
 {
   "custody": {
     "local_packets": 8,
+    "rejected_packets": {
+      "tenant": 8,
+      "gate": 8,
+      "withdrawn": 8,
+      "superseded": 8
+    },
     "distinct_keys_required": true,
     "audit_prefix_checked": true,
     "independent_custody": false,
@@ -211,7 +217,7 @@
   "metrics": {
     "events": 35,
     "event_bytes": 12992,
-    "p95_seconds": 21,
+    "p95_seconds": 22,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
@@ -233,7 +239,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000412,
+    "restore_seconds": 0.0003,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -264,7 +270,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "541bdd7164569f66148e10b21f6494521a72ab8302233d98242289868c2a677d",
+    "scope_version": "120543287f77ed65e6ef863b91e03b8e62e328a2b3e66209e00a89d8a7204fcf",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -273,7 +279,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 84.47,
+    "p95_ms": 75.47,
     "errors": 0
   }
 }

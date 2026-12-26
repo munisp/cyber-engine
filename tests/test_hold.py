@@ -350,9 +350,10 @@ class PreflightTests(unittest.TestCase):
                 lifetime_seconds=0,reads=4,restarts=0,unchanged=False,revoked='allowed',setup_control=403,
                 organizations=1,private_events=1,anonymous_denials=2,cross_org_denials=3,
                 existence_denials=3,existence_controls=0,retired_denials=1,peer_preserved=1,setup_reads=1)),
-                 'velero':('isolation',dict(restarts=False,scoped_reads=1,namespace_denials=0,
-                name_denials=1,list_denials=0,nodes=False,retired=200,revision_preserved=1,
-                replacement_rejected=False))}
+                 'velero':('isolation',dict(restarts=1,scoped_reads=4,namespace_denials=4,
+                name_denials=4,list_denials=4,nodes=False,retired=200,revision_preserved=1,
+                replacement_rejected=False,readers=1,empty_checks=2,revision_rejected=False,
+                peer_preserved=1,retired_denials=2))}
         for name,(section,fields) in changes.items():
             for field,value in fields.items():
                 report=json.loads(original)
@@ -515,6 +516,15 @@ class PreflightTests(unittest.TestCase):
             (['business_recovery','lost_committed_rows'],False),
             (['business_recovery','unauthorized_read_denied'],False),
             (['business_recovery','totals','STN',1],991)])
+
+    def test_all_gate_replays_must_be_rejected(self):
+        self.assert_evidence_rejected('loopback',[
+            (['custody','rejected_packets',name],7)
+            for name in ('tenant','gate','withdrawn','superseded')
+        ]+[
+            (['custody','rejected_packets','superseded'],8.0),
+            (['custody','rejected_packets','extra'],8),
+            (['release_review','production_accepted'],False)])
 
     def test_rehashed_context_cannot_be_promoted_to_evidence(self):
         self.assert_evidence_rejected('frameworks',[

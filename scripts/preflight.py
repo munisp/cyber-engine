@@ -175,8 +175,9 @@ def check_providers(report):
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
                            'workloads','isolation'})
-    scope=dict(restarts=1,scoped_reads=2,namespace_denials=2,name_denials=2,list_denials=2,nodes=0,
-               retired=403,revision_preserved=True,replacement_rejected=True)
+    scope=dict(restarts=2,scoped_reads=5,namespace_denials=5,name_denials=5,list_denials=5,nodes=0,
+               retired=403,revision_preserved=True,replacement_rejected=True,readers=2,empty_checks=3,
+               revision_rejected=True,peer_preserved=True,retired_denials=3)
     require(json.dumps(restore['isolation'],sort_keys=True)==json.dumps(scope,sort_keys=True))
     require(integers(restore[k] for k in ('crds','workloads','list_denied','other_resource')))
     require(restore['controller'] is False and restore['restored_data'] is False and
@@ -207,8 +208,9 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'brokers','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'brokers','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
     require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
+    require(kafka['verified_topology']==['initial','leader_loss','rejoined'])
     require(kafka['leader_loss'] is True and kafka['brokers']==kafka['replicas_after_rejoin']==3 and
             kafka['minimum_in_sync']==2 and integers([kafka[k] for k in
             ('brokers','replicas_after_rejoin','minimum_in_sync')]))
@@ -256,7 +258,7 @@ def inspect(files):
     require(readiness['production_ready'] is False and readiness['customer_acceptance']=='pending'
             and readiness['environment']=='isolated' and readiness['pending']==GATES)
     require(loop['capabilities']==16 and loop['tenants']==2 and loop['live_vendor_services']==[])
-    require(loop['release_review']==dict(examined_locally=len(GATES),production_accepted=0,
+    exact(loop['release_review'],dict(examined_locally=len(GATES),production_accepted=0,
             stale_replay=409,other_tenant='unreviewed',release='held'))
     recovery=loop['business_recovery'].copy()
     reads=loop['sampled_reads'].copy()
@@ -266,10 +268,9 @@ def inspect(files):
                         replay_idempotent=True,appointment_reconciled=True,unauthorized_read_denied=True,
                         scope='synthetic only',customer_signoff='pending'))
     exact(reads,dict(completed=80,concurrency=8,errors=0))
-    custody=loop['custody']
-    require(custody['local_packets']==len(GATES) and type(custody['local_packets']) is int
-            and custody['distinct_keys_required'] is True and custody['audit_prefix_checked'] is True
-            and custody['independent_custody'] is False and custody['production_approved'] is False)
+    denials=dict.fromkeys(('tenant','gate','withdrawn','superseded'),len(GATES))
+    exact(loop['custody'],dict(local_packets=len(GATES),rejected_packets=denials,distinct_keys_required=True,
+                               audit_prefix_checked=True,independent_custody=False,production_approved=False))
     scope=loop['stakeholders']
     mapped={str(i):[f'NW-{j:03d}' for j in ids] for i,(ids,_) in enumerate(LINKS,1)}
     require(len(mapped)==16 and sorted(k for group in mapped.values() for k in group)==

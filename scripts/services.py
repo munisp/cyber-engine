@@ -17,6 +17,11 @@ from scripts.lab import Lab, require
 
 def exercise(lab):
     lab.infrastructure()
+    # Catch startup failures before expensive inventory migrations. The identity
+    # handoff checks all three again after migration, before processing records.
+    lab.ready('opensearch',lambda:lab.client.get(lab.search).is_success)
+    lab.ready('kafka',lambda:lab.connected(lab.broker))
+    lab.ready('temporal',lambda:lab.connected(lab.temporal))
     migrate(lab)
     site = inventory(lab)
     lab.stop('netbox')

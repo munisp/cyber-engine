@@ -2,14 +2,31 @@
 from concurrent.futures import ThreadPoolExecutor
 import secrets
 from time import monotonic
-from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException
-from confluent_kafka.admin import AdminClient,NewTopic
 from cyberengine.bridge import TENANTS,receipt,seal,unpack
 from cyberengine.store import digest,now
 from scripts.lab import address,require,wait
 
 
+def same_cluster(meta,cluster,brokers,required):
+    # Never infer cluster identity or tenant routing from broker count alone.
+    return (meta.cluster_id==cluster and required<=set(meta.brokers)<=set(brokers)
+            and all(type(i) is int and b.id==i and f'{b.host}:{b.port}'==brokers[i][0]
+                    for i,b in meta.brokers.items()))
+
+
+def partition_ready(topic,expected,leader):
+    if topic.error or set(topic.partitions)!={0}:
+        return False
+    p=topic.partitions[0]
+    return (not p.error and p.id==0 and p.leader in expected and
+            len(p.replicas)==3 and set(p.replicas)=={1,2,3} and
+            len(p.isrs)==len(expected) and set(p.isrs)==expected and
+            (leader is None or p.leader==leader))
+
+
 def exercise(lab):
+    from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException
+    from confluent_kafka.admin import AdminClient,NewTopic
     brokers={}
     endpoints=set()
     while len(endpoints)<6:
@@ -55,29 +72,27 @@ group.initial.rebalance.delay.ms=0
               'socket.timeout.ms':6000,'log_level':0}
     admin=AdminClient(settings)
     topics={t:'receipts.'+t for t in TENANTS}
-    def ready(count):
+    def ready():
         try:
             meta=admin.list_topics(timeout=3)
-            return len(meta.brokers)==count
+            return same_cluster(meta,cluster,brokers,set(brokers)) and meta.controller_id in brokers
         except KafkaException:
             return False
-    wait(lambda:ready(3),'three brokers',50)
+    wait(ready,'registered brokers and controller',50)
     futures=admin.create_topics([NewTopic(name,num_partitions=1,replica_assignment=[[1,2,3]])
                                   for name in topics.values()],request_timeout=30)
     for f in futures.values():
         f.result(timeout=35)
+    stages=[]
     def healthy(expected,leader=None):
         try:
             meta=admin.list_topics(timeout=3)
-            for topic in topics.values():
-                p=meta.topics[topic].partitions[0]
-                if (p.error or p.leader not in expected or set(p.isrs)!=expected
-                        or (leader is not None and p.leader!=leader)):
-                    return False
-            return True
+            return (same_cluster(meta,cluster,brokers,expected) and
+                    all(partition_ready(meta.topics[name],expected,leader) for name in topics.values()))
         except (KeyError,KafkaException):
             return False
     wait(lambda:healthy({1,2,3},1),'fully replicated original leaders',45)
+    stages.append('initial')
     keys={t:secrets.token_bytes(32) for t in TENANTS}
     expected={t:[] for t in TENANTS}
     producer=Producer(settings|{'enable.idempotence':True,'acks':'all','message.timeout.ms':30000})
@@ -101,10 +116,12 @@ group.initial.rebalance.delay.ms=0
     lab.jobs['broker-1'].kill()
     lab.jobs['broker-1'].wait(10)
     wait(lambda:healthy({2,3}),'quorum leadership transfer',60)
+    stages.append('leader_loss')
     publish()
     elapsed=round((monotonic()-started)*1000)
     start(1)
     wait(lambda:healthy({1,2,3}),'rejoin and replica catch-up',60)
+    stages.append('rejoined')
     publish()
     result={}
     for t,topic in topics.items():
@@ -129,5 +146,5 @@ group.initial.rebalance.delay.ms=0
                            duplicates=0,wrong_binding='denied')
         finally:
             client.close()
-    return dict(brokers=3,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
+    return dict(brokers=3,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
                 tenants=result,write_recovery_ms=elapsed)

@@ -25,7 +25,12 @@
         "wrong_binding": "denied"
       }
     },
-    "write_recovery_ms": 12984
+    "verified_topology": [
+      "initial",
+      "leader_loss",
+      "rejoined"
+    ],
+    "write_recovery_ms": 12928
   },
   "keycloak": {
     "current": 200,
@@ -43,7 +48,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 321,
+    "recovery_ms": 258,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

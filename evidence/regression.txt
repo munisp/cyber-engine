@@ -95,6 +95,7 @@ test_no_evidence_on_missing_files (tests.test_hold.HoldTests.test_no_evidence_on
 test_provider_evidence_bound_to_release_and_continuity (tests.test_hold.HoldTests.test_provider_evidence_bound_to_release_and_continuity) ... ok
 test_revocation_and_corrections (tests.test_hold.HoldTests.test_revocation_and_corrections) ... ok
 test_tenant_and_current_scope (tests.test_hold.HoldTests.test_tenant_and_current_scope) ... ok
+test_all_gate_replays_must_be_rejected (tests.test_hold.PreflightTests.test_all_gate_replays_must_be_rejected) ... ok
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
@@ -159,8 +160,11 @@ test_absent_coverage_and_incomplete_pages (tests.test_posture.Projection.test_ab
 test_contradictions_and_bad_values (tests.test_posture.Projection.test_contradictions_and_bad_values) ... ok
 test_eight_sanitized_extracts (tests.test_posture.Projection.test_eight_sanitized_extracts) ... ok
 test_pending_projection_keeps_only_creation_time (tests.test_provider_staging.PinnedRestoreTests.test_pending_projection_keeps_only_creation_time) ... ok
+test_reader_namespace_and_pin_must_agree (tests.test_provider_staging.PinnedRestoreTests.test_reader_namespace_and_pin_must_agree) ... ok
+test_rejection_must_match_expected_control_revision_and_reason (tests.test_provider_staging.PinnedRestoreTests.test_rejection_must_match_expected_control_revision_and_reason) ... ok
 test_restore_name_cannot_authorize_another_object_or_revision (tests.test_provider_staging.PinnedRestoreTests.test_restore_name_cannot_authorize_another_object_or_revision) ... ok
 test_revoked_before_fixture_or_database_access (tests.test_provider_staging.PinnedRestoreTests.test_revoked_before_fixture_or_database_access) ... ok
+test_single_complete_cli_response_required (tests.test_provider_staging.PinnedRestoreTests.test_single_complete_cli_response_required) ... ok
 test_local_node_bind_and_non_network_rejection (tests.test_provider_staging.PreparationTests.test_local_node_bind_and_non_network_rejection) ... ok
 test_reject_unbound_distribution (tests.test_provider_staging.PreparationTests.test_reject_unbound_distribution) ... ok
 test_sources_and_python_locks (tests.test_provider_staging.PreparationTests.test_sources_and_python_locks) ... ok
@@ -170,9 +174,16 @@ test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
 test_duplicates_omissions_and_renames_fail (tests.test_regression_inventory.RegressionEvidence.test_duplicates_omissions_and_renames_fail) ... ok
 test_matches_qualified_names_without_import (tests.test_regression_inventory.RegressionEvidence.test_matches_qualified_names_without_import) ... ok
 test_new_or_shadowed_test_invalidates_old_record (tests.test_regression_inventory.RegressionEvidence.test_new_or_shadowed_test_invalidates_old_record) ... ok
+test_activation_uses_exact_verified_snapshot (tests.test_release.SignedRelease.test_activation_uses_exact_verified_snapshot) ... ok
+test_archive_signing_does_not_reopen_output (tests.test_release.SignedRelease.test_archive_signing_does_not_reopen_output) ... ok
+test_existing_wrong_or_linked_artifact_cannot_be_selected (tests.test_release.SignedRelease.test_existing_wrong_or_linked_artifact_cannot_be_selected) ... ok
 test_force_added_queue_material_stops_inventory (tests.test_release.SignedRelease.test_force_added_queue_material_stops_inventory) ... ok
+test_interrupted_activation_preserves_prior_selection_and_retries (tests.test_release.SignedRelease.test_interrupted_activation_preserves_prior_selection_and_retries) ... ok
 test_private_delivery_state_cannot_be_packaged (tests.test_release.SignedRelease.test_private_delivery_state_cannot_be_packaged) ... ok
+test_private_review_and_audit_metadata_do_not_enter_archives (tests.test_release.SignedRelease.test_private_review_and_audit_metadata_do_not_enter_archives) ... ok
+test_provider_authentication_documents_are_private (tests.test_release.SignedRelease.test_provider_authentication_documents_are_private) ... ok
 test_rollback (tests.test_release.SignedRelease.test_rollback) ... ok
+test_source_directory_link_cannot_redirect_review (tests.test_release.SignedRelease.test_source_directory_link_cannot_redirect_review) ... ok
 test_append_and_whole_chain_rollback (tests.test_resilience.Anchors.test_append_and_whole_chain_rollback) ... ok
 test_wrong_scope_signer_and_changed_payload (tests.test_resilience.Anchors.test_wrong_scope_signer_and_changed_payload) ... ok
 test_durable_monitored_scope (tests.test_resilience.Operations.test_durable_monitored_scope) ... ok
@@ -180,6 +191,8 @@ test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_o
 test_service_overclaims_and_incomplete_runs (tests.test_resilience.Operations.test_service_overclaims_and_incomplete_runs) ... ok
 test_signer_and_reviewed_file_set (tests.test_resilience.Operations.test_signer_and_reviewed_file_set) ... ok
 test_all_eight_synthetic_reviews_and_withdrawal (tests.test_resilience.Reviews.test_all_eight_synthetic_reviews_and_withdrawal) ... ok
+test_partition_geometry_survives_leader_change (tests.test_resilience.TopologyContracts.test_partition_geometry_survives_leader_change) ... ok
+test_registration_requires_the_original_cluster_and_bound_endpoints (tests.test_resilience.TopologyContracts.test_registration_requires_the_original_cluster_and_bound_endpoints) ... ok
 test_01_service_scope (tests.test_service.Platform.test_01_service_scope) ... ok
 test_02_privacy (tests.test_service.Platform.test_02_privacy) ... ok
 test_03_public_feed (tests.test_service.Platform.test_03_public_feed) ... ok
@@ -266,6 +279,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 266 tests in 37.662s
+Ran 279 tests in 49.023s
 
 OK

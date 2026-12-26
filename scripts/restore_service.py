@@ -1,4 +1,5 @@
 """Read a real Velero Restore through the CLI on a disposable API server without nodes or workloads."""
+from collections import Counter
 import datetime
 import json
 import ssl
@@ -9,6 +10,7 @@ from cryptography.hazmat.primitives import hashes,serialization as ser
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID,ExtendedKeyUsageOID
 
+from legacy.defense import unique_keys
 from cyberengine.exports import identifier
 from cyberengine.stage import write_private
 from scripts.lab import HOST,address,require,wait
@@ -25,7 +27,7 @@ def certificates(root):
                 .not_valid_after(start+datetime.timedelta(minutes=20)))
     ca = cert(issuer,name).add_extension(x509.BasicConstraints(ca=True,path_length=0),True)
     (root/'clients.pem').write_bytes(ca.sign(issuer,hashes.SHA256()).public_bytes(ser.Encoding.PEM))
-    for who in ('account','initializer','reader'):
+    for who in ('account','initializer','reader','peer'):
         key = rsa.generate_private_key(public_exponent=65537,key_size=2048)
         write_private(root/(who+'.key'),key.private_bytes(ser.Encoding.PEM,ser.PrivateFormat.PKCS8,ser.NoEncryption()))
         subject = [x509.NameAttribute(NameOID.COMMON_NAME,who)]
@@ -38,9 +40,39 @@ def certificates(root):
 BACKUP='absent-synthetic-backup'
 
 
-def pending(record,pin):
+def cli_record(raw):
+    result=json.loads(raw,object_pairs_hook=unique_keys)
+    require(type(result) is dict,'unexpected restore envelope')
+    if result.get('kind')=='RestoreList':
+        meta=result.get('metadata',{})
+        require(type(meta) is dict and meta.get('continue','')=='' and
+                type(meta.get('remainingItemCount',0)) is int and meta.get('remainingItemCount',0)==0,
+                'partial restore list')
+        require(result.get('apiVersion')=='velero.io/v1' and type(result.get('items')) is list
+                and len(result['items'])==1,
+                'incomplete restore selection')
+        result=result['items'][0]
+    require(type(result) is dict and result.get('kind')=='Restore' and result.get('apiVersion')=='velero.io/v1','unexpected restore response')
+    return result
+
+
+def reject_changed(record,pin,expected,reason):
+    meta=record['metadata']
+    require(all(meta[k]==expected[k] for k in ('uid','resourceVersion','creationTimestamp')),
+            'unexpected control revision')
+    try:
+        pending(record,pin,'control')
+    except RuntimeError as exc:
+        require(str(exc)==reason,'unexpected rejection')
+    else:
+        raise RuntimeError('changed restore accepted')
+
+
+def pending(record,pin,namespace='default'):
     """Project only an unchanged, unreported fixture. Never follow a reused name."""
     meta=record['metadata']
+    require(namespace in ('default','control') and pin.get('namespace')==namespace
+            and pin.get('name')=='review','restore scope')
     identifier(pin['uid'])
     require(type(pin['resourceVersion']) is str and pin['resourceVersion'] and pin['creationTimestamp'],
             'missing pinned revision')
@@ -48,8 +80,8 @@ def pending(record,pin):
     require(meta['resourceVersion']==pin['resourceVersion'] and
             meta['creationTimestamp']==pin['creationTimestamp'],'restore revision changed')
     require(record['kind']=='Restore' and record['apiVersion']=='velero.io/v1' and
-            meta['name']=='review' and meta['namespace']=='default' and
-            record['spec']['backupName']==BACKUP and not meta.get('deletionTimestamp'),'restore binding')
+            meta['name']=='review' and meta['namespace']==namespace and
+            record['spec']['backupName']==BACKUP and meta.get('deletionTimestamp') is None,'restore binding')
     require(record.get('status',{})=={},'expected unreported status')
     return dict(kind='Restore',apiVersion='velero.io/v1',metadata=dict(creationTimestamp=meta['creationTimestamp']))
 
@@ -78,7 +110,7 @@ def observe(lab,home,authorized):
         ctx.load_cert_chain(root/(who+'.pem'),root/(who+'.key'))
         return httpx.Client(base_url=base,verify=ctx,trust_env=False,timeout=10)
     velero = home/'velero'
-    with client('initializer') as owner,client('reader') as reader:
+    with client('initializer') as owner,client('reader') as reader,client('peer') as peer_reader:
         lab.ready('kubernetes',lambda:owner.get('/readyz').is_success)
         kube = dict(apiVersion='v1',kind='Config',clusters=[dict(name='lab',cluster={
             'server':base,'certificate-authority':str(lab.ca)})],users=[dict(name='lab',user={
@@ -91,78 +123,126 @@ def observe(lab,home,authorized):
         for obj in crds['items']:
             require(obj['kind']=='CustomResourceDefinition' and obj['spec']['group']=='velero.io','CRD scope')
             owner.post('/apis/apiextensions.k8s.io/v1/customresourcedefinitions',json=obj).raise_for_status()
-        path = '/apis/velero.io/v1/namespaces/default/restores'
-        wait(lambda:owner.get(path).is_success,'restore API')
-        role_path = '/apis/rbac.authorization.k8s.io/v1/namespaces/default/'
+        path = '/apis/velero.io/v1/namespaces/{}/restores'
+        role_path = '/apis/rbac.authorization.k8s.io/v1/namespaces/{}/'
         rbac = 'rbac.authorization.k8s.io'
-        owner.post(role_path+'roles',json=dict(apiVersion=rbac+'/v1',kind='Role',metadata=dict(name='one-report'),
-             rules=[dict(apiGroups=['velero.io'],resources=['restores'],resourceNames=['review'],verbs=['get'])])).raise_for_status()
-        owner.post(role_path+'rolebindings',json=dict(apiVersion=rbac+'/v1',kind='RoleBinding',metadata=dict(name='reader'),
-             subjects=[dict(apiGroup=rbac,kind='User',name='reader')],
-             roleRef=dict(apiGroup=rbac,kind='Role',name='one-report'))).raise_for_status()
-        kube['users'][0]['user'] = {'client-certificate':str(root/'reader.pem'),
-                                   'client-key':str(root/'reader.key')}
-        config.write_text(json.dumps(kube))
+        wait(lambda:owner.get(path.format('default')).is_success,'restore API')
+        owner.post('/api/v1/namespaces',json=dict(apiVersion='v1',kind='Namespace',
+                   metadata=dict(name='control'))).raise_for_status()
         restore = dict(apiVersion='velero.io/v1',kind='Restore',metadata=dict(name='review'),
                        spec=dict(backupName=BACKUP))
-        pin=owner.post(path,json=restore).raise_for_status().json()['metadata']
-        owner.post(path,json=restore|dict(metadata=dict(name='other'))).raise_for_status()
-        owner.post('/api/v1/namespaces',json=dict(apiVersion='v1',kind='Namespace',
-                   metadata=dict(name='summit'))).raise_for_status()
-        other=path.replace('/default/','/summit/')
-        owner.post(other,json=restore).raise_for_status()
-        target=path+'/review'
+        readers={'default':reader,'control':peer_reader}
+        pins={}
+        configs={}
+        for namespace,who in (('default','reader'),('control','peer')):
+            authorized()
+            roles=role_path.format(namespace)
+            owner.post(roles+'roles',json=dict(apiVersion=rbac+'/v1',kind='Role',metadata=dict(name='one-report'),
+                rules=[dict(apiGroups=['velero.io'],resources=['restores'],resourceNames=['review'],
+                            verbs=['get'])])).raise_for_status()
+            owner.post(roles+'rolebindings',json=dict(apiVersion=rbac+'/v1',kind='RoleBinding',
+                metadata=dict(name='reader'),subjects=[dict(apiGroup=rbac,kind='User',name=who)],
+                roleRef=dict(apiGroup=rbac,kind='Role',name='one-report'))).raise_for_status()
+            kube['users'][0]['user']={'client-certificate':str(root/(who+'.pem')),
+                                     'client-key':str(root/(who+'.key'))}
+            kube['contexts'][0]['context']['namespace']=namespace
+            configs[namespace]=root/(who+'.json')
+            configs[namespace].write_text(json.dumps(kube))
+            collection=path.format(namespace)
+            pins[namespace]=owner.post(collection,json=restore).raise_for_status().json()['metadata']
+            owner.post(collection,json=restore|dict(metadata=dict(name='other'))).raise_for_status()
+        require(pins['default']['uid']!=pins['control']['uid'],'shared restore identity')
+        counts=Counter()
 
-        def read():
+        def read(namespace):
             authorized()
-            result=json.loads(lab.run([velero,'restore','get','review','--namespace','default',
-                                      '--kubeconfig',config,'-o','json']))
-            if result.get('kind')=='RestoreList':
-                result,=result['items']
+            raw=lab.run([velero,'restore','get','review','--namespace',namespace,
+                         '--kubeconfig',configs[namespace],'-o','json'])
             authorized()
+            return cli_record(raw)
+
+        def scoped(namespace):
+            client=readers[namespace]
+            other='control' if namespace=='default' else 'default'
+            collection=path.format(namespace)
+            authorized()
+            wait(lambda:client.get(collection+'/review').is_success,'reader access')
+            for kind,denied in [('name',collection+'/other'),('namespace',path.format(other)+'/review'),
+                                ('list',collection)]:
+                authorized()
+                require(owner.get(denied).is_success and client.get(denied).status_code==403,
+                        'missing restore exclusion '+kind)
+                counts[kind+'_denials']+=1
+            result=pending(read(namespace),pins[namespace],namespace)
+            counts['scoped_reads']+=1
             return result
 
-        def round_trip():
+        def restart():
             authorized()
-            wait(lambda:reader.get(target).is_success,'reader access')
-            for denied in (path+'/other',other+'/review'):
-                require(owner.get(denied).is_success and reader.get(denied).status_code==403,
-                        'expected existing out-of-scope restore')
-            require(reader.get(path).status_code==403,'list permission')
-            require(not owner.get('/api/v1/pods').raise_for_status().json()['items'],'unexpected workload')
-            require(not owner.get('/api/v1/nodes').raise_for_status().json()['items'],'unexpected node')
-            return pending(read(),pin)
+            lab.stop('kubernetes')
+            lab.stop('etcd')
+            boot()
+            lab.ready('kubernetes',lambda:owner.get('/readyz').is_success)
+            counts['restarts']+=1
 
-        original=round_trip()
-        lab.stop('kubernetes')
-        lab.stop('etcd')
-        boot()
-        lab.ready('kubernetes',lambda:owner.get('/readyz').is_success)
-        wait(lambda:owner.get(target).is_success,'retained restore')
-        result=round_trip()
-        require(result==original,'restart changed projection')
+        def empty():
+            for kind in ('pods','nodes'):
+                require(not owner.get('/api/v1/'+kind).raise_for_status().json()['items'],'unexpected '+kind)
+            counts['empty_checks']+=1
 
-        # Only setup changes the disposable fixtures. RBAC resourceNames alone
-        # cannot distinguish a deleted object from a new one with the same name.
+        def withdrawn(namespace,expected,after_restart=False):
+            authorized()
+            target=path.format(namespace)+'/review'
+            def denied():
+                authorized()
+                return readers[namespace].get(target).status_code==403
+            if after_restart:
+                require(denied(),'withdrawn role returned after restart')
+            else:
+                wait(denied,'withdrawn restore role')
+            actual=owner.get(target).raise_for_status().json()['metadata']
+            require(all(actual[k]==expected[k] for k in ('uid','resourceVersion')),
+                    'withdrawal changed fixture')
+            counts['retired_denials']+=1
+
+        empty()
+        original={ns:scoped(ns) for ns in readers}
+        restart()
+        empty()
+        require({ns:scoped(ns) for ns in readers}==original,'restart changed projection')
+
+        # Setup changes only disposable metadata. Neither reader has update permission.
+        pin=pins['control']
+        target=path.format('control')+'/review'
+        authorized()
+        change=dict(metadata=dict(resourceVersion=pin['resourceVersion'],annotations={'stage':'changed'}))
+        newer=owner.patch(target,json=change,headers={'Content-Type':'application/merge-patch+json'}
+                          ).raise_for_status().json()['metadata']
+        require(newer['uid']==pin['uid'] and newer['resourceVersion']!=pin['resourceVersion'],
+                'expected same object with a new revision')
+        reject_changed(read('control'),pin,newer,'restore revision changed')
         options=dict(apiVersion='v1',kind='DeleteOptions',preconditions=dict(
-            uid=pin['uid'],resourceVersion=pin['resourceVersion']))
+            uid=pin['uid'],resourceVersion=newer['resourceVersion']))
         owner.request('DELETE',target,json=options).raise_for_status()
         wait(lambda:owner.get(target).status_code==404,'removed fixture')
-        replacement=owner.post(path,json=restore).raise_for_status().json()['metadata']
+        replacement=owner.post(path.format('control'),json=restore).raise_for_status().json()['metadata']
         require(replacement['uid']!=pin['uid'],'distinct replacement')
-        candidate=read()
-        require(candidate['metadata']['uid']==replacement['uid'],'replacement readback')
-        try:
-            pending(candidate,pin)
-        except RuntimeError as exc:
-            require(str(exc)=='restore UID changed','unexpected rejection')
-        else:
-            raise RuntimeError('replacement accepted')
-        owner.delete(role_path+'rolebindings/reader').raise_for_status()
-        wait(lambda:reader.get(target).status_code==403,'withdrawn restore role')
-        require(owner.get(target).is_success,'withdrawal removed fixture')
+        reject_changed(read('control'),pin,replacement,'restore UID changed')
+
+        # A stale result cannot be forwarded after a revision change. Only the original
+        # default namespace is bound to the assessment. The control never leaves the lab.
+        owner.delete(role_path.format('control')+'rolebindings/reader').raise_for_status()
+        withdrawn('control',replacement)
+        restart()
+        empty()
+        withdrawn('control',replacement,after_restart=True)
+        result=scoped('default')
+        require(result==original['default'],'peer revision changed after withdrawal')
+        owner.delete(role_path.format('default')+'rolebindings/reader').raise_for_status()
+        withdrawn('default',pins['default'])
+        authorized()
         return result,dict(phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,
-                           isolation=dict(restarts=1,scoped_reads=2,namespace_denials=2,
-                                          name_denials=2,list_denials=2,nodes=0,retired=403,
-                                          revision_preserved=True,replacement_rejected=True))
+                           isolation=dict(nodes=0,retired=403,revision_preserved=True,readers=len(readers),
+                                          replacement_rejected=True,revision_rejected=True,
+                                          peer_preserved=True,**counts))

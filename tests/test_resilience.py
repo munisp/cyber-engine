@@ -113,6 +113,8 @@ class Operations(unittest.TestCase):
         baseline=json.loads(Path('evidence/resilience.json').read_bytes())
         check_resilience(baseline)
         for area,key,value in [('kafka','leader_loss',False),('postgres','recovery_ms',True),
+                               ('kafka','verified_topology',['initial','rejoined']),
+                               ('kafka','verified_topology',['initial','rejoined','leader_loss']),
                                ('keycloak','human_mfa',True),('keycloak','retired',200),
                                ('watchdog','external_delivery',True),('watchdog','recovery','unavailable'),
                                ('postgres','primary_stopped',False),('kafka','minimum_in_sync',1)]:
@@ -131,6 +133,46 @@ class Operations(unittest.TestCase):
                 del attempt[area]['tenants'][tenant]
                 with self.assertRaises(ValueError):
                     check_resilience(attempt)
+
+
+class TopologyContracts(unittest.TestCase):
+    """Metadata shapes only. The native recovery drill supplies live Kafka evidence."""
+
+    def test_registration_requires_the_original_cluster_and_bound_endpoints(self):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import same_cluster
+        registered={i:(f'127.0.0.1:{4000+i}',None) for i in (1,2,3)}
+        metadata=Row(cluster_id='fixture',brokers={
+            i:Row(id=i,host='127.0.0.1',port=4000+i) for i in registered})
+        def valid(required):
+            return same_cluster(metadata,'fixture',registered,required)
+        self.assertTrue(valid({1,2,3}))
+        metadata.cluster_id='other'
+        self.assertFalse(valid({1,2,3}))
+        metadata.cluster_id='fixture'
+        metadata.brokers[1].port=4002
+        self.assertFalse(valid({1,2,3}))
+        del metadata.brokers[1]
+        self.assertFalse(valid({1,2,3}))
+        self.assertTrue(valid({2,3}))
+        metadata.brokers[4]=Row(id=4,host='127.0.0.1',port=4004)
+        self.assertFalse(valid({2,3}))
+
+    def test_partition_geometry_survives_leader_change(self):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import partition_ready
+        good=dict(id=0,error=None,replicas=[1,2,3],isrs=[3,2],leader=2)
+        def topic(**fields):
+            return Row(error=None,partitions={0:Row(**(good|fields))})
+        self.assertTrue(partition_ready(topic(),{2,3},None))
+        self.assertFalse(partition_ready(topic(),{2,3},3))
+        self.assertTrue(partition_ready(topic(isrs=[3,2,1],leader=1),{1,2,3},1))
+        for change in (dict(leader=1),dict(replicas=[2,3]),dict(replicas=[1,2,4]),
+                       dict(isrs=[2,3,3]),dict(isrs=[2]),dict(error='unavailable'),dict(id=1)):
+            self.assertFalse(partition_ready(topic(**change),{2,3},None))
+        extra=topic()
+        extra.partitions[1]=extra.partitions[0]
+        self.assertFalse(partition_ready(extra,{2,3},None))
 
 
 class Reviews(unittest.TestCase):

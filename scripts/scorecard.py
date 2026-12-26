@@ -127,7 +127,7 @@ def main(target):
 <tr><td>Keycloak</td><td>The retired collector key and disabled account were rejected.</td><td>Two disposable realm imports. Human MFA remains pending.</td></tr>
 <tr><td>Health monitoring</td><td>Four status changes persisted. A repeated outage produced no additional entry.</td><td>Local journal only. No on-call delivery.</td></tr></tbody></table>
 <h2 id="limits">Release conditions</h2>
-<p>All {decisions['examined_locally']} evidence reviews were exercised with separate synthetic owner and reviewer identities. Zero gates received production acceptance. The service rejected an outdated decision and kept the second tenant independent.</p>
+<p>All {decisions['examined_locally']} evidence reviews were exercised with separate synthetic owner and reviewer identities. For every gate the old signed packet stayed invalid after withdrawal and a new review. Zero gates received production acceptance. The service rejected an outdated decision and kept the second tenant independent.</p>
 <table><thead><tr><th>Gate</th><th>Required evidence or decision</th><th>Acceptance</th></tr></thead><tbody>"""
     for name,reason in r['readiness']['pending'].items():
         html_out += '<tr><td>'+escape(name.replace('_',' ').title())+'</td><td>'+escape(reason)+'</td><td>Pending</td></tr>'

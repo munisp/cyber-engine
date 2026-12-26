@@ -4,8 +4,36 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from legacy.defense import unique_keys
+
+
+PRIVATE_PURPOSES = {'staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
+                    'cyber-engine/interrupted-delivery/v1','cyber-engine/delivery-backup/v1'}
+
+
+def check_document(doc):
+    stack=[doc]
+    while stack:
+        item=stack.pop()
+        if isinstance(item,list):
+            stack.extend(item)
+        elif isinstance(item,dict):
+            if ('authkey_raw' in item or {'client-certificate','client-key'}<=item.keys() or
+                    'client-key-data' in item or
+                    (item.get('kind')=='Config' and {'clusters','users','contexts'}<=item.keys())):
+                raise ValueError('private provider configuration')
+            purpose=item.get('purpose')
+            if (isinstance(purpose,str) and purpose in PRIVATE_PURPOSES or
+                    {'tenant','enrollment','asset','control','sequence','previous','report'}<=item.keys()):
+                raise ValueError('private staging evidence')
+            stack.extend(item.values())
+
+
 def check_source(name, data):
     """Reject common private staging artifacts even when force-added to Git."""
+    if (not name or Path(name).is_absolute() or any(part in ('','.','..') for part in name.split('/'))
+            or chr(92) in name or chr(0) in name):
+        raise ValueError('invalid source path')
     path=Path(name.lower())
     if (path.name=='journal.id' or '.sqlite' in path.name or
             (len(path.stem)==8 and path.stem.isdecimal() and path.suffix in ('.json','.sig')) or
@@ -13,18 +41,15 @@ def check_source(name, data):
             path.name=='.env' or path.name.startswith('.env.') or
             data.startswith(b'SQLite format 3\x00') or b'-----BEGIN ' + b'PRIVATE KEY-----' in data):
         raise ValueError('private material')
-    if data.lstrip().startswith(b'{'):
+    candidate=data.removeprefix(b'\xef\xbb\xbf').lstrip()
+    if path.suffix=='.json' or candidate.startswith((b'{',b'[')):
         try:
-            doc=json.loads(data)
+            doc=json.loads(data,object_pairs_hook=unique_keys)
         except (UnicodeError,json.JSONDecodeError):
-            return
-        if isinstance(doc,dict):
-            body=doc.get('body')
-            if (isinstance(body,dict) and body.get('purpose') in (
-                    'cyber-engine/producer-batch/v1','cyber-engine/interrupted-delivery/v1',
-                    'cyber-engine/delivery-backup/v1') or
-                    {'tenant','enrollment','asset','control','sequence','previous','report'}<=doc.keys()):
-                raise ValueError('private queue evidence')
+            if path.suffix=='.json':
+                raise ValueError('invalid JSON source') from None
+        else:
+            check_document(doc)
 
 
 def contents(root):
@@ -34,7 +59,7 @@ def contents(root):
     files = {}
     for k in sorted(filter(bool,tracked)):
         p = root / k
-        if p.is_symlink() or not p.is_file():
+        if p.resolve()!=root.resolve()/k or not p.is_file():
             raise ValueError('invalid source entry')
         data = p.read_bytes()
         check_source(k,data)
@@ -46,15 +71,25 @@ def build(files, out, key):
         raise ValueError('empty release')
     for name,data in files.items():
         check_source(name,data)
-    with zipfile.ZipFile(out,'x',zipfile.ZIP_DEFLATED) as z:
+    buffer=io.BytesIO()
+    with zipfile.ZipFile(buffer,'w',zipfile.ZIP_DEFLATED) as z:
         for name,data in sorted(files.items()):
             info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             info.external_attr = 33188 << 16
             z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
-    return key.sign(out.read_bytes())
+    snapshot=buffer.getvalue()
+    signature=key.sign(snapshot)
+    with out.open('xb') as stream:
+        stream.write(snapshot)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return signature
 
 def verify(path, signature, public_key, expected=None):
-    data = path.read_bytes()
+    return verify_bytes(path.read_bytes(),signature,public_key,expected)
+
+
+def verify_bytes(data, signature, public_key, expected=None):
     public_key.verify(signature, data)
     # Inspect the same bytes that were signed. A replacement path cannot alter the check.
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -70,21 +105,43 @@ def verify(path, signature, public_key, expected=None):
             raise ValueError('CRC mismatch')
     return hashlib.sha256(data).hexdigest()
 
+def persist(directory,target,data,*,replace):
+    # Publish only after flushing the entire file. Never replace a digest-named artifact.
+    stream=tempfile.NamedTemporaryFile(dir=directory,delete=False)
+    tmp=Path(stream.name)
+    try:
+        with stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if replace:
+            os.replace(tmp,target)
+        else:
+            os.link(tmp,target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def activate(directory, path, signature, public_key):
-    # Local immutable archive installed by digest. No package execution.
-    sha = verify(path, signature, public_key)
-    artifact = directory / (sha + '.zip')
+    # Keep the verified input snapshot even if the caller moves the source during activation.
+    data=path.read_bytes()
+    sha=verify_bytes(data,signature,public_key)
+    artifact=directory/(sha+'.zip')
     if not artifact.exists():
-        with artifact.open('xb') as f:
-            f.write(path.read_bytes())
-    if verify(artifact, signature, public_key) != sha:
+        try:
+            persist(directory,artifact,data,replace=False)
+        except FileExistsError:
+            pass  # Concurrent publication still requires byte verification below.
+    if artifact.is_symlink() or not artifact.is_file() or artifact.read_bytes()!=data:
         raise ValueError('artifact changed')
-    with tempfile.NamedTemporaryFile(dir=directory,delete=False) as f:
-        f.write(sha.encode())
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name, directory / 'active')
+    persist(directory,directory/'active',sha.encode(),replace=True)
     return sha
+
 
 if __name__=='__main__':
     import argparse

@@ -57,7 +57,7 @@ assert.throws(() => net.connect({host:'example.invalid',port:1}), /Loopback requ
 
 class PinnedRestoreTests(unittest.TestCase):
     def setUp(self):
-        self.pin=dict(creationTimestamp='2026-12-01T00:00:00Z',resourceVersion='123',
+        self.pin=dict(namespace='default',name='review',creationTimestamp='2026-12-01T00:00:00Z',resourceVersion='123',
                       uid='00000000-0000-4000-8000-000000000001')
         self.record=dict(kind='Restore',apiVersion='velero.io/v1',
                          metadata=self.pin|dict(name='review',namespace='default',
@@ -80,6 +80,48 @@ class PinnedRestoreTests(unittest.TestCase):
                        dict(status=dict(phase='Completed')),dict(status=dict(warnings=2))]:
             with self.assertRaises(RuntimeError):
                 pending(self.record|fields,self.pin)
+
+    def test_single_complete_cli_response_required(self):
+        from scripts.restore_service import cli_record
+        page=dict(kind='RestoreList',apiVersion='velero.io/v1',items=[self.record])
+        for item in (self.record,page,page|dict(metadata=dict(remainingItemCount=0))):
+            self.assertEqual(cli_record(json.dumps(item)),self.record)
+        for change in (dict(items=[]),dict(items=[self.record,self.record]),dict(items=[None]),
+                       dict(metadata={'continue':'next'}),dict(metadata=dict(remainingItemCount=1)),
+                       dict(metadata=dict(remainingItemCount=False)),dict(apiVersion='v1'),
+                       dict(kind='List')):
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                cli_record(json.dumps(page|change))
+        with self.assertRaisesRegex(ValueError,'Repeated key'):
+            cli_record('{"kind":"Restore","metadata":{"uid":"a","uid":"b"}}')
+
+    def test_reader_namespace_and_pin_must_agree(self):
+        from scripts.restore_service import pending
+        peer=self.pin|dict(namespace='control')
+        record=self.record|dict(metadata=peer)
+        self.assertEqual(pending(record,peer,'control')['metadata'],
+                         dict(creationTimestamp=peer['creationTimestamp']))
+        for pin,namespace in [(self.pin,'control'),(peer,'default'),(peer,'other'),
+                              (peer|dict(name='other'),'control')]:
+            with self.assertRaises(RuntimeError):
+                pending(record,pin,namespace)
+        for field in ('namespace','name'):
+            bad=self.pin.copy()
+            del bad[field]
+            with self.assertRaises(RuntimeError):
+                pending(self.record,bad)
+
+    def test_rejection_must_match_expected_control_revision_and_reason(self):
+        from scripts.restore_service import reject_changed
+        pin=self.pin|dict(namespace='control')
+        updated=pin|dict(resourceVersion='124')
+        record=self.record|dict(metadata=updated)
+        reject_changed(record,pin,updated,'restore revision changed')
+        for expected,reason in [(pin,'restore revision changed'),(updated,'restore UID changed')]:
+            with self.assertRaises(RuntimeError):
+                reject_changed(record,pin,expected,reason)
+        with self.assertRaisesRegex(RuntimeError,'changed restore accepted'):
+            reject_changed(record,updated,updated,'restore revision changed')
 
     def test_revoked_before_fixture_or_database_access(self):
         from scripts import misp_service,restore_service
