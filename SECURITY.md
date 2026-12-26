@@ -30,3 +30,7 @@ This repository is an isolated engineering exercise. Run as a non-root user on a
 Treat [signed queue backups](ops/signed-queue.md) and their digests as private evidence. Keep the most recent digest and public key pins outside the recovery store. Review only a stopped queue in an owner-controlled directory. A restored journal is inactive. Never use recovery to override a revoked, expired or paused plan. The isolated drill uses ephemeral keys under one operator and provides no independent custody or authorization.
 
 An interrupted queue backup contains metadata for one unresolved delivery. The operator must preserve the original signed packet separately. Recovery verifies the tenant audit prefix and matching acknowledgement history but cannot protect against coordinated rollback of the database, keys and trusted checkpoint record. Retry requires current authorization. Keep a revoked queue offline even when its metadata is verifiable.
+
+## AI agent evidence
+
+Use the [agent assurance workflow](ops/agent-assurance.md) only for signed synthetic observations. The authorized producer must verify the original subject, version and timestamps. A signed statement can still be wrong. The release collector cannot enroll itself or approve access. Only local bounded counts are available through this gate. It provides no isolation for external AI systems. Protect enrollment keys, source material and receipts outside the public repository. Revoke on loss of trust.

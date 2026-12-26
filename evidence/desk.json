@@ -1,5 +1,15 @@
 {
   "accounts": 5,
+  "agent_review": {
+    "controls": 16,
+    "external_execution": false,
+    "local_reads": 1,
+    "member_denial": 403,
+    "replay": "duplicate",
+    "restart_denial": 403,
+    "revoked": true,
+    "synthetic": true
+  },
   "capabilities": 16,
   "case": "verified then closed",
   "checks": 23,

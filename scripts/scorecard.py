@@ -76,6 +76,11 @@ def main(target):
     html_out += f'''</tbody></table></details>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/mitre.md">Assessment method and sources</a> &nbsp; / &nbsp; <a href="https://attack.mitre.org/software/S9069/">MITRE S9069</a> &nbsp; / &nbsp; <a href="https://ctid.mitre.org/projects/cti-blueprints/">CTI Blueprints</a></p>
     <h2>Continuous risk and assurance</h2>
+    <h3>AI agent assurance</h3>
+    <p>The browser reviewed {desk['agent_review']['controls']} checks using a signed synthetic observation.
+    Duplicate delivery preserved the receipt. The reviewer authorized local counts and the analyst completed
+    one read. The owner withdrew access. A repeated request after restart returned HTTP {desk['agent_review']['restart_denial']}.
+    No model, skill or external clearance service ran. These checks are separate from the portfolio score.</p>
     <p>The separate Chromium and Keycloak exercise used {desk['accounts']} synthetic accounts.
     Before remediation, the browser fixture scored {desk['score']} out of 100 with {desk['coverage']}% coverage
     across {desk['checks']} enrolled pairs. These figures concern one synthetic portfolio. They do not grade the product or a real organization.

@@ -8,6 +8,12 @@ Use the [console guide](ops/assurance.md) for the local browser workflow. Review
 
 After preparing the isolated Keycloak distribution, run `make desk-demo` for interactive staging or `make desk` for the automated Chromium exercise. This is an optional local console. No hosted service, real accounts or customer data are required.
 
+## AI agent assurance
+
+Open **AI agents** in the local console to review a synthetic OpenClaw clearance extract, compare artifact and MCP tool fingerprints, and inspect completed guardrail and usage evidence. A separate reviewer must authorize each new observation before an analyst can use the bounded count endpoint. Owners can revoke enrollment. No agent, skill, model or external service is invoked by this workflow.
+
+See the [operator guide and source mapping](ops/agent-assurance.md) for signed file intake, tool limits and evidence freshness. The 16 agent checks are separate from the platform's 16 capabilities and 23 recurring checks.
+
 ## Stakeholder onboarding
 
 Use the [onboarding and review guide](ops/stakeholders.md) with a fresh synthetic lab. A tenant administrator proposes a limited, time-bound view. An independent owner approves the scope and the member accepts it with a fresh session. The capability board separates local test records from outstanding acceptance work. The lab has no customer enrollment or external invitation service.

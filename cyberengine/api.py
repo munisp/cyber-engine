@@ -1,7 +1,7 @@
 """Private API. Paths, signed claims and trusted subject registry must agree."""
 import json, threading, asyncio
 from contextlib import asynccontextmanager
-from . import assessment as scans, mitre, release_review, stakeholders
+from . import agents, assessment as scans, mitre, release_review, stakeholders
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -20,6 +20,13 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'agent-plan':({'owner'},agents.AgentPlan),
+ 'agent-revoke':({'owner'},agents.AgentBinding),
+ 'agent-report':({'collector'},agents.AgentReport),
+ 'agent-grant':({'collector'},None),
+ 'agent-status':(READ,None),
+ 'agent-review':({'reviewer'},agents.AgentReview),
+ 'agent-read':({'analyst'},agents.AgentRead),
  'stakeholder-invite':({'admin'},m.Invitation),
  'stakeholder-decision':({'admin','owner','stakeholder'},m.Membership),
  'stakeholder-status':({'admin','owner','reviewer','stakeholder'},None),
@@ -135,6 +142,8 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     scope = cfg['tenants'][t]
     check(not db.execute('SELECT 1 FROM revoked WHERE jti=?', (token['jti'],)).fetchone(), 401)
     cid = q.get('id', '')
+    if op.startswith('agent-'):
+        return agents.handle(db,cfg,t,who,source,op,x)
     if op == 'logout':
         db.execute('DELETE FROM revoked WHERE expires<=?', (now(),))
         db.execute('INSERT INTO revoked VALUES(?,?)', (token['jti'], token['exp']))

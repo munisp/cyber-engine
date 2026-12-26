@@ -449,6 +449,38 @@ function report() {
       : "<p>Waiting for a completed evaluation and the reporting worker.</p>")
   );
 }
+let agentRows = [];
+function agentView() {
+  return heading("AI agent assurance",
+    "Review signed observations before releasing local counts. This workspace cannot execute agent tools.") +
+    (agentRows.length ? agentRows.map((r, i) => {
+      const rows = Object.entries(r.results);
+      const canReview = role === "reviewer" && r.reason === "awaiting_review";
+      return "<section><h2>" + esc(r.asset) + " · " + badge(r.result) + "</h2><p>" +
+        (r.allowed ? "Local reads allowed" : "Local reads blocked") + " · " +
+        esc(r.reason.replaceAll("_", " ")) + "</p>" +
+        (r.valid_until ? "<p>Evidence valid until " + esc(new Date(r.valid_until * 1000).toISOString()) +
+          "</p>" : "") +
+        (rows.length ? "<p>ClawSecure extract · " + esc(r.clearance) +
+          " · " + esc(r.runs) + " reported runs</p><p>Requested access · " + esc(r.tools.join(", ")) + "</p>" +
+          "<p>Per-run limits · " + esc(r.limits.max_tool_calls) + " calls · " +
+          esc(r.limits.max_tokens) + " tokens · delegation depth " + esc(r.limits.max_depth) +
+          "</p><p>Local read budget · " + esc(r.limits.read_limit) + "</p>" +
+          "<details><summary>Evidence fingerprints</summary>" +
+          table(["Record", "Digest"], [["Skill identifier", r.skill], ["Approved artifact", r.baseline],
+            ["Observed artifact", r.artifact], ["Approved tool manifest", r.manifest],
+            ["Observed tool manifest", r.reported_manifest], ["Observation receipt", r.observation]]
+            .map(([label, val]) => [label, esc(val)])) + "</details>" +
+          (r.incident ? "<p>Review case · " + esc(r.incident) + "</p>" : "") +
+          table(["Control", "Evidence"], rows.map(([name, result]) =>
+            [esc(name.replaceAll("_", " ")), badge(result)])) : "") +
+        (canReview ? btn("Approve local reads", "agent-approve", i, true) : "") +
+        (canReview || (role === "reviewer" && r.allowed) ?
+          btn("Deny local reads", "agent-reject", i) : "") +
+        (role === "owner" && r.state === "active" ? btn("Revoke enrollment", "agent-revoke", i) : "") +
+        "</section>";
+    }).join("") : "<section>No AI assets in scope.</section>");
+}
 let capNames = [];
 async function load(next) {
   const id = ++seq;
@@ -464,6 +496,7 @@ async function load(next) {
             "Overview",
             "Risks",
             "Controls",
+            "AI agents",
             "Impact",
             "Report",
             ...(Object.keys(session.tenants).length > 1 ? ["Portfolio"] : []),
@@ -471,7 +504,12 @@ async function load(next) {
           ];
   nav.innerHTML = tabs.map((v) => btn(v, "nav", v)).join("") + btn("Refresh", "nav", view);
   nav.querySelectorAll("button").forEach((b) => b.classList.toggle("selected", b.textContent === view));
-  if (view === "Portfolio") {
+  if (view === "AI agents") {
+    const results = await call("agent-status");
+    if (id !== seq) return;
+    agentRows = results;
+    page.innerHTML = agentView();
+  } else if (view === "Portfolio") {
     const orgs = Object.keys(session.tenants);
     const results = await Promise.all(orgs.map((t) => call("portfolio", {}, t)));
     if (id !== seq) return;
@@ -582,6 +620,15 @@ document.addEventListener("click", async (e) => {
       await call(op);
       location.replace("/");
       return;
+    }
+    if (["agent-approve", "agent-reject", "agent-revoke"].includes(op)) {
+      const row = agentRows[id];
+      if (!confirm(b.textContent + " for " + tenant + " / " + row.asset + "?")) return;
+      const target = { asset: row.asset, enrollment: row.enrollment };
+      if (op === "agent-revoke") await call(op, target);
+      else await call("agent-review", { ...target, observation: row.observation,
+        decision: op === "agent-approve" ? "approve" : "reject" });
+      return await load("AI agents");
     }
     if (op === "print") {
       window.print();

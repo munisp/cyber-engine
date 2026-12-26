@@ -182,6 +182,8 @@ def main():
         try:
             credentials, kc = start(lab)
             plan = seed(lab)
+            from scripts.agent_lab import seed_agent
+            seed_agent(lab)
             if args.interactive:
                 return interactive(lab, credentials)
             from scripts.desk_browser import exercise

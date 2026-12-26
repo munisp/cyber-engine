@@ -23,6 +23,577 @@
       }
     },
     "schemas": {
+      "AgentPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "identifier_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Identifier Digest",
+            "type": "string"
+          },
+          "artifact_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Artifact Sha256",
+            "type": "string"
+          },
+          "manifest_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Manifest Digest",
+            "type": "string"
+          },
+          "provider_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Provider Hash",
+            "type": "string"
+          },
+          "producer_public": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Producer Public",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "enum": [
+                "case-counts",
+                "event-count"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Tools",
+            "type": "array"
+          },
+          "expires": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Expires",
+            "type": "integer"
+          },
+          "max_age": {
+            "maximum": 86400,
+            "minimum": 60,
+            "title": "Max Age",
+            "type": "integer"
+          },
+          "read_limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Read Limit",
+            "type": "integer"
+          },
+          "max_tool_calls": {
+            "maximum": 1000,
+            "minimum": 0,
+            "title": "Max Tool Calls",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "max_depth": {
+            "maximum": 20,
+            "minimum": 0,
+            "title": "Max Depth",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset",
+          "identifier_digest",
+          "artifact_sha256",
+          "manifest_digest",
+          "provider_hash",
+          "producer_public",
+          "tools",
+          "expires",
+          "max_age",
+          "read_limit",
+          "max_tool_calls",
+          "max_tokens",
+          "max_depth"
+        ],
+        "title": "AgentPlan",
+        "type": "object"
+      },
+      "AgentRead": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "observation": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Observation",
+            "type": "string"
+          },
+          "approval": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Approval",
+            "type": "string"
+          },
+          "tool": {
+            "enum": [
+              "case-counts",
+              "event-count"
+            ],
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset",
+          "enrollment",
+          "observation",
+          "approval",
+          "tool"
+        ],
+        "title": "AgentRead",
+        "type": "object"
+      },
+      "AgentEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "tenant": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Tenant",
+            "type": "string"
+          },
+          "observed_at": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Observed At",
+            "type": "integer"
+          },
+          "identifier_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Identifier Digest",
+            "type": "string"
+          },
+          "artifact_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Artifact Sha256",
+            "type": "string"
+          },
+          "manifest_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Manifest Digest",
+            "type": "string"
+          },
+          "provider_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Hash"
+          },
+          "status": {
+            "enum": [
+              "SECURE",
+              "CAUTION",
+              "DENIED",
+              "UNVERIFIED",
+              "PENDING_RESCAN",
+              "UNKNOWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "integrity": {
+            "enum": [
+              "MATCH",
+              "MISMATCH",
+              "NOT_CHECKED",
+              "STALE",
+              "NOT_FOUND"
+            ],
+            "title": "Integrity",
+            "type": "string"
+          },
+          "safeguards": {
+            "$ref": "#/components/schemas/Safeguards"
+          },
+          "trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Trace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "asset",
+          "enrollment",
+          "tenant",
+          "observed_at",
+          "identifier_digest",
+          "artifact_sha256",
+          "manifest_digest",
+          "provider_hash",
+          "status",
+          "integrity",
+          "safeguards"
+        ],
+        "title": "AgentEvidence",
+        "type": "object"
+      },
+      "Safeguards": {
+        "additionalProperties": false,
+        "properties": {
+          "instruction_isolation": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Instruction Isolation",
+            "type": "string"
+          },
+          "retrieval_provenance": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Retrieval Provenance",
+            "type": "string"
+          },
+          "output_validation": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Output Validation",
+            "type": "string"
+          },
+          "sensitive_data": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Sensitive Data",
+            "type": "string"
+          },
+          "dependency_review": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Dependency Review",
+            "type": "string"
+          },
+          "execution_isolation": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Execution Isolation",
+            "type": "string"
+          },
+          "egress_control": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Egress Control",
+            "type": "string"
+          },
+          "identity_scope": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Identity Scope",
+            "type": "string"
+          },
+          "delegation": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Delegation",
+            "type": "string"
+          },
+          "memory_isolation": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Memory Isolation",
+            "type": "string"
+          },
+          "human_oversight": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Human Oversight",
+            "type": "string"
+          },
+          "resource_limits": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Resource Limits",
+            "type": "string"
+          }
+        },
+        "title": "Safeguards",
+        "type": "object"
+      },
+      "Trace": {
+        "additionalProperties": false,
+        "description": "Counters from one completed review window. No tool arguments or prompt content.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "runs": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Runs",
+            "type": "integer"
+          },
+          "max_tool_calls": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Max Tool Calls",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "max_depth": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "instruction_overrides": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Instruction Overrides",
+            "type": "integer"
+          },
+          "untrusted_retrievals": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Untrusted Retrievals",
+            "type": "integer"
+          },
+          "unvalidated_outputs": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Unvalidated Outputs",
+            "type": "integer"
+          },
+          "sensitive_releases": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Sensitive Releases",
+            "type": "integer"
+          },
+          "unreviewed_dependencies": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Unreviewed Dependencies",
+            "type": "integer"
+          },
+          "unsandboxed_runs": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Unsandboxed Runs",
+            "type": "integer"
+          },
+          "unauthorized_egress": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Unauthorized Egress",
+            "type": "integer"
+          },
+          "excess_privileges": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Excess Privileges",
+            "type": "integer"
+          },
+          "unauthorized_tools": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Unauthorized Tools",
+            "type": "integer"
+          },
+          "cross_tenant_writes": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Cross Tenant Writes",
+            "type": "integer"
+          },
+          "approval_bypasses": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Approval Bypasses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "complete",
+          "runs",
+          "max_tool_calls",
+          "max_tokens",
+          "max_depth",
+          "instruction_overrides",
+          "untrusted_retrievals",
+          "unvalidated_outputs",
+          "sensitive_releases",
+          "unreviewed_dependencies",
+          "unsandboxed_runs",
+          "unauthorized_egress",
+          "excess_privileges",
+          "unauthorized_tools",
+          "cross_tenant_writes",
+          "approval_bypasses"
+        ],
+        "title": "Trace",
+        "type": "object"
+      },
+      "AgentReport": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/AgentEvidence"
+          },
+          "signature": {
+            "pattern": "^[0-9a-f]{128}$",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "signature"
+        ],
+        "title": "AgentReport",
+        "type": "object"
+      },
+      "AgentReview": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "observation": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Observation",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset",
+          "enrollment",
+          "observation",
+          "decision"
+        ],
+        "title": "AgentReview",
+        "type": "object"
+      },
+      "AgentBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Asset",
+            "type": "string"
+          },
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset",
+          "enrollment"
+        ],
+        "title": "AgentBinding",
+        "type": "object"
+      },
       "ScanCommand": {
         "additionalProperties": false,
         "properties": {
@@ -989,6 +1560,241 @@
         ],
         "x-allowed-roles": [
           "admin"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-grant": {
+      "get": {
+        "operationId": "agent-grant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "collector"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-plan": {
+      "post": {
+        "operationId": "agent-plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentPlan"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-read": {
+      "post": {
+        "operationId": "agent-read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRead"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-report": {
+      "post": {
+        "operationId": "agent-report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "collector"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentReport"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-review": {
+      "post": {
+        "operationId": "agent-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentReview"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-revoke": {
+      "post": {
+        "operationId": "agent-revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentBinding"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/agent-status": {
+      "get": {
+        "operationId": "agent-status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
         ],
         "responses": {
           "200": {

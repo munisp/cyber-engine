@@ -1,23 +1,23 @@
 {
   "evidence_sha256": {
-    "evidence/acceptance.csv": "a080132e63c4c10283549d40e659ef4ed9bf7cf2975e331df21001222af334d9",
+    "evidence/acceptance.csv": "2c74c156ad652d6766e555aa608cc6408987f2abb4de4826847e64222e002c16",
     "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
     "evidence/custody.json": "9cabc511d77d0a7b4ed804d007ee5d97fae8772b75fd625a5711e42ae919a747",
-    "evidence/desk.json": "11bcacfb54c5b2ab06b357cfaabc22936f09832f771b36df60176c849000709b",
+    "evidence/desk.json": "3d496fe98316b020b3a8c925bf43f009880e0dadd0a82758726707b271a8f127",
     "evidence/enterprise.layer.json": "d479c207c669e2db7ea5045eee3b3b3885ba212b28f01b0e8f74513fc3980181",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "10545ee3b06266e7aff55f955f1403437325e2e5623546a3a13c6fffdaece411",
+    "evidence/loopback.json": "3ff3b21aec3c54c56c4bbbcb0ec6a282e717ae8655ca96361a56f3528f9f4a5f",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
     "evidence/providers.json": "bd2c057627c4417ae4f77cbbe2a7d484eb232adc7bda40a0c4ab1cfe810bc94d",
-    "evidence/regression.txt": "2dbf17890ed44f64ede176303e5ca7f577e42408793fcc88cc3c16b22e4a0b9c",
+    "evidence/regression.txt": "e70a447fd1eb24eb0c62c9ad8486614a0d9f919162931948da247f500d3f4bf0",
     "evidence/resilience.json": "f17e9a5cb69d1f89f89a478a9d89a416f69be484387df27045ba356f9f313608",
     "evidence/services.json": "a760e610ecf2cd713bfa5d88b7cd353527af965fc73a81293d4235a4322779fb",
-    "evidence/stream.json": "2cb2c19d624d6cb6408482c639c25f9507590fb45f8f1c59562e04e07daf139e"
+    "evidence/stream.json": "95e3f99f9bd3a72f1510600f6cc3a00cd7ef3f7096f77466eba2c1dd071f2ed6"
   },
   "scope": "isolated staging",
-  "source_files": 171,
-  "source_sha256": "869fcd3c2319aa4f3cba61599679d9ba4d80d3144b9c686d9f15b0142769968d",
+  "source_files": 177,
+  "source_sha256": "47607db62143900d794dab47d35ece20ca111dfaa8f6381a9dcfc007ace44a92",
   "version": 1
 }

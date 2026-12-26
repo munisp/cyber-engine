@@ -12,6 +12,21 @@ test_render (legacy.test_defense.DefenseTests.test_render) ... ok
 test_reversed_time (legacy.test_defense.DefenseTests.test_reversed_time) ... ok
 test_tenant (legacy.test_defense.DefenseTests.test_tenant) ... ok
 test_times (legacy.test_defense.DefenseTests.test_times) ... ok
+test_changed_packet_wrong_key_unexpected_payload_and_replay (tests.test_agents.AgentChecks.test_changed_packet_wrong_key_unexpected_payload_and_replay) ... ok
+test_completed_trace_overrides_conflicting_passes (tests.test_agents.AgentChecks.test_completed_trace_overrides_conflicting_passes) ... ok
+test_every_safeguard_blocks_on_failure_or_omission (tests.test_agents.AgentChecks.test_every_safeguard_blocks_on_failure_or_omission) ... ok
+test_private_agent_material_blocked_from_release (tests.test_agents.AgentChecks.test_private_agent_material_blocked_from_release) ... ok
+test_provider_status_and_independent_hash_checks (tests.test_agents.AgentChecks.test_provider_status_and_independent_hash_checks) ... ok
+test_quarantine_integrity_and_recovery (tests.test_agents.AgentChecks.test_quarantine_integrity_and_recovery) ... ok
+test_review_budget_and_denied_tool (tests.test_agents.AgentChecks.test_review_budget_and_denied_tool) ... ok
+test_signed_drift_opens_case_and_cancels_approval (tests.test_agents.AgentChecks.test_signed_drift_opens_case_and_cancels_approval) ... ok
+test_signed_file_checks_grant_before_read_and_rechecks_pin (tests.test_agents.AgentChecks.test_signed_file_checks_grant_before_read_and_rechecks_pin) ... ok
+test_stale_missing_and_changed_authority (tests.test_agents.AgentChecks.test_stale_missing_and_changed_authority) ... ok
+test_tenant_scope_and_roles (tests.test_agents.AgentChecks.test_tenant_scope_and_roles) ... ok
+test_unknown_without_trace_never_releases_counts (tests.test_agents.AgentChecks.test_unknown_without_trace_never_releases_counts) ... ok
+test_withdrawal_and_reenrollment (tests.test_agents.AgentChecks.test_withdrawal_and_reenrollment) ... ok
+test_complete_inventory_binds_schema_description_and_artifact (tests.test_agents.AgentMaterial.test_complete_inventory_binds_schema_description_and_artifact) ... ok
+test_partial_error_duplicate_or_malformed_inventories_stop_projection (tests.test_agents.AgentMaterial.test_partial_error_duplicate_or_malformed_inventories_stop_projection) ... ok
 test_audit_rejects_edited_history (tests.test_assessment.ScanSuite.test_audit_rejects_edited_history) ... ok
 test_backlog_and_read_only_views_cannot_authorize_old_closure (tests.test_assessment.ScanSuite.test_backlog_and_read_only_views_cannot_authorize_old_closure) ... ok
 test_competing_workers_keep_tenant_gap_cursors_separate (tests.test_assessment.ScanSuite.test_competing_workers_keep_tenant_gap_cursors_separate) ... ok
@@ -134,6 +149,7 @@ test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
+test_rehashed_agent_console_claims (tests.test_hold.PreflightTests.test_rehashed_agent_console_claims) ... ok
 test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_rehashed_assessment_review_claims) ... ok
 test_rehashed_claims_are_insufficient (tests.test_hold.PreflightTests.test_rehashed_claims_are_insufficient) ... ok
 test_rehashed_console_claims (tests.test_hold.PreflightTests.test_rehashed_console_claims) ... ok
@@ -353,6 +369,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 353 tests in 58.963s
+Ran 369 tests in 55.592s
 
 OK

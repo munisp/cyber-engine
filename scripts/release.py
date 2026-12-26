@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
+PRIVATE_PURPOSES = {'cyber-engine/agent-observation/v1','staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/delivery-backup/v1'}
 
 
@@ -25,6 +25,9 @@ def check_document(doc):
         elif isinstance(item,dict):
             fields={str(k).lower().replace('-','_') for k in item}
             if (fields & PRIVATE_FIELDS or item.get('kind')=='Secret' or
+                    any(isinstance(item.get(k),str) for k in ('producer_public','provider_hash')) or
+                    'signed_packet' in fields or
+                    {'skill_identifier','status'}<=fields or ('safeguards' in fields and isinstance(item.get('identifier_digest'),str)) or
                     (item.get('kty') in ('RSA','EC','OKP') and 'd' in item) or
                     (item.get('kty')=='oct' and 'k' in item) or
                     (item.get('kind')=='Config' and {'clusters','users','contexts'}<=item.keys())):

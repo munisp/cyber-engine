@@ -156,6 +156,26 @@ def exercise(lab, credentials, kc, plan):
             analyst = login(browser, lab, kc, "analyst", credentials)
             reviewer = login(browser, lab, kc, "reviewer", credentials)
 
+            click(reviewer, "AI agents")
+            expect(reviewer.locator("#screen")).to_contain_text("awaiting review")
+            expect(reviewer.locator("#screen section > .scroll tbody tr")).to_have_count(16)
+            reviewer.locator("#screen summary").click()
+            expect(reviewer.locator("#screen details")).to_contain_text("Observed tool manifest")
+            reviewer.once("dialog", lambda dialog: dialog.accept())
+            click(reviewer, "Approve local reads")
+            expect(reviewer.locator("#screen")).to_contain_text("Local reads allowed")
+            approved = request(lab, "analyst", "agent-status")[0]
+            read = {key: approved[key] for key in ("asset", "enrollment", "observation", "approval")}
+            receipt = request(lab, "analyst", "agent-read", dict(read, tool="case-counts"))
+            require(receipt["remaining"] == 2 and receipt["counts"], "local summary")
+            click(owner, "AI agents")
+            expect(owner.locator("#screen")).to_contain_text("Local reads allowed")
+            owner.once("dialog", lambda dialog: dialog.accept())
+            click(owner, "Revoke enrollment")
+            expect(owner.locator("#screen")).to_contain_text("revoked")
+            require(post(member, "agent-status", "harbor", {})[0] == 403, "agent view scope")
+            require(not request(lab, "analyst", "agent-status")[0]["allowed"], "revocation")
+
             def decision(page, action, expected):
                 click(page, "Risks")
                 item = page.locator("details").filter(has_text="Access policy decision")
@@ -257,6 +277,13 @@ def exercise(lab, credentials, kc, plan):
             server(lab)
             restart = post(reviewer, "overview", "harbor", {})[0]
             require(restart == 401, "restart did not invalidate browser session")
+            require(request(lab, "analyst", "agent-status")[0]["state"] == "revoked",
+                    "agent enrollment revived after restart")
+            from cyberengine.stage import issue
+            stale_read = lab.client.post(lab.api + "/v1/harbor/agent-read",
+                headers={"Authorization": "Bearer " + issue(lab.path, "harbor", "analyst")},
+                json=dict(read, tool="case-counts"))
+            require(stale_read.status_code == 403 and "data" not in stale_read.json(), "stale agent read")
             cfg = load(lab.path)
             with txn(cfg, "harbor", False) as db:
                 verify(db, cfg, "harbor")
@@ -278,6 +305,8 @@ def exercise(lab, credentials, kc, plan):
                 second_factor="TOTP",
                 invalid_code=401,
                 csrf=csrf,
+                agent_review=dict(synthetic=True, controls=16, replay="duplicate", local_reads=1,
+                                  revoked=True, restart_denial=403, member_denial=403, external_execution=False),
                 accounts=5,
                 tenant_denial=403,
                 member_denial=403,
