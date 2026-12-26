@@ -630,3 +630,150 @@ class ScanSuite(unittest.TestCase):
         self.request('reviewer','decision?asset=app',body,422)
         self.assertEqual(self.cases()[0]['state'],'acknowledged')
         self.assertEqual(self.request('reviewer','decision',body)['state'],'verified')
+
+    def test_backlog_metrics_before_first_cycle_and_after_restart(self):
+        plan = self.enroll()
+        at = now()-12
+        for i, result in enumerate(('pass','unknown','fail','pass','pass')):
+            self.report(plan,result,at+i)
+        self.assertTrue(self.report(plan,'pass',at+4)['duplicate'])
+        self.assertEqual(self.status('summit')['pending_bindings'],0)
+        for remaining, expected in [(2,'unknown'),(1,'fail'),(0,'pass')]:
+            fresh = create(self.path).state.cfg
+            with txn(fresh,'harbor',False) as db:
+                anchor = verify(db,fresh,'harbor')
+            replayed = review(fresh,('harbor',plan,'access-policy','app'),anchor)
+            self.assertEqual(replayed['outstanding_adverse'],remaining)
+            for _ in range(2):
+                state = self.status()
+                self.assertEqual((state['pending_bindings'],state['pending_adverse']),(1,remaining))
+                metrics = self.request('analyst','assessment-metrics')
+                self.assertIn('cyberengine_assessment_pending_bindings 1',metrics)
+                self.assertIn('cyberengine_assessment_pending_adverse '+str(remaining),metrics)
+                self.assertNotIn(plan,metrics)
+            self.act(plan,'run')
+            row, = cycle(fresh,'harbor')
+            self.assertEqual(row['result'],expected)
+        self.assertEqual(self.status()['pending_bindings'],0)
+        self.assertEqual(self.status()['generation'],3)
+
+    def test_replacement_suppresses_pass_until_evaluated_without_erasing_history(self):
+        plan, at, old, decide = self.verified_report()
+        self.cfg['_scheduler']['harbor'] = dict(checked=now(),retry_after=None)
+        metrics = lambda: self.request('analyst','assessment-metrics')
+        self.assertIn('cyberengine_assessment_current 1',metrics())
+        self.report(plan,'pass',at+2)
+        row, = self.status()['results']
+        self.assertEqual((row['result'],row['reason'],row['evidence']),
+                         ('unknown','awaiting_evaluation',None))
+        self.assertNotIn('report_ref',row)
+        self.assertIn('cyberengine_assessment_current 0',metrics())
+        self.assertIn('result="pass"} 0',metrics())
+        self.assertEqual(self.request('reviewer','assessment-history')[0]['results'],[old])
+        decide('owner','close',old,409)
+        updated, = self.run_due(plan)
+        self.assertIn('cyberengine_assessment_current 1',metrics())
+        self.assertEqual(self.status()['results'],[updated])
+
+    def test_pending_controls_are_bound_to_asset_and_active_plan(self):
+        plan = self.enroll([('host-configuration','app'),('host-configuration','db')])
+        at = now()-10
+        def send(asset, stamp, result):
+            self.request('runtime','assessment-report',dict(enrollment=plan,
+                control='host-configuration',asset=asset,observed_at=stamp,result=result))
+        for asset in ('app','db'):
+            send(asset,at,'pass')
+        self.run_due(plan)
+        send('app',at+1,'fail')
+        send('app',at+2,'unknown')
+        state = self.status()
+        self.assertEqual((state['pending_bindings'],state['pending_adverse']),(1,2))
+        self.assertEqual({r['asset']:r['result'] for r in state['results']},
+                         {'app':'unknown','db':'pass'})
+        send('db',at+1,'fail')
+        self.assertEqual(self.status()['pending_bindings'],2)
+        self.act(plan,'pause')
+        self.assertEqual(self.status()['pending_bindings'],0)
+        self.act(plan,'resume')
+        self.assertEqual(self.status()['pending_adverse'],3)
+        self.act(plan,'revoke')
+        self.assertTrue(all(r['result']=='unknown' for r in self.status()['results']))
+        self.enroll()
+        self.assertEqual(self.status()['pending_adverse'],0)
+
+    def test_maintenance_keeps_cursor_and_requires_completed_reassessment(self):
+        plan, at, old, decide = self.verified_report()
+        end = now()+30
+        self.request('admin','maintenance',dict(source='identity',expires=end))
+        self.assertEqual(self.status()['results'][0]['result'],'deferred')
+        self.assertEqual(self.run_due(plan)[0]['result'],'deferred')
+        self.assertEqual(self.status()['pending_bindings'],0)
+        with patch('cyberengine.engine.now',return_value=end+1):
+            decide('owner','close',old,409)
+        self.report(plan,'unknown',at+2)
+        self.report(plan,'pass',at+3)
+        self.run_due(plan)
+        self.assertEqual(self.status()['pending_adverse'],1)
+        self.assertEqual(cycle(self.cfg,'harbor',lambda:end+50)[0]['result'],'unknown')
+        self.assertEqual(self.status()['pending_adverse'],0)
+        self.assertEqual(self.status()['pending_bindings'],1)
+
+    def test_overdue_generation_cannot_clear_verified_case_by_requesting_a_run(self):
+        plan, _, old, decide = self.verified_report()
+        stamp = self.status()['due']+1
+        with patch('cyberengine.api.now',return_value=stamp), patch('cyberengine.engine.now',return_value=stamp):
+            for _ in range(2):
+                self.assertEqual(self.status()['results'][0]['reason'],'overdue_evaluation')
+                overview = self.request('analyst','assessment-overview')
+                self.assertEqual(overview['checks'][0]['reason'],'overdue_evaluation')
+                decide('owner','close',old,409)
+                self.act(plan,'run')
+            self.assertEqual(cycle(self.cfg,'harbor',lambda:stamp)[0]['result'],'pass')
+            self.assertEqual(decide('owner','close',old)['state'],'closed')
+
+    def test_new_heartbeat_waits_for_evaluation_without_creating_report_backlog(self):
+        plan = self.enroll([('network-reporting','app')])
+        self.emit(base.ev('flow_ok','first',at=now()-3,asset='app',peer='db'))
+        self.assertEqual(self.run_due(plan)[0]['result'],'pass')
+        self.emit(base.ev('flow_ok','second',asset='app',peer='db'))
+        state = self.status()
+        self.assertEqual(state['results'][0]['reason'],'awaiting_evaluation')
+        self.assertEqual(state['pending_bindings'],0)
+        self.assertEqual(self.run_due(plan)[0]['result'],'pass')
+
+    def test_four_export_profiles_replace_passes_without_crossing_tenants(self):
+        # Synthetic projections only. No native provider runs in this test.
+        from tests.test_exports import exports
+        def reports(stamp, clean):
+            batch = exports(stamp)
+            batch['host-configuration'] = fixtures(stamp)['host-configuration']
+            if clean:
+                batch['restore-report'][1]['status'].update(phase='Completed',errors=0)
+                batch['misp-attribute'][1]['Attribute']['deleted'] = False
+            else:
+                batch['indicator-lifetime'][1]['revoked'] = True
+                batch['host-configuration'][1]['data']['sca']['check']['result'] = 'failed'
+            return batch
+
+        at = now()-15
+        plan = self.enroll([(key, value[0]) for key, value in reports(at,True).items()])
+        def submit(stamp, clean):
+            for control, (asset, raw) in reports(stamp,clean).items():
+                row = project(control,asset,raw,stamp,plan)
+                self.request(POLICIES[control]['source'],'assessment-report',row)
+        submit(at,True)
+        self.assertEqual([r['result'] for r in self.run_due(plan)],['pass']*4)
+        submit(at+1,False)
+        submit(at+2,True)
+        status = self.status()
+        self.assertEqual((status['pending_bindings'], status['pending_adverse']),(4,4))
+        self.assertEqual([r['result'] for r in status['results']],['unknown']*4)
+        self.assertFalse(any(r.get('report_ref') for r in status['results']))
+        self.assertEqual(self.status('summit')['pending_adverse'],0)
+        self.assertEqual(sorted(r['result'] for r in self.run_due(plan)),['fail']*3+['unknown'])
+        state = self.status()
+        self.assertEqual((state['pending_bindings'],state['pending_adverse']),(4,0))
+        self.assertEqual([r['result'] for r in self.run_due(plan)],['pass']*4)
+        self.assertEqual(self.status()['pending_bindings'],0)
+        self.assertEqual(self.request('reviewer','assessment-overview')['awaiting_review'],4)
+        self.assertEqual(self.cases('summit'),[])

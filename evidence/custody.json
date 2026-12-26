@@ -15,10 +15,13 @@
   "tenants": {
     "harbor": {
       "assessments": {
+        "drained_gauges": 2,
         "failures": 21,
         "final_pass_sequence": 64,
         "ordered_references": 31,
         "partial_restart": true,
+        "restart_consumed": 9,
+        "restart_pending": 6,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,
@@ -89,10 +92,13 @@
     },
     "summit": {
       "assessments": {
+        "drained_gauges": 2,
         "failures": 21,
         "final_pass_sequence": 64,
         "ordered_references": 31,
         "partial_restart": true,
+        "restart_consumed": 9,
+        "restart_pending": 6,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,

@@ -83,6 +83,11 @@ class AssessmentCaseIntegrity(unittest.TestCase):
         with txn(self.cfg,'harbor') as db:
             db.execute("UPDATE incident SET state='verified'")
             self.assertEqual(verify(db,self.cfg,'harbor'),head)
+        # Restoring the signed case does not complete the interrupted run.
+        with patch('cyberengine.engine.now',return_value=self.status()['due']+1):
+            decide('owner','close',row,409)
+        repeated, = cycle(self.cfg,'harbor')
+        self.assertEqual(repeated['evidence'],row['evidence'])
         self.assertEqual(decide('owner','close',row)['state'],'closed')
 
     def test_superseded_closed_case_cannot_be_reopened_or_removed(self):

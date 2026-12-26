@@ -170,11 +170,17 @@ def decide(db, scope, who, role, x):
             WHERE incident=? AND asset=? AND last_evidence=?''',
             (x.case,c['asset'],x.evidence)).fetchone(),409)
     if c['title'].startswith('Assessment / ') and x.action in ('verify','close'):
-        from .assessment import current, invalid, read_signal, targets
+        from .assessment import current, invalid, read_signal, targets, view
         record = db.execute('SELECT * FROM control_case WHERE incident=?',(x.case,)).fetchone()
         plan = current(db)
         check(plan and plan['state']=='active' and not invalid(plan,scope,now()),409)
         check(record and record['verdict']=='pass' and record['last_evidence']==x.evidence,409)
+        # A fresh source alone cannot substitute for an on-time, committed
+        # evaluation. In particular, a maintenance run may have deferred it.
+        status = view(db, scope, now(), None)
+        check(any(item['control']==record['control'] and item['asset']==c['asset']
+                  and item['result']=='pass' and item['evidence']==x.evidence
+                  for item in status['results']),409)
         check([record['control'],c['asset']] in targets(plan),409)
         event = db.execute('SELECT body FROM event WHERE uid=?',(x.evidence,)).fetchone()
         details = json.loads(event[0])

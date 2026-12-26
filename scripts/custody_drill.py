@@ -12,6 +12,7 @@ import tempfile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from cyberengine.assessment import view
 from cyberengine.stage import issue,write_private
 from cyberengine.store import canonical,digest,load,now,snapshot,txn,verify
 from scripts import queue_custody as custody
@@ -188,6 +189,11 @@ class Source:
             require(actual==expected[:len(actual)],'out of order or duplicate adverse assessment')
             if stopped:
                 require(0<len(actual)<len(expected),'restart requires partially consumed backlog')
+                status = view(db, cfg['tenants'][self.tenant], now(), None)
+                require(status['pending_bindings']==1 and
+                        status['pending_adverse']==len(expected)-len(actual),
+                        'stopped assessment backlog differs from delivery history')
+                self.pending = status['pending_adverse']
                 self.prefix=actual
                 return True
             if len(self.packets)==HALF:
@@ -198,6 +204,7 @@ class Source:
             self.drain=dict(failures=sum(row[1]=='fail' for row in actual),
                             unknowns=sum(row[1]=='unknown' for row in actual),
                             ordered_references=len(actual),partial_restart=True,
+                            restart_consumed=len(self.prefix),restart_pending=self.pending,
                             final_pass_sequence=latest[0]-self.observed)
             return True
 
@@ -354,6 +361,13 @@ def exercise(lab):
     stats={}
     for i,feed in enumerate(feeds):
         cfg=load(lab.path)
+        headers = {'Authorization':'Bearer '+feed.owner, 'Accept':'text/plain'}
+        response = lab.client.get(lab.api+'/v1/'+feed.tenant+'/assessment-metrics',headers=headers)
+        require(response.status_code==200, 'drained metrics unavailable')
+        for gauge in ('pending_bindings','pending_adverse'):
+            require('cyberengine_assessment_'+gauge+' 0' in response.text.splitlines(),
+                    'incomplete assessment drain')
+        feed.drain['drained_gauges'] = 2
         archive=feed.checkpoint()
         for source,wrong in ((feed,archives[i]),(feeds[1-i],archives[1-i])):
             try:

@@ -511,6 +511,8 @@ class PreflightTests(unittest.TestCase):
             for tenant in ('harbor','summit')
             for field,bad in [('failures',20),('unknowns',0),('ordered_references',30),
                               ('partial_restart',False),('partial_restart',1),
+                              ('restart_consumed',0),('restart_pending',15),
+                              ('restart_pending',True),('drained_gauges',1),
                               ('final_pass_sequence',62),('accepted',True)]])
 
     def test_resealed_history_replay_requires_both_tenants(self):

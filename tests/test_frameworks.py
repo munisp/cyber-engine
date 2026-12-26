@@ -192,3 +192,14 @@ class FrameworkTests(unittest.TestCase):
         review = self.request('reviewer','exercise-comparison',body)
         self.assertEqual(review['linked'],1)
         self.assertEqual(review['blueprints']['executive']['intelligence_gaps'],['AML.T0044'])
+
+    def test_program_does_not_link_an_overdue_pass(self):
+        plan = self.enroll()
+        self.report(plan,'fail',now()-8)
+        self.run_due(plan)
+        self.report(plan,'pass',now()-4)
+        proof = {'uid':self.run_due(plan)[0]['evidence']}
+        self.program(proof,'TE.5.1')
+        due = self.request('analyst','assessment-status')['due']
+        with patch('cyberengine.frameworks.now',return_value=due+1):
+            self.program(proof,'TE.5.1',code=409)

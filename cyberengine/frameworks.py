@@ -91,13 +91,17 @@ def program(db,cfg,tenant,request,catalog):
               and r['kind'] in ELIGIBLE[framework].get(group,set())
               and (r['source'] in scope['sources'] or r['source']=='assessment'))
         if r['source']=='assessment':
-            from .assessment import current as active_plan, invalid, read_signal, targets
+            from .assessment import current as active_plan, invalid, read_signal, targets, view
             plan = active_plan(db)
             check(plan and plan['state']=='active' and not invalid(plan,scope,current),409)
             event = json.loads(r['body'])
             control = event['control']
             check([control,r['asset']] in targets(plan) and db.execute(
                 'SELECT 1 FROM assessment WHERE id=? AND plan=?',(event['run'],plan['id'])).fetchone(),409)
+            if r['kind']=='assessment_passed':
+                status = view(db, scope, current, None)
+                check(any(row['result']=='pass' and row['evidence']==item.evidence
+                          for row in status['results']),409)
             result,seen_at,_ = read_signal(db,plan,control,r['asset'],current,consume=False)
             check(result in ('pass','fail') and r['kind']=={'pass':'assessment_passed','fail':'assessment_failed'}[result]
                   and seen_at==event['observed_at'] and db.execute(

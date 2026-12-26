@@ -122,14 +122,19 @@ def observe(db, cfg, t, who, source, x, at):
     db.execute('UPDATE plan SET due=min(due,?) WHERE id=?', (at+2,plan['id']))
     return {'accepted': True, 'duplicate': False}
 
-def pending_adverse(db, binding):
-    """Return the oldest unevaluated failure or gap after the last signed report result."""
+def report_cursor(db, binding):
+    """Maintenance generations never advance a binding's signed report cursor."""
     prior=db.execute("""SELECT json_extract(item.value,'$.observed_at')
         FROM assessment a, json_each(a.results) item WHERE a.plan=?
         AND json_extract(item.value,'$.control')=? AND json_extract(item.value,'$.asset')=?
         AND json_extract(item.value,'$.report_ref') IS NOT NULL
         ORDER BY a.generation DESC LIMIT 1""",binding).fetchone()
-    cursor = prior[0] if prior else -1
+    return prior[0] if prior else -1
+
+
+def pending_adverse(db, binding):
+    """Return the oldest unevaluated failure or gap after the last signed report result."""
+    cursor = report_cursor(db, binding)
     return db.execute("""SELECT observed,json_extract(body,'$.result') FROM report_history
         WHERE plan=? AND control=? AND asset=? AND observed>?
         AND json_extract(body,'$.result') IN ('fail','unknown')
@@ -302,33 +307,98 @@ async def scheduler(cfg, status, stop):
         except asyncio.TimeoutError:
             pass
 
+def report_backlog(db, plan, results):
+    """Read only the active enrollment. A sequence of passes needs one evaluation."""
+    latest = {(r['control'], r['asset']): r for r in results}
+    waiting = set()
+    adverse = 0
+    for control, asset, stamp in db.execute('SELECT control,asset,at FROM report WHERE plan=?',
+                                             (plan['id'],)):
+        key = (control, asset)
+        binding = (plan['id'], *key)
+        row = latest.get(key, {})
+        if row.get('report_ref') and row['observed_at'] == stamp:
+            continue
+        # A deferred result can follow a committed observation. Count only
+        # actual undrained reports, even when maintenance spans many runs.
+        cursor = report_cursor(db, binding)
+        if cursor < stamp:
+            waiting.add(key)
+            adverse += db.execute("""SELECT count(*) FROM report_history
+                WHERE plan=? AND control=? AND asset=? AND observed>?
+                AND json_extract(body,'$.result') IN ('fail','unknown')""",
+                (*binding, cursor)).fetchone()[0]
+    return waiting, adverse
+
+
+def pass_blocker(db, plan, item, at, waiting, last_run):
+    """Never present a historical pass as current while its replacement is queued."""
+    key = item['control'], item['asset']
+    rule = POLICIES[item['control']]
+    seen = item['observed_at']
+    if key in waiting:
+        return 'awaiting_evaluation'
+    if seen is None or not 0 <= at-seen <= rule['max_age']:
+        return 'stale'
+    # A request to run or resume changes due without committing a generation.
+    if not last_run <= at <= min(plan['due'], last_run + plan['cadence']):
+        return 'overdue_evaluation'
+    if rule['profile'] == 'heartbeat':
+        _, observed, _ = read_signal(db, plan, *key, at, consume=False)
+        if observed != seen:
+            return 'awaiting_evaluation'
+    return None
+
+
 def view(db, scope, at, worker):
     plans=rows(db,'SELECT * FROM plan ORDER BY rowid DESC LIMIT 1')
     if not plans:
-        return {'state':'disabled','worker':worker,'results':[]}
+        return {'state':'disabled','worker':worker,'results':[],
+                'pending_bindings':0,'pending_adverse':0}
     p=plans[0]
     state=p['state']
     if state in ('active','paused'):
         state=invalid(p,scope,at) or state
     latest=rows(db,'SELECT * FROM assessment WHERE plan=? ORDER BY generation DESC LIMIT 1',p['id'])
     results = json.loads(latest[0]['results']) if latest else []
+    waiting, adverse = report_backlog(db, p, results) if state == 'active' else (set(), 0)
+    maintenance = {row[0] for row in db.execute('SELECT source FROM health WHERE until>?', (at,))}
     for item in results:
-        if item['result']=='pass' and item['observed_at'] is not None:
-            if at-item['observed_at']>POLICIES[item['control']]['max_age']:
-                item.update(result='unknown', reason='stale')
+        if item['result'] != 'pass':
+            continue
+        if state != 'active':
+            reason = state
+        elif POLICIES[item['control']]['source'] in maintenance:
+            reason = 'maintenance'
+        else:
+            reason = pass_blocker(db, p, item, at, waiting, latest[0]['started'])
+        if reason:
+            item.update(result='deferred' if reason == 'maintenance' else 'unknown',
+                        reason=reason, evidence=None)
+            item.pop('report_ref', None)
+            item.pop('summary', None)
     return {'enrollment':p['id'],'state':state,'worker':worker,'generation':p['generation'],
             'expires':p['expires'],'due':p['due'] if state=='active' else None,
             'last_run':latest[0]['started'] if latest else None,'bindings':targets(p),
-            'results':results}
+            'results':results,'pending_bindings':len(waiting),'pending_adverse':adverse}
 
 def exposition(status):
     # No tenant names, raw event labels, endpoint identifiers or evidence references.
     counts = Counter(r['result'] for r in status['results'])
     worker = status.get('worker') or {}
-    fresh = (status['state']=='active' and status['last_run'] and status['due']>=now()
-             and not worker.get('retry_after') and worker.get('checked',0)>=now()-10)
+    pending = status.get('pending_bindings', 0)
+    unsettled = any(item['reason'] in ('awaiting_evaluation','overdue_evaluation')
+                    for item in status['results'])
+    stamp = now()
+    fresh = (not pending and not counts['deferred'] and not unsettled
+             and status['state']=='active' and status['last_run'] and status['due']>=stamp
+             and not worker.get('retry_after') and stamp-10 <= worker.get('checked',0) <= stamp)
     lines = ['# TYPE cyberengine_assessment_current gauge',
              'cyberengine_assessment_current '+str(int(bool(fresh))),
+             '# TYPE cyberengine_assessment_pending_bindings gauge',
+             'cyberengine_assessment_pending_bindings '+str(pending),
+             '# TYPE cyberengine_assessment_pending_adverse gauge',
+             'cyberengine_assessment_pending_adverse '+str(status.get('pending_adverse', 0)),
              '# TYPE cyberengine_assessment_checks gauge']
     for result in ('pass','fail','unknown','deferred'):
         lines.append('cyberengine_assessment_checks{result="'+result+'"} '+str(counts[result]))
@@ -352,11 +422,11 @@ def overview(db,scope,at,worker):
         details = scope['assets'][asset]
         row = measured.get((control,asset),{})
         verdict,observed,reason = read_signal(db,plan,control,asset,at,consume=False)
-        if reason!='maintenance' and (not row or row['observed_at']!=observed or row['result']!=verdict):
+        if row.get('reason') == 'overdue_evaluation' and verdict == 'pass':
+            verdict,reason = 'unknown','overdue_evaluation'
+        elif reason!='maintenance' and (not row or row['observed_at']!=observed or row['result']!=verdict):
             # No credit for pending corrections or a new enrollment without a worker result.
             verdict,reason = 'unknown','awaiting_evaluation'
-        elif verdict=='pass' and (not status['last_run'] or plan['due']<at):
-            verdict,reason = 'unknown','overdue_evaluation'
         counts[verdict]+=1
         case = db.execute('''SELECT i.id,i.state,i.due,i.p FROM control_case c
             JOIN incident i ON c.incident=i.id WHERE c.control=? AND c.asset=? AND i.state!='closed' ''',

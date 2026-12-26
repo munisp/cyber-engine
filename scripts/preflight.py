@@ -229,7 +229,7 @@ def check_custody(report):
                 restored_next=33,ordered_rows=64,verified_receipts=64,stale_rejected=True,
                 history=dict(reports=64,failures=21,unknowns=10,outstanding_adverse=0,latest_referenced=True),
                 assessments=dict(failures=21,unknowns=10,ordered_references=31,
-                                 partial_restart=True,final_pass_sequence=64),
+                                 partial_restart=True,final_pass_sequence=64,drained_gauges=2),
                 cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')
     tenant['paired_restore']=dict(matched_rows=64,acknowledged_rows=64,pending_sequence=None,
         history=dict(reports=64,failures=21,unknowns=10,outstanding_adverse=0,latest_referenced=True),
@@ -247,6 +247,19 @@ def check_custody(report):
                       summit=tenant|dict(publication=dict(**publication,child_exit=76,
                           retry='unchanged',waiting_checked=False),interruption=dict(child_exit=74,status='committed',
                           retry='duplicate',sequence=33,stale_rejected=True))))
+    # Of the first 32 packets, ten fail and five are unknown. Timing can
+    # vary, but the restart must split those fifteen between both states.
+    require(type(report) is dict and type(report.get('tenants')) is dict
+            and set(report['tenants']) == set(expected['tenants']))
+    for name, row in expected['tenants'].items():
+        measured = report['tenants'][name]
+        require(type(measured) is dict and type(measured.get('assessments')) is dict)
+        sample = measured['assessments']
+        consumed, pending = sample.get('restart_consumed'), sample.get('restart_pending')
+        require(type(consumed) is int and type(pending) is int and
+                consumed > 0 and pending > 0 and consumed + pending == 15)
+        row['assessments'] = row['assessments'] | dict(restart_consumed=consumed,
+                                                       restart_pending=pending)
     require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
 
 
