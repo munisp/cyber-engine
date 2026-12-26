@@ -4,6 +4,9 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import json, ssl, threading, socket, time, tempfile, subprocess, sys, secrets, statistics, os
 import httpx
+import sqlite3
+from contextlib import closing
+from cyberengine.store import verify
 from cyberengine.stage import bootstrap, issue
 from cyberengine.store import canonical, now, load, snapshot, recover, txn, digest
 from cyberengine.continuity import reconcile
@@ -18,13 +21,54 @@ from scripts import anchor,review_packet
 from scripts.onboarding_exercise import exercise as onboarding
 from scripts.signed_intake import deliver as signed_delivery
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, InvalidTag
 from cyberengine.reports import POLICIES
 from tests.test_service import ev
 
 def require(condition, label):
     if not condition:
         raise RuntimeError(label)
+
+def check_workflow_copy(cfg,root,prop,state):
+    """Inspect one isolated restore. Never attach the copy to a serving process."""
+    backup = root / (state + '.backup')
+    target = root / state
+    head = snapshot(cfg,'harbor',backup)
+    restored = recover(cfg,'harbor',backup,head,target)
+    pending = state == 'approved'
+    require(restored['policy_matches'] and restored['operation']==1 and
+            restored['pending_reconciliation']==int(pending) and
+            restored['receipt']==int(not pending),'restore validation')
+    with closing(sqlite3.connect(target/'recovered.db')) as db:
+        row = db.execute('SELECT id,scope,state,approver FROM operation').fetchall()
+        require(row==[(prop['id'],prop['scope'],state,'harbor-owner')],'restored decision')
+        rows = db.execute('SELECT id,scope,kind,asset,until FROM receipt').fetchall()
+        until = prop['expires'] if state=='applied' else 0
+        expected = [] if pending else [(prop['id'],prop['scope'],'temporary_gate','app',until)]
+        require(rows==expected,'restored effect')
+        actors = db.execute("SELECT actor FROM audit WHERE verb='workflow_state' ORDER BY seq").fetchall()
+        expected_actors = ['harbor-analyst','harbor-owner']
+        if not pending:
+            expected_actors.extend(['harbor-worker','harbor-worker'])
+        if state=='rolled_back':
+            expected_actors.append('harbor-owner')
+        require(actors==[(actor,) for actor in expected_actors],'restored actor sequence')
+        mutation = {'approved':"UPDATE operation SET approver='changed'",
+                    'applied':'DELETE FROM receipt',
+                    'rolled_back':"UPDATE receipt SET until=1"}[state]
+        require(db.execute(mutation).rowcount==1,'restore mutation')
+        try:
+            verify(db,cfg,'harbor')
+        except ValueError as exc:
+            require(str(exc)=='workflow integrity','unexpected restore fault')
+        else:
+            raise RuntimeError('altered workflow accepted')
+        finally:
+            db.rollback()
+        require(verify(db,cfg,'harbor')==head,'restored head changed')
+    return restored, head, dict(state=state,receipts=len(rows),witnesses=len(actors),
+                                edit_rejected=True,head_verified=True)
+
 
 def run(root):
     cfg_path = bootstrap(root / 'stage')
@@ -136,17 +180,26 @@ def run(root):
         prop = api('analyst', 'propose', dict(case=cid, action='temporary_gate', ttl=300))
         ref = dict(action_id=prop['id'], scope=prop['scope'])
         api('owner', 'vote', dict(ref, decision='approve'))
-        backup = root / 'snapshot.backup'
-        head = snapshot(cfg, 'harbor', backup)
-        recovered = recover(cfg, 'harbor', backup, head, root / 'restore')
-        require(recovered['policy_matches'] and recovered['pending_reconciliation'] == 1, 'restore validation')
-        api('worker', 'dispatch', ref)
+        recovered,first_head,approved = check_workflow_copy(cfg,root,prop,'approved')
+        require(api('worker', 'dispatch', ref)==dict(state='applied',reconciled=False),'initial effect')
         require(api('worker', 'dispatch', ref)['reconciled'], 'idempotency')
+        _,second_head,applied = check_workflow_copy(cfg,root,prop,'applied')
         check = 'policy-test?asset=app&category='
         require(api('reviewer', check + 'normal')['allow'] and (not api('reviewer', check + 'restricted')['allow']),
             'policy decision')
         api('owner', 'vote', dict(ref, decision='rollback'))
         require(api('reviewer', check + 'restricted')['allow'], 'rollback')
+        _,last_head,rolled_back = check_workflow_copy(cfg,root,prop,'rolled_back')
+        require(len({first_head,second_head,last_head})==3,'repeated snapshot head')
+        wrong_target = root/'superseded'
+        try:
+            recover(cfg,'harbor',root/'applied.backup',last_head,wrong_target)
+        except InvalidTag:
+            require(not wrong_target.exists(),'stale recovery wrote files')
+        else:
+            raise RuntimeError('superseded workflow restored against later head')
+        workflow = dict(copies=[approved,applied,rolled_back],older_copy_rejected=True,
+                        independent_anchor=False,external_effects=0)
         good = ev('process_ok', 'normal-after')
         api('runtime', 'events', dict(events=[good]))
         for role,action in [('reviewer','verify'),('owner','close')]:
@@ -354,10 +407,12 @@ def run(root):
             return round((time.perf_counter() - start) * 1000, 2)
         with ThreadPoolExecutor(8) as pool:
             timings = list(pool.map(call, range(80)))
+        readiness=api('owner','readiness')
+        require(readiness['scope_version']==digest(scope),'scope differs from local tenant policy')
         return dict(custody=custody,stakeholders=membership,release_review=review_summary,assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
            synthetic_profiles=sorted(payloads),live_vendor_services=[],paired_rules=4,metrics=api('analyst','metrics'),capabilities=len(NAMES),
            policy='test decision, approved local effect, replay, rollback, verified close',
-           recovery=recovered,business_recovery=reconcile(root/'business',scope),readiness=api('owner','readiness'),
+           workflow=workflow,recovery=recovered,business_recovery=reconcile(root/'business',scope),readiness=readiness,
            sampled_reads={'concurrency':8,'completed':len(timings),'p95_ms':sorted(timings)[75],'errors':0})
     finally:
         client.close()

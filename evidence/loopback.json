@@ -218,7 +218,7 @@
   "metrics": {
     "events": 35,
     "event_bytes": 12992,
-    "p95_seconds": 22,
+    "p95_seconds": 23,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
@@ -229,18 +229,46 @@
   },
   "capabilities": 16,
   "policy": "test decision, approved local effect, replay, rollback, verified close",
+  "workflow": {
+    "copies": [
+      {
+        "state": "approved",
+        "receipts": 0,
+        "witnesses": 2,
+        "edit_rejected": true,
+        "head_verified": true
+      },
+      {
+        "state": "applied",
+        "receipts": 1,
+        "witnesses": 4,
+        "edit_rejected": true,
+        "head_verified": true
+      },
+      {
+        "state": "rolled_back",
+        "receipts": 1,
+        "witnesses": 5,
+        "edit_rejected": true,
+        "head_verified": true
+      }
+    ],
+    "older_copy_rejected": true,
+    "independent_anchor": false,
+    "external_effects": 0
+  },
   "recovery": {
     "incident": 21,
     "operation": 1,
     "event": 18,
-    "audit": 43,
+    "audit": 45,
     "receipt": 0,
     "revoked": 0,
     "policy_matches": true,
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000518,
+    "restore_seconds": 0.000561,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -271,7 +299,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "2adf591dcae1911c244269fb730e6623a031c72db5661421c70d450aade867e9",
+    "scope_version": "8813449161f0d204e13dd97707c9318fa69003d9b410c2969e1219321343a893",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -280,7 +308,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 245.96,
+    "p95_ms": 90.4,
     "errors": 0
   }
 }

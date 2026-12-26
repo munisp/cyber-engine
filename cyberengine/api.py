@@ -9,10 +9,11 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 import jwt
 from . import types as m
-from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans, record_case_state
+from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans, record_case_state, record_workflow
 from .engine import check, get_case, ingest, decide, metrics, quote, health
 from .workflow import propose, vote, dispatch, gate
 from .assist import suggest
+from .metric_reads import MetricReads
 from .assurance import readiness, seed_gaps
 from .catalog import RULES, NAMES, SOURCES
 from legacy.defense import unique_keys
@@ -156,9 +157,11 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     # Both the browser and bearer API enter here under the tenant transaction.
     # Never sign over altered scope, queue state or historical observations.
     if op.startswith('assessment-') or op in (
-            'cases','case','assist','decision','propose','dispatch','metrics','quote') or (
+            'cases','case','assist','decision','propose','operations','metrics','quote') or (
             op=='vote' and x.decision!='rollback'):
         verify(db,cfg,t)
+    elif op in ('vote','policy-test'):
+        verify(db,cfg,t,workflow_only=True)
     if op == 'assessment-grant':
         plan=scans.current(db)
         check(plan and plan['state']=='active' and not scans.invalid(plan,scope,now()),403)
@@ -235,10 +238,11 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         return metrics(db)
     if op == 'quote':
         return quote(db, x, scope)
-    if op == 'propose':
-        return propose(db, t, scope, who, x)
-    if op == 'vote':
-        return vote(db, t, scope, who, x)
+    if op in ('propose','vote'):
+        action = propose if op=='propose' else vote
+        result = action(db, t, scope, who, x)
+        record_workflow(db,cfg,t,who)
+        return result
     if op == 'dispatch':
         return dispatch(db, cfg, t, scope, who, x)
     if op == 'operations':
@@ -296,6 +300,7 @@ def create(path):
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg = cfg
+    metric_reads = {t:MetricReads(cfg,t) for t in cfg["tenants"]}
     rates = {}
     lock = threading.Lock()
 
@@ -310,6 +315,8 @@ def create(path):
             n = n + 1 if minute == window else 1
             rates[t, who] = (n, minute)
             check(n <= cfg.get('requests_per_minute', 600), 429)
+        if op == 'metrics':
+            return metric_reads[t].read(who,role,token,params)
         x = None
         if model:
             try:

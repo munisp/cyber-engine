@@ -1,5 +1,5 @@
 """Sign and verify staging releases. Signing keys remain with the caller."""
-import io, os, subprocess, hashlib, json, zipfile, sys, tempfile
+import io, os, re, subprocess, hashlib, json, zipfile, sys, tempfile
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -11,6 +11,11 @@ PRIVATE_PURPOSES = {'staging-audit','cyber-engine-staging-review-v1','cyber-engi
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/delivery-backup/v1'}
 
 
+PRIVATE_FIELDS = {'password','private_key','client_secret','client_key_data','client_key',
+                  'access_token','refresh_token','id_token','bearer_token','api_key',
+                  'secret_access_key','authkey_raw','token'}
+
+
 def check_document(doc):
     stack=[doc]
     while stack:
@@ -18,8 +23,10 @@ def check_document(doc):
         if isinstance(item,list):
             stack.extend(item)
         elif isinstance(item,dict):
-            if ('authkey_raw' in item or {'client-certificate','client-key'}<=item.keys() or
-                    'client-key-data' in item or
+            fields={str(k).lower().replace('-','_') for k in item}
+            if (fields & PRIVATE_FIELDS or item.get('kind')=='Secret' or
+                    (item.get('kty') in ('RSA','EC','OKP') and 'd' in item) or
+                    (item.get('kty')=='oct' and 'k' in item) or
                     (item.get('kind')=='Config' and {'clusters','users','contexts'}<=item.keys())):
                 raise ValueError('private provider configuration')
             purpose=item.get('purpose')
@@ -30,6 +37,39 @@ def check_document(doc):
             stack.extend(item.values())
 
 
+def check_yaml(text):
+    # Bundled policy files use simple, unaliased, unique string mapping keys.
+    import yaml
+
+    class PolicyLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            names=set()
+            for key,_ in node.value:
+                name=self.construct_object(key,deep=True)
+                if not isinstance(name,str) or name in names:
+                    raise ValueError('invalid policy mapping')
+                names.add(name)
+            return super().construct_mapping(node,deep)
+
+    try:
+        if any(isinstance(t,yaml.tokens.AliasToken) for t in yaml.scan(text,Loader=PolicyLoader)):
+            raise ValueError('aliased policy source')
+        for doc in yaml.load_all(text,Loader=PolicyLoader):
+            check_document(doc)
+    except (yaml.YAMLError,RecursionError,TypeError):
+        raise ValueError('invalid policy source') from None
+
+
+def check_json_records(text):
+    records=0
+    for line in text.splitlines():
+        if line.strip():
+            check_document(json.loads(line,object_pairs_hook=unique_keys))
+            records+=1
+    if not records:
+        raise ValueError('empty record source')
+
+
 def check_source(name, data):
     """Reject common private staging artifacts even when force-added to Git."""
     if (not name or Path(name).is_absolute() or any(part in ('','.','..') for part in name.split('/'))
@@ -37,18 +77,29 @@ def check_source(name, data):
         raise ValueError('invalid source path')
     path=Path(name.lower())
     if (path.name=='journal.id' or '.sqlite' in path.name or
-            (len(path.stem)==8 and path.stem.isdecimal() and path.suffix in ('.json','.sig')) or
-            path.suffix in {'.pem','.key','.token','.db','.backup','.jwt','.log','.env'} or
-            path.name=='.env' or path.name.startswith('.env.') or
-            data.startswith(b'SQLite format 3\x00') or b'-----BEGIN ' + b'PRIVATE KEY-----' in data):
+            set(path.parts[:-1]) & {'private','stage','local','.venv','__pycache__'} or
+            any(part=='.env' or part.startswith('.env.') for part in path.parts) or
+            (len(path.stem)==8 and path.stem.isdecimal() and path.suffix in {'.json','.sig'}) or
+            path.suffix in {'.pem','.key','.token','.db','.backup','.jwt','.log','.env','.secrets',
+                            '.p12','.pfx','.jks','.kubeconfig','.zip','.tar','.gz'} or
+            b'\x00' in data or re.search(rb'-----BEGIN (?:[A-Z0-9-]+ )*PRIVATE KEY-----',data)):
         raise ValueError('private material')
-    candidate=data.removeprefix(b'\xef\xbb\xbf').lstrip()
-    if path.suffix=='.json' or candidate.startswith((b'{',b'[')):
+    try:
+        text=data.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        raise ValueError('non-text source') from None
+    if path.suffix in {'.yaml','.yml'}:
+        check_yaml(text)
+    elif path.suffix in {'.ndjson','.jsonl'}:
+        check_json_records(text)
+    elif path.suffix=='.json' or text.lstrip().startswith(('{','[')):
         try:
-            doc=json.loads(data,object_pairs_hook=unique_keys)
-        except (UnicodeError,json.JSONDecodeError):
+            doc=json.loads(text,object_pairs_hook=unique_keys)
+        except json.JSONDecodeError:
             if path.suffix=='.json':
                 raise ValueError('invalid JSON source') from None
+            # A renamed multi-record export must pass the same per-line checks.
+            check_json_records(text)
         else:
             check_document(doc)
 

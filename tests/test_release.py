@@ -172,3 +172,38 @@ class SignedRelease(unittest.TestCase):
             folder.symlink_to(elsewhere,target_is_directory=True)
             with self.assertRaises(ValueError):
                 contents(root)
+
+    def test_every_export_record_is_checked_before_packaging(self):
+        import json
+        from scripts.release import check_source
+        public=b'{"state":"unknown"}'
+        report=json.dumps(dict(tenant='harbor',enrollment='local',asset='app',
+                               control='access-policy',report={})).encode()
+        for name in ('stream.jsonl','stream.ndjson','renamed.txt'):
+            check_source(name,public+b'\n'+public)
+            for row in (report,b'{"purpose":"staging-audit"}',b'{"token":"synthetic"}',
+                        b'{"a":1,"a":2}',b'{"truncated"'):
+                with self.subTest(name=name,row=row),self.assertRaises(ValueError):
+                    check_source(name,b'\xef\xbb\xbf'+public+b'\n'+row+b'\n'+public)
+
+    def test_private_configuration_and_key_material_block_build(self):
+        from scripts.release import check_source
+        docs=b'kind: ConfigMap\n---\n'
+        check_source('policy.yaml',docs+b'kind: Pod\n')
+        check_source('keys.json',b'{"keys":[{"kty":"OKP","x":"public"}]}')
+        for name,body in [
+            ('private/note',b'local'),('work/.env.dev/config',b'local'),('stage/copy',b'local'),
+            ('settings.secrets',b'local'),('renamed',bytes([255,1])),('data',b'opaque\x00'),
+            ('keys.json',b'{"keys":[{"kty":"OKP","d":"synthetic"}]}'),
+            ('keys.json',b'{"kty":"oct","k":"synthetic"}'),
+            ('token.json',b'[{"client-secret":"synthetic"}]'),
+            ('config.yaml',docs+b'kind: Secret\n'),('config.yml',docs+b'user:\n  access_token: local'),
+            ('config.yaml',b'kind: Secret\nkind: Pod'),('policy.yaml',b'a: &ref local\nb: *ref'),
+            ('config.yaml',b'users:\n  - user:\n      client-key-data: synthetic'),
+            ('export.yaml',b'tenant: harbor\nasset: app\ncontrol: policy\nreport: {}\nobserved_at: 1')]:
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                check_source(name,body)
+        for kind in ('RSA','EC','OPENSSH','ENCRYPTED',''):
+            header='-----BEGIN '+(kind+' ' if kind else '')+'PRIVATE KEY-----'
+            with self.subTest(kind=kind),self.assertRaises(ValueError):
+                check_source('notes.txt',header.encode())

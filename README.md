@@ -12,6 +12,8 @@ After preparing the isolated Keycloak distribution, run `make desk-demo` for int
 
 Use the [onboarding and review guide](ops/stakeholders.md) with a fresh synthetic lab. A tenant administrator proposes a limited, time-bound view. An independent owner approves the scope and the member accepts it with a fresh session. The capability board separates local test records from outstanding acceptance work. The lab has no customer enrollment or external invitation service.
 
+Before reusing an older local store, review the [workflow integrity stop](ops/runbook.md#workflow-integrity-stop). Databases containing approvals without an authenticated workflow history require quarantine. Use a fresh synthetic store for these staging exercises.
+
 ## Production release hold
 
 Run `make release-review` for the offline inventory check. Run `make production-check` to test the release block. It must return a nonzero exit status. The [review guide](ops/release-hold.md) covers the two-person local review, invalidation, audit history and independent acceptance requirements. No local decision can approve production.

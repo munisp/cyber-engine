@@ -14,7 +14,7 @@ import time
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_intake import deliver
 from cyberengine.stage import issue
-from cyberengine.store import digest,now,load,snapshot,recover,verify
+from cyberengine.store import digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
 
 TENANTS = ('harbor','summit')
@@ -110,6 +110,55 @@ def loaded_assessment(lab,call,tenant):
                     review_case=bool(row['incident']),revoked_grant=403)
 
 
+def loaded_metrics(lab,tokens):
+    """Exercise concurrent authenticated reads after distinct tenant assessments."""
+    cfg=load(lab.path)
+    jobs=[]
+    heads={}
+    for tenant in TENANTS:
+        retired=issue(lab.path,tenant,'analyst')
+        url=lab.api+'/v1/'+tenant
+        denied=lab.client.post(url+'/logout',headers={'Authorization':'Bearer '+retired},json={})
+        require(denied.status_code==200,'revoke metrics session')
+        with txn(cfg,tenant,False) as db:
+            heads[tenant]=db.execute('SELECT max(seq) FROM audit').fetchone()[0]
+        peer=next(t for t in TENANTS if t!=tenant)
+        jobs.extend([(tenant,retired,401),(tenant,tokens[peer,'analyst'],403)])
+    for _ in range(8):
+        jobs.extend((tenant,tokens[tenant,'analyst'],200) for tenant in TENANTS)
+
+    def request(job):
+        t,token,status=job
+        start=time.monotonic()
+        reply=lab.client.get(lab.api+'/v1/'+t+'/metrics',
+                             headers={'Authorization':'Bearer '+token},timeout=30)
+        elapsed=(time.monotonic()-start)*1000
+        require(reply.status_code==status,'loaded metrics access')
+        if status!=200:
+            require('audit_tag' not in reply.json() and 'data' not in reply.json(),'denial leaked data')
+            return None
+        result=reply.json()
+        data=result['data']
+        require(result['tenant']==t and data['by_state']==({'open':1} if t=='summit' else {}),
+                'metrics crossed tenants')
+        return t,result['audit_tag'],digest([{},None,data]),elapsed
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        reads=[r for r in pool.map(request,jobs) if r]
+    require(len(set(r[1] for r in reads))==len(reads)==16,'missing or reused receipt')
+    checked={}
+    for tenant in TENANTS:
+        with txn(cfg,tenant,False) as db:
+            verify(db,cfg,tenant)
+            actual=sorted(tuple(r) for r in db.execute(
+                "SELECT actor,tag,ref FROM audit WHERE seq>? AND verb='metrics'",(heads[tenant],)))
+            expected=sorted((t+'-analyst',tag,ref) for t,tag,ref,_ in reads if t==tenant)
+            require(actual==expected and len(actual)==8,'metrics receipt mismatch')
+            checked[tenant]=len(actual)
+    return dict(verified_receipts=checked,revoked_denials=2,cross_tenant_denials=2,
+                concurrency=8,max_ms=round(max(r[3] for r in reads),2))
+
+
 def exercise(lab):
     lab.engine()
     tokens = {(tenant,role): issue(lab.path,tenant,role) for tenant in TENANTS
@@ -172,7 +221,7 @@ def exercise(lab):
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
-    return dict(loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
+    return dict(loaded_metrics=loaded_metrics(lab,tokens),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
         rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),p95_batch_ms=round(
             sorted(timings)[len(timings)*95//100-1]*1000,2),clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,

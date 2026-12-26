@@ -141,7 +141,26 @@ def record_case_state(db,cfg,t,actor):
     audit(db,cfg,t,actor,'assessment_cases',ref)
 
 
-def verify(db, cfg, t):
+def workflow_digest(db):
+    """Bind complete operation state and local effects, including reconciled receipts."""
+    operations = [tuple(row) for row in db.execute("""
+        SELECT id,incident,requester,approver,action,scope,expires,state,created,revision
+        FROM operation ORDER BY id""")]
+    receipts = [tuple(row) for row in db.execute("""
+        SELECT id,scope,created,until,kind,asset FROM receipt ORDER BY id""")]
+    if not operations and not receipts:
+        return None
+    return digest(['workflows-v1',operations,receipts])
+
+
+def record_workflow(db,cfg,t,actor):
+    ref = workflow_digest(db)
+    if ref is None:
+        raise ValueError('empty workflow register')
+    audit(db,cfg,t,actor,'workflow_state',ref)
+
+
+def verify(db, cfg, t, *, workflow_only=False):
     prev = 'genesis'
     secret = key(cfg, t, 'audit')
     signed_events = set()
@@ -152,6 +171,8 @@ def verify(db, cfg, t):
     plan_ref = None
     case_ref = None
     case_seen = False
+    workflow_ref = None
+    workflow_seen = False
     enrolled = False
     signed_runs = set()
     observation_tags = []
@@ -187,6 +208,10 @@ def verify(db, cfg, t):
                 raise ValueError('retention count or hold mismatch')
             retired = 0
             retiring_actor = None
+        if verb=='workflow_state':
+            workflow_ref = ref
+        if verb in ('propose','vote','dispatch'):
+            workflow_seen = True
         if verb=='assessment_cases':
             case_ref = ref
         if verb=='plan_state':
@@ -207,6 +232,12 @@ def verify(db, cfg, t):
         prev = tag
     if retired:
         raise ValueError('unfinished retention batch')
+    if workflow_digest(db)!=workflow_ref or (workflow_seen and workflow_ref is None):
+        raise ValueError('workflow integrity')
+    # The existing local rollback and gate check remain available during a case
+    # integrity stop. Both still require the authenticated chain and workflow.
+    if workflow_only:
+        return prev
     flag = db.execute("SELECT v FROM flags WHERE k='hold'").fetchone()
     if (None if flag is None else tuple(flag)) != (None if held is None else (held,)):
         raise ValueError('hold history mismatch')

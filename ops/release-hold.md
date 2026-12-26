@@ -12,6 +12,10 @@ Both Make checks, review packet commands, archive staging and independent archiv
 
 The direct command `python3 -m scripts.preflight --require-production` returns 3 for a held snapshot passing its evidence checks and 2 for inconsistent evidence. Use the Make checks for the additional test inventory comparison. Treat every nonzero result as a stop. The Make wrapper `make production-check` propagates failure through Make's own exit status. No environment flag can approve this build. The staging archive command checks the exact in-memory files before signing. The standalone signature verifier establishes archive integrity under the supplied key only. A local key cannot establish publisher trust.
 
+The loopback report must distinguish the local decision fixture from upstream service results. Preflight checks three workflow restores in order. The approved copy has one outstanding action and zero effects. The replayed copy has one receipt. The rolled-back copy retains that receipt with no remaining effect. The drill checks the actor history, edits each quarantined copy, rolls back the edit and rechecks the retained audit head. It also attempts to recover the older active copy using the later rollback head. An independent reviewer must still confirm external custody.
+
+The staging archive contains UTF-8 source and reviewed synthetic summaries. Inventory and archive creation reject binary inputs, local state directories, common private key formats, provider credentials and private report structures. Checks cover every object in JSON record streams, including renamed multi-record exports, and each document in YAML policy files. Policy mappings require unique string keys and disallow aliases. Inspect the actual diff before publication. Arbitrary prose, logs pasted into source, unrecognized field names and encoded data still require human review.
+
 ## Two-person evidence review
 
 Use only the synthetic tenants, scoped tokens and TLS client in the [runbook](runbook.md).

@@ -124,6 +124,23 @@ The native results cover disposable services with invented data. Wazuh manager a
 
 The test boundaries use [Keycloak realm import](https://www.keycloak.org/server/importExport), [OpenBao KV versioning](https://openbao.org/api-docs/secret/kv/kv-v2/), [PostgreSQL row policies](https://www.postgresql.org/docs/17/ddl-rowsecurity.html), [NetBox REST](https://netbox.readthedocs.io/en/stable/integrations/rest-api/), [OPA decisions](https://www.openpolicyagent.org/docs/rest-api), [Kubernetes audit metadata](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/), [Falco audit events](https://falco.org/docs/concepts/event-sources/plugins/kubernetes-audit/) and [Kyverno validation](https://kyverno.io/docs/policy-types/validating-policy/). Use the pinned distribution list when comparing versions. The download step for the Falco plugin obtains an anonymous read token for the public registry and verifies the layer digest.
 
+## Concurrent metrics reads
+
+The bearer API groups up to 16 waiting metrics calls for the same tenant in one transaction. Each group verifies the full history and computes a fresh result. The API authenticates and rate limits each caller before admission. It checks tenant, token expiry, logout and current role membership again inside the transaction. Each successful caller gets a separate audit tag binding the caller, query and result. A write or verification failure withholds all results from that group. This grouping runs within one process and retains no shared snapshot between transactions. Event volume and audit history still affect latency.
+
+After recovery, the stream exercise runs 16 authorized reads with eight concurrent clients across two tenants. It matches every response to the corresponding tenant audit row, checks distinct tags, and expects a denial for each logged-out token and each cross-tenant request. The recorded maximum covers the authorized requests in this small sample. Compare it separately from the lighter 80-request exercise. Neither measurement establishes a production latency objective.
+
+### Same-host read comparison
+
+The comparison used the unmodified exercise from [69ab04e](https://github.com/munisp/cyber-engine/commit/69ab04ee3a9372369a4c9e2a64d7ebc929d1d4d4) in two disposable copies. The second copy changed only `api.py`, `store.py`, `workflow.py` and the new `metric_reads.py` in `cyberengine`. Run `make exercise` in the previous and updated copies, reverse the order for the second pair and use the initial order for the third. Each trial makes 80 requests using eight threads across two tenants. All 480 requests succeeded.
+
+| Code | First p95 (ms) | Second p95 (ms) | Third p95 (ms) | Median of p95s (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Previous revision | 243.94 | 248.57 | 354.46 | 248.57 |
+| Updated implementation | 82.13 | 91.72 | 75.91 | 82.13 |
+
+Other staging processes shared the host. The medians summarize three small runs per version. Neither the gain nor the absolute latency should be extrapolated to a production workload. The current exercise and the larger stream drill record their own measurements separately.
+
 ## Paced API regression
 
 Run `make stream` in the core environment. This sends two concurrent synthetic inventory streams over loopback HTTPS for two minutes. It restarts the API cleanly after 3,300 and 6,650 events per tenant, checks both per-tenant row counts and ledgers at each restart, submits batches containing both a new and a duplicate record, attempts a cross-tenant submission for each tenant, compares every returned event ID to the expected set and verifies both ledgers. The batch latency includes the client round trip. Both the scorecard and release review require 400 batches of 50, at least 120 seconds, finite positive latency, exact restart counts and the isolated synthetic scope. This measures a short paced SQLite exercise. It cannot establish peak throughput or replicated durability.

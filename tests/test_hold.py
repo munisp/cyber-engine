@@ -477,6 +477,26 @@ class PreflightTests(unittest.TestCase):
         self.data[path]=original
         self.seal()
 
+    def test_rehashed_readiness_claims_require_current_synthetic_scope(self):
+        self.assert_evidence_rejected('loopback',[
+            (['readiness','scope_version'],'unverified'),(['readiness','scope_version'],None),
+            (['readiness','supplier_access_current'],1),(['readiness','supplier_access_current'],False),
+            (['readiness','unowned_assets'],['app']),(['readiness','expired_subjects'],['owner']),
+            (['readiness','approval'],'production')])
+
+    def test_rehashed_workflow_restore_and_scope_claims_are_rejected(self):
+        self.assert_evidence_rejected('loopback',[
+            (['workflow','copies',0,'receipts'],1),(['workflow','copies',1,'witnesses'],3),
+            (['workflow','copies',2,'edit_rejected'],False),(['workflow','copies',2,'head_verified'],1),
+            (['workflow','older_copy_rejected'],False),(['workflow','independent_anchor'],True),
+            (['workflow','external_effects'],False),(['recovery','pending_reconciliation'],0),
+            (['recovery','policy_matches'],False),(['recovery','receipt'],1),
+            (['local_integrations'],['production']),(['policy'],'customer approved'),
+            (['environment'],'external'),(['synthetic_profiles'],[]),(['paired_rules'],4.0),
+            (['metrics','event_bytes'],0),(['metrics','p95_seconds'],-1),
+            (['metrics','by_state','closed'],2),(['metrics','pending'],1),
+            (['production_accepted'],True)])
+
     def test_rehashed_service_claims_require_both_routes_and_actual_observations(self):
         self.assert_evidence_rejected('services',[
             (['scope'],'customer'),(['assessments','access-policy'],'pass'),
@@ -619,6 +639,7 @@ class PreflightTests(unittest.TestCase):
             for key,value in [('change','not tested'),('scheduler','ran'),('grant',403),('cases',200),
                               ('report',404),('overview',200),('command',503.0),('peer','unavailable'),
                               ('ledger_unchanged',1),('restored_grant',403),('cases_restored',False),
+                              ('metrics',200),('metrics_restored',0),
                               ('replay','accepted')]])
 
     def test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery(self):
@@ -645,6 +666,14 @@ class PreflightTests(unittest.TestCase):
             (path+['hold_edits_rejected'],1),(path+['hold_denials'],0),
             (path+['peer_expiry'],'blocked'),(path+['cross_tenant_release'],200),
             (path+['authorized_release'],1),(path+['production_accepted'],True)])
+
+    def test_resealed_metric_receipts_must_match_both_tenants(self):
+        path=['loaded_metrics']
+        self.assert_evidence_rejected('stream',[
+            (path+['verified_receipts','harbor'],7),(path+['verified_receipts','summit'],8.0),
+            (path+['revoked_denials'],0),(path+['cross_tenant_denials'],False),
+            (path+['concurrency'],1),(path+['max_ms'],0.0),(path+['max_ms'],float('nan')),
+            (path+['max_ms'],float('inf')),(path+['max_ms'],True)])
 
     def test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings(self):
         self.assert_evidence_rejected('stream',[

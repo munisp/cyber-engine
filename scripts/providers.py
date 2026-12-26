@@ -148,6 +148,7 @@ def interrupted_case(lab,api,actor,report,cases):
     api(actor,'assessment-grant',status=503)
     api(actor,'assessment-report',report,status=503)
     api('analyst','cases',status=503)
+    api('analyst','metrics',status=503)
     api('analyst','assessment-overview',status=503)
     api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
     check_peer(lab)
@@ -164,10 +165,11 @@ def interrupted_case(lab,api,actor,report,cases):
     lab.engine()
     require(api(actor,'assessment-grant')['enrollment']==plan,'grant not restored')
     require(api('analyst','cases')==cases,'case list not restored')
+    require(api('analyst','metrics')['by_state']==({'open':1} if cases else {}),'case metrics not restored')
     require(api(actor,'assessment-report',report)==dict(accepted=False,duplicate=True),'unexpected replay')
     return dict(change=change,scheduler='blocked',grant=503,report=503,cases=503,overview=503,
                 command=503,peer='disabled',ledger_unchanged=True,restored_grant=200,
-                cases_restored=True,replay='duplicate')
+                cases_restored=True,metrics=503,metrics_restored=True,replay='duplicate')
 
 
 def interrupted_scope(lab,api,actor,report):

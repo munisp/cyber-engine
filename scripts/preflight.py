@@ -32,6 +32,11 @@ def check_stream(report):
     latency=stream.pop('p95_batch_ms')
     require(type(duration) is float and math.isfinite(duration) and duration>=120 and
             type(latency) is float and math.isfinite(latency) and 0<latency<=duration*1000)
+    reads=stream.pop('loaded_metrics').copy()
+    slowest=reads.pop('max_ms',None)
+    require(type(slowest) is float and math.isfinite(slowest) and slowest>0)
+    exact(reads,dict(verified_receipts=dict(harbor=8,summit=8),revoked_denials=2,
+                     cross_tenant_denials=2,concurrency=8))
     assessed=stream.pop('loaded_assessments')
     require(type(assessed) is dict and set(assessed)=={'harbor','summit'})
     for name,verdict in [('harbor','pass'),('summit','unknown')]:
@@ -137,7 +142,7 @@ def check_providers(report):
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
         exact(row['case_fault'],dict(change='extra_binding' if verdict=='pass' else 'false_closure',
               scheduler='blocked',grant=503,report=503,cases=503,overview=503,command=503,
-              peer='disabled',ledger_unchanged=True,restored_grant=200,cases_restored=True,replay='duplicate'))
+              peer='disabled',ledger_unchanged=True,restored_grant=200,cases_restored=True,metrics=503,metrics_restored=True,replay='duplicate'))
         exact(row['scope_fault'],dict(scheduler='blocked',grant=503,report=503,command=503,
               overview=503,peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404))
         exact(row['quarantine'],dict(history_rows=1,withdrawals=2,duplicate_linked=True,
@@ -277,10 +282,36 @@ def inspect(files):
         return json.loads(files['evidence/'+name+'.json'],object_pairs_hook=unique_keys)
 
     loop = report('loopback')
-    readiness = loop['readiness']
-    require(readiness['production_ready'] is False and readiness['customer_acceptance']=='pending'
-            and readiness['environment']=='isolated' and readiness['pending']==GATES)
-    require(loop['capabilities']==16 and loop['tenants']==2 and loop['live_vendor_services']==[])
+    readiness = loop['readiness'].copy()
+    version=readiness.pop('scope_version',None)
+    require(type(version) is str and re.fullmatch('[0-9a-f]{64}',version))
+    exact(readiness,dict(production_ready=False,customer_acceptance='pending',
+                        environment='isolated',pending=GATES,supplier_access_current=True,
+                        expired_subjects=[],unowned_assets=[]))
+    require(set(loop)=={'environment','tenants','local_integrations','synthetic_profiles',
+                        'live_vendor_services','paired_rules','metrics','capabilities','policy',
+                        'workflow','recovery','business_recovery','sampled_reads','stakeholders',
+                        'readiness','release_review','assessments','custody'})
+    exact([loop['capabilities'],loop['tenants'],loop['paired_rules'],loop['live_vendor_services']],
+          [16,2,4,[]])
+    require(loop['environment']=='isolated TLS loopback' and
+            loop['policy']=='test decision, approved local effect, replay, rollback, verified close')
+    exact(loop['local_integrations'],['filesystem changes','package inventory','API','SQLite backup',
+                                      'TLS policy contract fixture'])
+    exact(loop['synthetic_profiles'],['coraza','falco','gitleaks','ingress-review','keycloak',
+          'kubernetes','netbox','pgaudit','restic','stix-match','suricata','wazuh','zeek'])
+    exact(loop['workflow'],dict(copies=[
+          dict(state=state,receipts=n,witnesses=count,edit_rejected=True,head_verified=True)
+          for state,n,count in [('approved',0,2),('applied',1,4),('rolled_back',1,5)]],
+          older_copy_rejected=True,independent_anchor=False,external_effects=0))
+    exact(loop['recovery'],dict(incident=21,operation=1,event=18,audit=45,receipt=0,revoked=0,
+                                policy_matches=True,pending_reconciliation=1))
+    metrics=loop['metrics'].copy()
+    for key in ('event_bytes','p95_seconds'):
+        value=metrics.pop(key)
+        require(type(value) is int and value>=int(key=='event_bytes'))
+    exact(metrics,dict(events=35,by_state=dict(acknowledged=1,closed=1,open=32),
+                       p1_ack_missed=0,pending=0))
     exact(loop['release_review'],dict(examined_locally=len(GATES),production_accepted=0,
             stale_replay=409,other_tenant='unreviewed',release='held'))
     recovery=loop['business_recovery'].copy()

@@ -26,6 +26,14 @@ The supported test contracts are implemented in cyberengine/collect.py and illus
 4. The reviewer verifies follow-up evidence or explicitly documents an approved change. The owner closes verified cases. A patch receipt alone is insufficient. A custodian can retrieve case evidence and audit receipts, place a tenant-wide hold or explicitly prune unreferenced events beyond the configured retention period.
 5. For the encrypted recovery exercise, scripts/exercise.py calls snapshot with the tenant and new file path, then recover with the independent head value and a new quarantine directory. Preserve a trusted copy of the head and encryption keys separately. The restored database and policy are restricted local plaintext. Compare policy, reconcile outstanding actions, revalidate credentials and obtain release authority before resuming any service. No restored worker is started.
 
+### Workflow integrity stop
+
+Each proposal binds the tenant, scope revision, case, target asset, action, requester, operation ID and expiry. Before dispatch the API checks the authenticated history and checks the three distinct roles. It rechecks membership and expiry after the policy decision. Each change to the operation or local receipt commits together with a tenant audit entry covering the complete ordered register. A retry can reconcile an existing receipt only within its original authority.
+
+If the register or audit chain cannot be verified, stop dispatch and keep the affected database, its keys and an independently retained audit head in quarantine. A 503 does not establish that the action failed. Compare against a separately verified snapshot before retrying. A case-only integrity fault still permits an owner to roll back a local action and a reviewer to check the local gate when the workflow and audit chain verify. Neither operation repairs the case.
+
+Older databases containing workflow history without these receipts require independent review. Do not create replacement receipts, transfer old approvals or delete the affected rows to resume service. For this isolated exercise, preserve the old state separately and start a fresh synthetic tenant store with new proposals and approvals. A migration of historical approvals has not been qualified.
+
 ## Event retention and recovery
 
 Only a custodian can set or clear a tenant hold with `POST /v1/{tenant}/hold`. Send `{"enabled":true}` to set it. Release requires an explicit false value. To prune eligible events, send `{"enabled":true}` to `POST /v1/{tenant}/expire` without query parameters. These commands are separate. Hold release never triggers automatic pruning. The per-tenant retention period must be a positive integer in days.

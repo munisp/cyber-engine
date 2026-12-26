@@ -147,11 +147,14 @@ test_rehashed_journal_damage_claims (tests.test_hold.PreflightTests.test_rehashe
 test_rehashed_member_scope_and_coverage (tests.test_hold.PreflightTests.test_rehashed_member_scope_and_coverage) ... ok
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
 test_rehashed_queue_claims (tests.test_hold.PreflightTests.test_rehashed_queue_claims) ... ok
+test_rehashed_readiness_claims_require_current_synthetic_scope (tests.test_hold.PreflightTests.test_rehashed_readiness_claims_require_current_synthetic_scope) ... ok
 test_rehashed_restart_and_reader_claims (tests.test_hold.PreflightTests.test_rehashed_restart_and_reader_claims) ... ok
 test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery (tests.test_hold.PreflightTests.test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery) ... ok
 test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_search_claims_are_rejected) ... ok
 test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.test_hold.PreflightTests.test_rehashed_service_claims_require_both_routes_and_actual_observations) ... ok
+test_rehashed_workflow_restore_and_scope_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_workflow_restore_and_scope_claims_are_rejected) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
+test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
 test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
@@ -172,6 +175,12 @@ test_openreports (tests.test_integrations.Receipts.test_openreports) ... ok
 test_packet_marker (tests.test_integrations.Receipts.test_packet_marker) ... ok
 test_projection (tests.test_integrations.Receipts.test_projection) ... ok
 test_sbom_file_is_not_a_versioned_dependency (tests.test_integrations.Receipts.test_sbom_file_is_not_a_versioned_dependency) ... ok
+test_changed_role_in_queue_is_not_grandfathered (tests.test_metric_reads.MetricReadTests.test_changed_role_in_queue_is_not_grandfathered) ... ok
+test_commit_failure_never_returns_an_unwitnessed_read (tests.test_metric_reads.MetricReadTests.test_commit_failure_never_returns_an_unwitnessed_read) ... ok
+test_logout_expiry_and_wrong_tenant_deny_only_the_affected_callers (tests.test_metric_reads.MetricReadTests.test_logout_expiry_and_wrong_tenant_deny_only_the_affected_callers) ... ok
+test_mixed_roles_receive_only_their_own_receipt (tests.test_metric_reads.MetricReadTests.test_mixed_roles_receive_only_their_own_receipt) ... ok
+test_new_transaction_detects_interior_audit_edit_without_head_change (tests.test_metric_reads.MetricReadTests.test_new_transaction_detects_interior_audit_edit_without_head_change) ... ok
+test_overlapping_reads_are_bounded_and_individually_witnessed (tests.test_metric_reads.MetricReadTests.test_overlapping_reads_are_bounded_and_individually_witnessed) ... ok
 test_only_the_selected_private_fixture_can_reach_import (tests.test_misp_reader.MispReaderTests.test_only_the_selected_private_fixture_can_reach_import) ... ok
 test_reader_binding_does_not_coerce_permissions_or_accept_reused_keys (tests.test_misp_reader.MispReaderTests.test_reader_binding_does_not_coerce_permissions_or_accept_reused_keys) ... ok
 test_sibling_denial_must_be_specific_and_contain_no_export (tests.test_misp_reader.MispReaderTests.test_sibling_denial_must_be_specific_and_contain_no_export) ... ok
@@ -219,9 +228,11 @@ test_matches_qualified_names_without_import (tests.test_regression_inventory.Reg
 test_new_or_shadowed_test_invalidates_old_record (tests.test_regression_inventory.RegressionEvidence.test_new_or_shadowed_test_invalidates_old_record) ... ok
 test_activation_uses_exact_verified_snapshot (tests.test_release.SignedRelease.test_activation_uses_exact_verified_snapshot) ... ok
 test_archive_signing_does_not_reopen_output (tests.test_release.SignedRelease.test_archive_signing_does_not_reopen_output) ... ok
+test_every_export_record_is_checked_before_packaging (tests.test_release.SignedRelease.test_every_export_record_is_checked_before_packaging) ... ok
 test_existing_wrong_or_linked_artifact_cannot_be_selected (tests.test_release.SignedRelease.test_existing_wrong_or_linked_artifact_cannot_be_selected) ... ok
 test_force_added_queue_material_stops_inventory (tests.test_release.SignedRelease.test_force_added_queue_material_stops_inventory) ... ok
 test_interrupted_activation_preserves_prior_selection_and_retries (tests.test_release.SignedRelease.test_interrupted_activation_preserves_prior_selection_and_retries) ... ok
+test_private_configuration_and_key_material_block_build (tests.test_release.SignedRelease.test_private_configuration_and_key_material_block_build) ... ok
 test_private_delivery_state_cannot_be_packaged (tests.test_release.SignedRelease.test_private_delivery_state_cannot_be_packaged) ... ok
 test_private_review_and_audit_metadata_do_not_enter_archives (tests.test_release.SignedRelease.test_private_review_and_audit_metadata_do_not_enter_archives) ... ok
 test_provider_authentication_documents_are_private (tests.test_release.SignedRelease.test_provider_authentication_documents_are_private) ... ok
@@ -332,8 +343,16 @@ test_register_edit_detected (tests.test_stakeholders.Stakeholders.test_register_
 test_revoke_restart_and_reapproval (tests.test_stakeholders.Stakeholders.test_revoke_restart_and_reapproval) ... ok
 test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_superseded_and_deleted_retest) ... ok
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
+test_all_workflow_columns_and_receipt_removal_are_checked (tests.test_workflow_integrity.WorkflowIntegrity.test_all_workflow_columns_and_receipt_removal_are_checked) ... ok
+test_approval_does_not_transfer_to_another_asset (tests.test_workflow_integrity.WorkflowIntegrity.test_approval_does_not_transfer_to_another_asset) ... ok
+test_interruption_before_receipt_is_atomic_and_restore_keeps_scope (tests.test_workflow_integrity.WorkflowIntegrity.test_interruption_before_receipt_is_atomic_and_restore_keeps_scope) ... ok
+test_owner_expiry_while_waiting_for_policy_prevents_effect (tests.test_workflow_integrity.WorkflowIntegrity.test_owner_expiry_while_waiting_for_policy_prevents_effect) ... ok
+test_requester_expiry_prevents_approval (tests.test_workflow_integrity.WorkflowIntegrity.test_requester_expiry_prevents_approval) ... ok
+test_rollback_receipt_cannot_be_reactivated (tests.test_workflow_integrity.WorkflowIntegrity.test_rollback_receipt_cannot_be_reactivated) ... ok
+test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_integrity.WorkflowIntegrity.test_unsigned_approval_cannot_reach_local_effect_or_backup) ... ok
+test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 334 tests in 47.168s
+Ran 353 tests in 58.963s
 
 OK
