@@ -84,7 +84,10 @@ def check_providers(report):
                 row['review_cases']==int(verdict!='pass'))
     misp = checks['misp']['provider']
     require(set(misp)=={'attribute_readback','core_server','empty_results','imported','metadata_source',
-                        'module','unauthenticated','version'})
+                        'module','unauthenticated','version','reader'})
+    reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=2,
+                restarts=1,unchanged=True,revoked='denied',setup_control=200)
+    require(json.dumps(misp['reader'],sort_keys=True)==json.dumps(reader,sort_keys=True))
     require(misp['metadata_source']=='MISP Core' and integers([misp['imported'],misp['empty_results']]))
     require(misp['core_server'] is True and misp['attribute_readback'] is True and
             misp['version']=='3.0.2' and misp['unauthenticated']=='denied' and
@@ -105,7 +108,11 @@ def check_providers(report):
     require(indexer['agent'] is False and indexer['manager'] is False and
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
-    require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data','workloads'})
+    require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
+                           'workloads','isolation'})
+    scope=dict(restarts=1,scoped_reads=2,namespace_denials=2,name_denials=2,list_denials=2,nodes=0,
+               retired=403,revision_preserved=True,replacement_rejected=True)
+    require(json.dumps(restore['isolation'],sort_keys=True)==json.dumps(scope,sort_keys=True))
     require(integers(restore[k] for k in ('crds','workloads','list_denied','other_resource')))
     require(restore['controller'] is False and restore['restored_data'] is False and
             restore['phase']=='unreported' and restore['crds']==13 and restore['workloads']==0 and

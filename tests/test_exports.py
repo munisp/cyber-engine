@@ -113,3 +113,42 @@ class ExportTests(unittest.TestCase):
                        dict(metadata=dict(creationTimestamp=utc(self.at+1)))]:
             with self.assertRaises(ValueError):
                 project('restore-report','backup',raw|fields,self.at,digest('plan'))
+
+    def test_restore_suboperations_and_hooks(self):
+        key='restore-report'
+        raw=self.inputs[key][1]
+        good=dict(phase='Completed',errors=0,warnings=0,completionTimestamp=utc(self.at))
+        counters=dict(restoreItemOperationsAttempted=2,restoreItemOperationsCompleted=2,
+                      restoreItemOperationsFailed=0)
+        def check(state,fields):
+            self.check(key,state,raw|dict(status=good|fields))
+        check('pass',counters|dict(hookStatus=dict(hooksAttempted=1,hooksFailed=0),
+                                   progress=dict(totalItems=2,itemsRestored=2)))
+        check('fail',dict(hookStatus=dict(hooksAttempted=1,hooksFailed=1)))
+        for fields in [dict(restoreItemOperationsAttempted=3),dict(restoreItemOperationsCompleted=2),
+                       counters|dict(restoreItemOperationsCompleted=1),
+                       dict(restoreItemOperationsAttempted=1,restoreItemOperationsCompleted=1),
+                       dict(hookStatus=dict(hooksAttempted=1)),dict(progress={}),
+                       dict(progress=dict(itemsRestored=1,totalItems=2)),
+                       dict(progress=dict(itemsRestored=0,totalItems=0))]:
+            with self.subTest(fields=fields):
+                check('unknown',fields)
+        for fields in [dict(restoreItemOperationsAttempted=True),dict(restoreItemOperationsCompleted=-1),
+                       dict(hookStatus=dict(hooksFailed=False)),dict(progress=dict(itemsRestored='1')),
+                       dict(progress=None),dict(hookStatus=[])]:
+            with self.subTest(fields=fields),self.assertRaises(ValueError):
+                check('pass',fields)
+
+    def test_restore_clock_order_including_subseconds(self):
+        key='restore-report'
+        raw=self.inputs[key][1]
+        base=utc(self.at-10)[:-1]
+        status=dict(phase='Completed',completionTimestamp=base+'.400Z',startTimestamp=base+'.300Z',
+                    errors=0,warnings=0)
+        def check(created,updates):
+            self.check(key,'pass',raw|dict(metadata=dict(creationTimestamp=created),status=status|updates))
+        check(base+'.200Z',{})
+        for created,updates in [(base+'.350Z',{}),(base+'.100Z',dict(startTimestamp=base+'.401Z')),
+                                (utc(self.at+2),{}),(False,{}),(base+'.100Z',dict(startTimestamp=''))]:
+            with self.subTest(created=created),self.assertRaises(ValueError):
+                check(created,updates)

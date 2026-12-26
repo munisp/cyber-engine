@@ -12,6 +12,17 @@
         "imported": 1,
         "metadata_source": "MISP Core",
         "module": "mispjson",
+        "reader": {
+          "distinct_key": true,
+          "lifetime_seconds": 300,
+          "loopback_only": true,
+          "read_only": true,
+          "reads": 2,
+          "restarts": 1,
+          "revoked": "denied",
+          "setup_control": 200,
+          "unchanged": true
+        },
         "unauthenticated": "denied",
         "version": "3.0.2"
       },
@@ -114,6 +125,17 @@
       "provider": {
         "controller": false,
         "crds": 13,
+        "isolation": {
+          "list_denials": 2,
+          "name_denials": 2,
+          "namespace_denials": 2,
+          "nodes": 0,
+          "replacement_rejected": true,
+          "restarts": 1,
+          "retired": 403,
+          "revision_preserved": true,
+          "scoped_reads": 2
+        },
         "list_denied": 403,
         "other_resource": 403,
         "phase": "unreported",

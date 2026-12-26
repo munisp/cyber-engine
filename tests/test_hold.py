@@ -315,6 +315,24 @@ class PreflightTests(unittest.TestCase):
             with self.subTest(name=name),self.assertRaises(ValueError):
                 inspect(self.data)
 
+    def test_rehashed_restart_and_reader_claims(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        original=self.data[path]
+        changes={'misp':('reader',dict(distinct_key=False,loopback_only=1,read_only=False,
+                lifetime_seconds=0,reads=1,restarts=0,unchanged=False,revoked='allowed',setup_control=403)),
+                 'velero':('isolation',dict(restarts=False,scoped_reads=1,namespace_denials=0,
+                name_denials=1,list_denials=0,nodes=False,retired=200,revision_preserved=1,
+                replacement_rejected=False))}
+        for name,(section,fields) in changes.items():
+            for field,value in fields.items():
+                report=json.loads(original)
+                report['checks'][name]['provider'][section][field]=value
+                self.data[path]=json.dumps(report).encode()
+                self.seal()
+                with self.subTest(provider=name,field=field),self.assertRaises(ValueError):
+                    inspect(self.data)
+
     def test_indexer_evidence_after_rehash(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'

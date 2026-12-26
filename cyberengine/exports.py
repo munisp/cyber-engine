@@ -1,4 +1,5 @@
 """Evaluate selected provider metadata only. Never resolve references or evaluate patterns."""
+from datetime import datetime
 import re
 from uuid import UUID
 
@@ -53,20 +54,48 @@ def restore(raw,original_time):
     status = raw.get('status',{})
     if type(status) is not dict:
         raise ValueError('Invalid restore status')
-    stamp = original_time(status.get('completionTimestamp') or status.get('startTimestamp') or
-                          raw['metadata']['creationTimestamp'])
-    if status.get('startTimestamp') and original_time(status['startTimestamp'])>stamp:
+    meta=raw.get('metadata',{})
+    if type(meta) is not dict:
+        raise ValueError('Invalid restore metadata')
+    times=[meta.get('creationTimestamp'),status.get('startTimestamp'),
+           status.get('completionTimestamp')]
+    present=[v for v in times if v is not None]
+    if not present or any(type(v) is not str or not v for v in present):
+        raise ValueError('Invalid restore clock')
+    stamps=[original_time(v) for v in present]
+    precise=[datetime.fromisoformat(v) for v in present]
+    if precise!=sorted(precise):
         raise ValueError('Invalid restore interval')
+    stamp=stamps[-1]
     if status.get('phase') in ('PartiallyFailed','Failed','FailedValidation') or (
             status.get('failureReason') or status.get('validationErrors')):
         return 'fail',stamp
     if status.get('phase')!='Completed' or not status.get('completionTimestamp'):
         return 'unknown',stamp
-    for field in ('errors','warnings','restoreItemOperationsFailed'):
-        if field in status and (type(status[field]) is not int or status[field]<0):
-            raise ValueError('Invalid restore count')
-    if status.get('errors') or status.get('restoreItemOperationsFailed'):
+    hooks=status.get('hookStatus',{})
+    progress=status.get('progress',{})
+    groups=[(status,('errors','warnings','restoreItemOperationsAttempted','restoreItemOperationsCompleted',
+                     'restoreItemOperationsFailed')),
+            (hooks,('hooksAttempted','hooksFailed')),(progress,('totalItems','itemsRestored'))]
+    for counts,fields in groups:
+        if type(counts) is not dict:
+            raise ValueError('Invalid restore details')
+        for field in fields:
+            if field in counts and (type(counts[field]) is not int or counts[field]<0):
+                raise ValueError('Invalid restore count')
+    if status.get('errors') or status.get('restoreItemOperationsFailed') or hooks.get('hooksFailed'):
         return 'fail',stamp
     if status.get('errors')!=0 or status.get('warnings')!=0:
+        return 'unknown',stamp
+    # Optional counters may be omitted. Partial or inconsistent evidence cannot
+    # establish success, even if a producer marked the phase Completed.
+    attempted=status.get('restoreItemOperationsAttempted')
+    completed=status.get('restoreItemOperationsCompleted')
+    if attempted!=completed or (attempted and 'restoreItemOperationsFailed' not in status):
+        return 'unknown',stamp
+    if 'hookStatus' in status and not {'hooksAttempted','hooksFailed'}<=hooks.keys():
+        return 'unknown',stamp
+    if 'progress' in status and (not progress.get('totalItems') or
+                                 progress.get('itemsRestored')!=progress['totalItems']):
         return 'unknown',stamp
     return 'pass',stamp

@@ -56,9 +56,9 @@ The provider drill creates a separate, expiring plan per integration. Each owner
 | Local connection | Observed synthetic evidence | Boundary |
 |---|---|---|
 | Wazuh Indexer 4.14.12, engine 2.19.8 | Read one of two synthetic SCA documents per tenant through separate certificate roles. Repeat after restart, revoke one role and recheck the other. The authorized failed report opens a case. | The dedicated node loads the security, job scheduler and index management plugins. No manager or endpoint agent. |
-| MISP Core 3.0.2, MariaDB, Redis and MISP Modules 3.1.10 | Initialize a private schema and one synthetic event. Read its attribute after switching the key to read-only. The isolated mispjson module preserves the disabled detection flag. An empty import yields no results. | Only the JSON importer is loaded. The test uses the PHP development server, no sharing, jobs or feed synchronization. |
+| MISP Core 3.0.2, MariaDB, Redis and MISP Modules 3.1.10 | Initialize a private schema and one synthetic event. Issue a separate read-only key, read the same attribute across a PHP restart and revoke the reader. The isolated mispjson module preserves the disabled detection flag. An empty import yields no results. | Only the JSON importer is loaded. The test uses the PHP development server, no sharing, jobs or feed synchronization. |
 | OpenCTI 7.261224.0, RabbitMQ, Redis, Wazuh Indexer and VersityGW | Create two synthetic indicators through GraphQL. Verify one lifecycle against the authorized document and exclude the other. Require TLS, field filtering and reader withdrawal. | An administrator seeds and checks fixtures. The assessment reader uses a dedicated Indexer role. No claim of GraphQL marking or sharing-policy enforcement. The Node startup guard restricts TCP listeners and destinations. No enrichment, detection or threat attribution. |
-| Velero CLI 1.19.0, Kubernetes API server and etcd | Install 13 Velero CRDs, create a Restore referencing an absent synthetic backup and read it through a named-resource role. Deny listing and a different object. Record the missing phase as unknown. | No nodes or workloads. No controller was launched in this check. The status cannot demonstrate recovery. |
+| Velero CLI 1.19.0, Kubernetes API server and etcd | Install 13 Velero CRDs, create a Restore referencing an absent synthetic backup and read it through a named-resource role. Check the same revision before and after restarting etcd and the API. Deny other names, other namespaces and lists. Reject a same-name replacement and withdraw access. | No nodes or workloads. No controller was launched in this check. The status cannot demonstrate recovery. |
 
 ### Wazuh Indexer access checks
 
@@ -75,6 +75,20 @@ A separate disposable node authenticates the application over TLS using a genera
 Setup verifies that two distinct indicators with names and patterns exist. The grant is checked before provisioning read access and again before the approved read. A different client certificate can fetch one exact internal ID in the pinned first-generation domain-object index. A second ID must be hidden and search forbidden. The eight fields are internal and standard IDs, entity type, creation and modification times, validity bounds and revocation. The drill checks those values against the seeded GraphQL record. Only the STIX 2.1 lifecycle projection enters the signed queue. A missing field, different generation or unexpected field stops the exercise. Role removal must produce 403 on the previously successful read.
 
 This is an isolated compatibility check with one operator. Customer ingestion remains unapproved. Direct Indexer access does not evaluate GraphQL sharing restrictions. A governed feed, independent operator review, permission rotation and longer recovery testing remain pending.
+
+### MISP reader and import
+
+The local setup account creates a synthetic event and requests a second key through the MISP advanced key API. The drill checks the returned read-only flag, loopback IP restriction, five-minute expiration and distinct key material. It clears cookies between requests. An anonymous request must fail on each side of a PHP server restart. The authorized reads must agree on the selected UUID, provider time, flags and import fields. After revocation the read must fail while a setup control read still succeeds. MariaDB and Redis stay running. Both keys belong to the same synthetic user. The drill checks the configured read-only flag without attempting a write as the reader.
+
+Only the five fields required by the isolated JSON importer reach that module. The signed report contains UUID, timestamp, deletion and detection flags. The API receives the assessment projection. The disabled detection flag opens a review.
+
+### Velero evidence continuity
+
+The initializer creates three synthetic objects. One shares the approved name in another namespace and another has a different name in the approved namespace. The reader has only named get permission. Setup verifies that the excluded records exist. The reader must be denied both and must be unable to list the collection before and after a controlled API and etcd restart on retained data.
+
+The drill pins the UID, resource version and creation time from initialization. The CLI result must also match the expected kind, API version, namespace, name and backup. A changed revision requires a new review. The initializer then replaces the disposable object using deletion preconditions. The named role can read the replacement but the collector rejects its new UID. Removing the role binding must return 403 for the still-existing object.
+
+Only the original creation time, kind and API version travel in the signed pending report. The local pin lasts for this exercise and has no independent custody. The API stores the original observation as unknown. No controller, node, pod or restored data participates.
 
 ### Delivery and review
 

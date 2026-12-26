@@ -53,3 +53,38 @@ assert.throws(() => net.connect({host:'example.invalid',port:1}), /Loopback requ
 """
         subprocess.run(['node','--require','./scripts/provider-loopback.cjs','-e',source],
                        check=True,timeout=10)
+
+
+class PinnedRestoreTests(unittest.TestCase):
+    def setUp(self):
+        self.pin=dict(creationTimestamp='2026-12-01T00:00:00Z',resourceVersion='123',
+                      uid='00000000-0000-4000-8000-000000000001')
+        self.record=dict(kind='Restore',apiVersion='velero.io/v1',
+                         metadata=self.pin|dict(name='review',namespace='default',
+                                                annotations={'note':'excluded'}),
+                         spec=dict(backupName='absent-synthetic-backup'))
+
+    def test_pending_projection_keeps_only_creation_time(self):
+        from scripts.restore_service import pending
+        self.assertEqual(pending(self.record,self.pin),dict(kind='Restore',apiVersion='velero.io/v1',
+                         metadata=dict(creationTimestamp='2026-12-01T00:00:00Z')))
+
+    def test_restore_name_cannot_authorize_another_object_or_revision(self):
+        from scripts.restore_service import pending
+        for field,value in [('uid','00000000-0000-4000-8000-000000000002'),('name','other'),
+                            ('namespace','summit'),('creationTimestamp','2026-12-02T00:00:00Z'),
+                            ('resourceVersion','124'),('deletionTimestamp','2026-12-03T00:00:00Z')]:
+            with self.subTest(field=field),self.assertRaises(RuntimeError):
+                pending(self.record|dict(metadata=self.record['metadata']|{field:value}),self.pin)
+        for fields in [dict(spec=dict(backupName='other')),dict(kind='Backup'),dict(apiVersion='v1'),
+                       dict(status=dict(phase='Completed')),dict(status=dict(warnings=2))]:
+            with self.assertRaises(RuntimeError):
+                pending(self.record|fields,self.pin)
+
+    def test_revoked_before_fixture_or_database_access(self):
+        from scripts import misp_service,restore_service
+        def revoked():
+            raise PermissionError('revoked')
+        for service in (misp_service,restore_service):
+            with self.assertRaises(PermissionError):
+                service.observe(None,None,revoked)

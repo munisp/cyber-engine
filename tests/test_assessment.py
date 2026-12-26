@@ -284,3 +284,21 @@ class ScanSuite(unittest.TestCase):
         with httpx.Client(base_url='https://127.0.0.1',transport=httpx.MockTransport(get_only)) as client:
             with self.assertRaises(ValueError):
                 relay(client,'harbor',a,'access-policy','app',secret,f)
+
+    def test_completed_restore_with_partial_evidence_stays_under_review(self):
+        from tests.test_exports import utc
+        plan=self.enroll([('restore-report','backup')])
+        stamp=now()
+        for offset,done,expected in [(3,1,'unknown'),(2,2,'pass')]:
+            status=dict(phase='Completed',completionTimestamp=utc(stamp-offset),errors=0,warnings=0,
+                        restoreItemOperationsAttempted=2,restoreItemOperationsCompleted=done,
+                        restoreItemOperationsFailed=0)
+            raw=dict(kind='Restore',apiVersion='velero.io/v1',status=status)
+            record=project('restore-report','backup',raw,stamp,plan)
+            self.request('backup','assessment-report',record)
+            result,=self.run_due(plan)
+            self.assertEqual(result['result'],expected)
+            self.assertEqual(len(self.cases()),1)
+        self.assertEqual(self.cases('summit'),[])
+        self.act(plan,'revoke')
+        self.request('backup','assessment-report',record,404)
