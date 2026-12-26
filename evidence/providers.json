@@ -113,13 +113,29 @@
           "lost_reservation",
           "invented_receipt",
           "changed_duplicate",
-          "lost_database"
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
         "restored_sequence": 2,
-        "revoked_before_read": true
+        "review_denials": [
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ],
+        "revoked_before_read": true,
+        "seal_denials": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ]
       }
     },
     "opencti": {
@@ -237,13 +253,29 @@
           "lost_reservation",
           "invented_receipt",
           "changed_duplicate",
-          "lost_database"
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
         "restored_sequence": 2,
-        "revoked_before_read": true
+        "review_denials": [
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ],
+        "revoked_before_read": true,
+        "seal_denials": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ]
       }
     },
     "velero": {
@@ -354,13 +386,29 @@
           "lost_reservation",
           "invented_receipt",
           "changed_duplicate",
-          "lost_database"
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
         "restored_sequence": 2,
-        "revoked_before_read": true
+        "review_denials": [
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ],
+        "revoked_before_read": true,
+        "seal_denials": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ]
       }
     },
     "wazuh": {
@@ -469,13 +517,29 @@
           "lost_reservation",
           "invented_receipt",
           "changed_duplicate",
-          "lost_database"
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
         "restored_receipt": true,
         "restored_sequence": 2,
-        "revoked_before_read": true
+        "review_denials": [
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ],
+        "revoked_before_read": true,
+        "seal_denials": [
+          "lost_reservation",
+          "invented_receipt",
+          "changed_duplicate",
+          "lost_database",
+          "invalidated_cursor",
+          "changed_identity"
+        ]
       }
     }
   },

@@ -16,6 +16,8 @@ from cyberengine.stage import issue,write_private
 from cyberengine.store import canonical,digest,load,now,txn,verify
 from scripts import queue_custody as custody
 from scripts.lab import Lab,require,wait
+from scripts.receipt_review import reconcile
+from scripts.review_delivery import compare
 from scripts.signed_queue import GENESIS,JournalChanged,step
 
 TENANTS=('harbor','summit')
@@ -107,7 +109,11 @@ class Source:
         expected=custody.save(path,backup)
         raw=path.read_bytes()
         require(b'omit-this-local-value' not in raw and self.token.read_bytes() not in raw,'raw value retained')
-        return (json.loads(raw),expected)
+        restored=json.loads(raw)
+        decision=compare(load(self.lab.path),self.binding,self.public,self.second,
+                         restored,expected,self.state,pending=pending)
+        require(decision['acknowledged_rows']==len(self.packets)-int(pending),'checkpoint mismatch')
+        return (restored,expected)
 
     def restore(self,archive):
         self.state.rename(self.folder/'quarantine')
@@ -200,6 +206,38 @@ def isolate_damage(blocked,peer,archive):
                 peer_rows=peer_count,delivery_blocked=True,seal_blocked=True)
 
 
+def review_after_withdrawal(cfg,feed,peer,archive):
+    """Change only the identity marker in a stopped copy, keeping all SQL rows intact."""
+    manifest=archive[0]['body']['manifest']
+    def compare_archive(folder):
+        return compare(cfg,feed.binding,feed.public,feed.second,*archive,folder)
+    isolated=feed.folder/'swapped'
+    isolated.mkdir(mode=0o700)
+    write_private(isolated/'journal.id',(peer.state/'journal.id').read_bytes())
+    with closing(sqlite3.connect((feed.state/'delivery.sqlite').as_uri()+'?mode=ro',uri=True)) as src, \
+            closing(sqlite3.connect(isolated/'delivery.sqlite')) as dst:
+        src.backup(dst)
+    def review(folder):
+        return reconcile(cfg,feed.binding,feed.public,folder,len(feed.packets),feed.prev)
+    rejected=[]
+    for label,operation in [
+        ('review',lambda:review(isolated)),
+        ('compare',lambda:compare_archive(isolated)),
+        ('seal',lambda:custody.seal(cfg,feed.binding,feed.public,manifest,isolated,feed.custodian)),
+    ]:
+        try:
+            operation()
+        except JournalChanged:
+            rejected.append(label)
+        else:
+            raise RuntimeError('mismatched tenant marker accepted')
+    count=review(feed.state)
+    require(count==2*HALF,'missing receipts after withdrawal')
+    result=compare_archive(feed.state)
+    require(result['matched_rows']==count,'archive comparison')
+    return dict(swapped_marker_denials=rejected,original_receipts=count,archive_match=result)
+
+
 def exercise(lab):
     lab.engine()
     lab.client.base_url=lab.api
@@ -240,6 +278,7 @@ def exercise(lab):
         records=custody.confirm(cfg,feed.binding,feed.public,feed.second,*archive)
         stats[feed.tenant]=dict(restored_next=cursors[i],ordered_rows=feed.check_history(),
             interruption=feed.recovery,assessments=feed.drain,
+            offline_review=review_after_withdrawal(cfg,feed,feeds[1-i],archive),
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,
             revoked_before_read=True,post_revocation_review='metadata only')
     return dict(scope='isolated synthetic HTTPS',api_restarts=1,tenants=stats,journal_damage=incident,production='held',

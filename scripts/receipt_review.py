@@ -1,12 +1,9 @@
 """Offline custodian check of one stopped synthetic relay against its local tenant ledger."""
-from contextlib import closing
 import json
-import os
-import sqlite3
 
 from cyberengine.store import digest,txn,verify
 from cyberengine.types import Observation
-from scripts.signed_queue import GENESIS,POLICIES,SUPPORTED,check,private
+from scripts.signed_queue import GENESIS,POLICIES,SUPPORTED,check,review_journal
 
 
 def reconcile(cfg,binding,public,state,expected_count,expected_head):
@@ -15,12 +12,7 @@ def reconcile(cfg,binding,public,state,expected_count,expected_head):
     check(control in SUPPORTED and asset in POLICIES[control]['assets'])
     check(type(expected_count) is int and expected_count>0 and len(public)==32)
     scope=digest([binding,public.hex(),POLICIES[control]])
-    private(state)
-    path=state/'delivery.sqlite'
-    check(path.is_file() and not path.is_symlink() and path.stat().st_nlink==1)
-    meta=path.stat()
-    check(meta.st_uid==os.geteuid() and not meta.st_mode & 0o077)
-    with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as journal:
+    with review_journal(state) as journal:
         records=journal.execute('SELECT * FROM delivery ORDER BY seq')
         return validate(cfg,binding,scope,records,expected_count,expected_head)
 
@@ -36,12 +28,17 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
         if pending:
             target=db.execute('SELECT targets FROM plan WHERE id=?',(plan,)).fetchone()
             check(target and [control,asset] in json.loads(target[0]))
-            if anchor is not None:
-                check(type(anchor) is str and db.execute(
-                    'SELECT 1 FROM audit WHERE tag=?',(anchor,)).fetchone())
-            else:
+            if anchor is None:
                 anchor=head
+            check(type(anchor) is str)
+            point=db.execute('SELECT seq FROM audit WHERE tag=?',(anchor,)).fetchone()
+            check(point is not None)
             witness=None
+        # Resolve original acceptance and exact journal receipts in one ordered
+        # audit scan. Duplicate acknowledgements cannot replace first acceptance.
+        originals=set()
+        required={}
+        tail_refs=()
         total=db.execute('''SELECT count(*) FROM report_history
             WHERE plan=? AND control=? AND asset=?''',(plan,control,asset)).fetchone()[0]
         check(total==expected_count or (pending and total==expected_count-1))
@@ -63,22 +60,30 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
             check(stored is not None)
             data=json.loads(stored[0])
             check(observation==digest(data))
+            model=Observation.model_validate(data).model_dump()
+            accepted,replay=[digest([{},model,dict(accepted=not dup,duplicate=dup)])
+                             for dup in (False,True)]
+            originals.add(accepted)
             if tail:
-                # Record the last server-side acknowledgement as evidence only.
-                # Never insert a synthetic receipt in the worker journal.
-                model=Observation.model_validate(data).model_dump()
-                refs=[digest([{},model,dict(accepted=not dup,duplicate=dup)]) for dup in (False,True)]
-                latest=db.execute('''SELECT tag FROM audit WHERE verb='assessment-report'
-                    AND ref IN (?,?) ORDER BY seq DESC LIMIT 1''',refs).fetchone()
-                check(latest and db.execute('''SELECT count(*) FROM audit WHERE verb='assessment-report'
-                    AND ref=?''',(refs[0],)).fetchone()[0]==1)
-                witness=latest[0]
-                continue
-            receipt=dict(accepted=not duplicate,duplicate=bool(duplicate))
-            ref=digest([{},Observation.model_validate(data).model_dump(),receipt])
-            matches=db.execute("""SELECT count(*) FROM audit WHERE tag=? AND ref=?
-                AND verb='assessment-report'""",(tag,ref)).fetchone()[0]
-            check(matches==1)
+                tail_refs=(accepted,replay)
+            else:
+                check(tag not in required)
+                required[tag]=(replay if duplicate else accepted,accepted)
+        waiting=originals.copy()
+        for seq,tag,ref in db.execute("""SELECT seq,tag,ref FROM audit
+                                       WHERE verb='assessment-report' ORDER BY seq"""):
+            if ref in originals:
+                check(ref in waiting)
+                waiting.remove(ref)
+            if tag in required:
+                expected,original=required.pop(tag)
+                check(expected==ref and original not in waiting)
+                if pending:
+                    check(seq<=point[0])
+            if ref in tail_refs:
+                check(seq<=point[0] and tail_refs[0] not in waiting)
+                witness=tag
+        check(not waiting and not required)
     check(count==expected_count and previous==expected_head)
     if pending:
         return dict(anchor=anchor,server_receipt=witness,

@@ -150,8 +150,11 @@ def check_providers(report):
         exact(row['enrollment_check'],dict(signed_replay='duplicate',prior_rejected=['plain','signed'],
                                            new_rows=0,revoked_before_read=True))
         queue=row['signed_queue']
-        require(queue.get('journal_rejections')==['lost_reservation','invented_receipt','changed_duplicate','lost_database'])
-        require(set(queue)=={'journal_rejections','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
+        drained=['changed_duplicate','lost_database','invalidated_cursor','changed_identity']
+        damaged=['lost_reservation','invented_receipt',*drained]
+        require(queue.get('journal_rejections')==damaged and queue.get('seal_denials')==damaged
+                and queue.get('review_denials')==drained)
+        require(set(queue)=={'journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
         stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True),
                 dict(child_exit=74,server='committed',history_rows=1,pending_preserved=True)]
@@ -212,7 +215,9 @@ def check_providers(report):
 
 def check_custody(report):
     # Keep this expectation independent of the drill and distinguish 1 from true.
-    tenant=dict(restored_next=33,ordered_rows=64,verified_receipts=64,stale_rejected=True,
+    tenant=dict(offline_review=dict(swapped_marker_denials=['review','compare','seal'],original_receipts=64,
+                    archive_match=dict(matched_rows=64,acknowledged_rows=64,pending_sequence=None,release='held')),
+                restored_next=33,ordered_rows=64,verified_receipts=64,stale_rejected=True,
                 assessments=dict(failures=21,unknowns=10,ordered_references=31,
                                  partial_restart=True,final_pass_sequence=64),
                 cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')

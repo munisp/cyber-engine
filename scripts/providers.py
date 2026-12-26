@@ -277,7 +277,9 @@ def exercise(lab,home,service,control,asset,expected):
             return step(client,binding,token,pin,inbox,journal or state)
 
     rejected=[]
-    def check_damage(label,statement):
+    seal_denials=[]
+    review_denials=[]
+    def check_damage(label,statement,*,interrupted=False):
         # Work on an isolated copy of the recovered journal. The grant
         # remains live, so an authorization error cannot satisfy this test.
         damaged=lab.root/('damaged-'+label)
@@ -297,6 +299,19 @@ def exercise(lab,home,service,control,asset,expected):
             rejected.append(label)
         else:
             raise RuntimeError('relay advanced a damaged journal')
+        try:
+            custody.seal(cfg,binding,public,producer,damaged,custodian,pending=interrupted)
+        except JournalChanged:
+            seal_denials.append(label)
+        else:
+            raise RuntimeError('custody signed a damaged journal')
+        if not interrupted:
+            try:
+                reconcile(cfg,binding,public,damaged,1,sha256(packet).hexdigest())
+            except JournalChanged:
+                review_denials.append(label)
+            else:
+                raise RuntimeError('review accepted damaged state')
 
     custodian=Ed25519PrivateKey.generate()
     public=signer.public_key().public_bytes_raw()
@@ -326,10 +341,10 @@ def exercise(lab,home,service,control,asset,expected):
                                   pending_preserved=True))
         lab.engine()
         if status=='reserved':
-            check_damage('lost_reservation','DELETE FROM delivery WHERE seq=1')
+            check_damage('lost_reservation','DELETE FROM delivery WHERE seq=1',interrupted=True)
         else:
             check_damage('invented_receipt',
-                         "UPDATE delivery SET receipt=lower(hex(zeroblob(32))),duplicate=0 WHERE seq=1")
+                         "UPDATE delivery SET receipt=lower(hex(zeroblob(32))),duplicate=0 WHERE seq=1",interrupted=True)
     require(resume()==dict(state='duplicate',sequence=1),'duplicate not reconciled')
     tag,duplicate=pending()
     require(duplicate==1 and tag,'no durable receipt')
@@ -348,6 +363,9 @@ def exercise(lab,home,service,control,asset,expected):
     require(pending()==(tag,1),'restored receipt mismatch')
     check_damage('changed_duplicate','UPDATE delivery SET duplicate=0 WHERE seq=1')
     check_damage('lost_database',None)
+    # These edits preserve all observation and receipt values.
+    check_damage('invalidated_cursor','UPDATE delivery SET stamp=stamp WHERE seq=1')
+    check_damage('changed_identity',"UPDATE instance SET id=lower(hex(zeroblob(32)))")
     next_item=resume()
     require(next_item==dict(state='waiting',sequence=2),'journal did not advance')
     require(forward()==dict(accepted=False,duplicate=True),'durable replay')
@@ -414,7 +432,8 @@ def exercise(lab,home,service,control,asset,expected):
                                       new_rows=new_rows,revoked_before_read=True),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
                 revoked_grant=403,revoked_report=404,audit_verified=True,
-                signed_queue=dict(journal_rejections=rejected,interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
+                signed_queue=dict(journal_rejections=rejected,seal_denials=seal_denials,
+                    review_denials=review_denials,interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
                     reconciled='duplicate',history_rows=len(stored),receipt_linked=checked==1,
                     revoked_before_read=True,restored_sequence=next_item['sequence'],
                     restored_receipt=pending()==(tag,1)))

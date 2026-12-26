@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import sqlite3
 import tempfile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -16,7 +15,7 @@ from cyberengine.store import canonical, digest, load
 from legacy.defense import unique_keys
 from scripts.anchor import binding as tenant_scope
 from scripts.receipt_review import validate
-from scripts.signed_queue import GENESIS, POLICIES, SUPPORTED, check, checkpoint, connect, private, verified_packet
+from scripts.signed_queue import GENESIS, POLICIES, SUPPORTED, check, checkpoint, connect, private, review_journal, verified_packet
 
 MAX_ROWS = 65536
 LIMIT = 32 * 1024 * 1024
@@ -99,15 +98,9 @@ def seal(cfg,binding,public,manifest,state,custodian,*,pending=False):
     scoped=tenant_scope(cfg,tenant)
     check(public!=custodian.public_key().public_bytes_raw())
     proof=check_manifest(binding,public,manifest)
-    private(state)
-    path=state/'delivery.sqlite'
-    meta=path.lstat()
-    check(path.is_file() and not path.is_symlink() and meta.st_nlink==1
-          and meta.st_uid==os.geteuid() and not meta.st_mode & 0o077)
     entries=[]
     expected=GENESIS
-    with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as db:
-        db.execute('PRAGMA trusted_schema=OFF')
+    with review_journal(state,signed_migration=True) as db:
         cursor=db.execute('''SELECT seq,binding,previous,fingerprint,observation,stamp,receipt,duplicate
                              FROM delivery ORDER BY seq''')
         for seq,scope,prev,*item in cursor:
@@ -115,8 +108,8 @@ def seal(cfg,binding,public,manifest,state,custodian,*,pending=False):
                   and prev==expected)
             expected=item[0]
             entries.append(item)
-    rows=rows_from(binding,public,manifest,entries,pending=pending)
-    result=validate(cfg,binding,proof['scope'],rows,proof['count'],proof['head'],pending=pending)
+        rows=rows_from(binding,public,manifest,entries,pending=pending)
+        result=validate(cfg,binding,proof['scope'],rows,proof['count'],proof['head'],pending=pending)
     body=dict(purpose=CUSTODY,tenant_scope=scoped,manifest=manifest,entries=entries)
     if pending:
         body.update(purpose=INTERRUPTED,interruption=result)

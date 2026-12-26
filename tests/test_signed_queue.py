@@ -454,6 +454,8 @@ class Intake(unittest.TestCase):
         with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
             db.execute('UPDATE delivery SET fingerprint=? WHERE seq=1',('a'*64,))
             db.execute('UPDATE delivery SET previous=? WHERE seq=2',('a'*64,))
+            # Exercise producer verification independently of the local cursor.
+            custody.checkpoint(db,db.execute('SELECT * FROM delivery WHERE seq=2').fetchone())
         with self.assertRaises(ValueError):
             custody.seal(*args,self.signer)
 
@@ -769,3 +771,188 @@ class Intake(unittest.TestCase):
         self.issue(2,previous=prior)
         self.assertEqual(self.send(),dict(state='accepted',sequence=2))
         self.assertEqual(len(self.entries()),2)
+
+    def test_offline_review_is_read_only_and_requires_both_files(self):
+        from scripts.signed_queue import JournalChanged,review_journal
+        head=self.issue()
+        self.send()
+        self.seal_batch()
+        def review():
+            return reconcile(self.cfg,self.binding,self.public,self.state,1,head)
+        self.assertEqual(review(),1)
+        with review_journal(self.state) as db:
+            with self.assertRaises(sqlite3.OperationalError):
+                db.execute('DELETE FROM delivery')
+        for name in ('journal.id','delivery.sqlite'):
+            path=self.state/name
+            original=path.read_bytes()
+            path.unlink()
+            for operation in (review,self.seal_batch):
+                with self.subTest(name=name,operation=operation.__name__),self.assertRaises(JournalChanged):
+                    operation()
+                self.assertFalse(path.exists())
+            self.write(path,original)
+        self.assertEqual(review(),1)
+
+    def test_offline_guard_rejects_invalidated_cursor_with_identical_receipts(self):
+        from scripts.signed_queue import JournalChanged
+        head=self.issue()
+        self.send()
+        accepted=self.seal_batch()
+        before=self.entries()
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('UPDATE delivery SET duplicate=duplicate')
+        self.assertEqual(self.entries(),before)
+        with self.assertRaises(JournalChanged):
+            reconcile(self.cfg,self.binding,self.public,self.state,1,head)
+        with self.assertRaises(JournalChanged):
+            custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,self.signer)
+        # An independently saved archive remains usable without the damaged journal.
+        self.assertEqual(len(self.confirm_batch(accepted)),1)
+
+    def test_marker_replacement_during_validation_prevents_signature(self):
+        from scripts.signed_queue import JournalChanged
+        self.issue()
+        self.send()
+        self.seal_batch()
+        marker=self.state/'journal.id'
+        original=custody.validate
+        def replace(*args,**kwargs):
+            result=original(*args,**kwargs)
+            other=self.state/'copy'
+            self.write(other,marker.read_bytes())
+            other.replace(marker)
+            return result
+        with patch.object(custody,'validate',replace),patch.object(custody,'sign') as sign:
+            with self.assertRaises(JournalChanged):
+                custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,self.signer)
+            sign.assert_not_called()
+
+    def test_unrecognized_schema_cannot_claim_pre_marker_migration(self):
+        from scripts.signed_queue import JournalChanged
+        self.issue()
+        self.send()
+        (self.state/'journal.id').unlink()
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('DROP TABLE instance')
+            db.execute('DROP TABLE progress')
+        with self.assertRaises(JournalChanged):
+            self.seal_batch()
+
+    def test_interrupted_seal_rejects_authentic_anchor_before_receipt(self):
+        self.issue()
+        with txn(self.cfg,'harbor',False) as db:
+            early=db.execute('SELECT tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()[0]
+        self.lost_receipt()
+        archive=self.seal_batch(pending=True)
+        body=archive['body']
+        altered=body|dict(interruption=body['interruption']|dict(anchor=early))
+        with self.assertRaises(ValueError):
+            custody.confirm(*self.pending_args(custody.sign(self.signer,altered)),pending=True)
+        self.assertEqual(len(custody.confirm(*self.pending_args(archive),pending=True)),1)
+
+    def test_multirow_review_resolves_receipts_with_one_ordered_audit_scan(self):
+        from contextlib import contextmanager
+        head='0'*64
+        for n in range(1,9):
+            head=self.issue(n,previous=head)
+            if n==4:
+                self.lost_receipt()
+            self.send()
+        statements=[]
+        @contextmanager
+        def trace(*args):
+            with txn(*args) as db:
+                db.set_trace_callback(statements.append)
+                yield db
+        with patch('scripts.receipt_review.txn',trace):
+            self.assertEqual(reconcile(self.cfg,self.binding,self.pin.read_bytes(),self.state,8,head),8)
+        lookups=[q for q in statements if 'FROM audit' in q and "verb='assessment-report'" in q]
+        self.assertEqual(len(lookups),1)
+        self.assertIn('ORDER BY seq',lookups[0])
+
+    def test_intact_cursor_does_not_prove_receipt_belongs_to_observation(self):
+        from scripts.signed_queue import checkpoint,review_journal
+        first=self.issue()
+        self.send()
+        head=self.issue(2,previous=first)
+        self.send()
+        self.seal_batch()
+        with txn(self.cfg,'harbor',False) as db:
+            grant=db.execute("SELECT tag FROM audit WHERE verb='assessment-grant' LIMIT 1").fetchone()[0]
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            db.execute('UPDATE delivery SET receipt=? WHERE seq=1',(grant,))
+            checkpoint(db,db.execute('SELECT * FROM delivery WHERE seq=2').fetchone())
+        with review_journal(self.state) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM delivery').fetchone()[0],2)
+        with self.assertRaises(ValueError):
+            reconcile(self.cfg,self.binding,self.public,self.state,2,head)
+        with self.assertRaises(ValueError):
+            custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,self.signer)
+
+    def test_multiple_first_acceptances_block_even_with_valid_duplicate_tag(self):
+        from cyberengine.store import audit,verify
+        head=self.issue()
+        self.lost_receipt()
+        self.assertEqual(self.send()['state'],'duplicate')
+        sealed=self.seal_batch()
+        with txn(self.cfg,'harbor') as db:
+            actor,ref=db.execute("""SELECT actor,ref FROM audit
+                WHERE verb='assessment-report' ORDER BY seq LIMIT 1""").fetchone()
+            audit(db,self.cfg,'harbor',actor,'assessment-report',ref)
+            verify(db,self.cfg,'harbor')
+        with self.assertRaises(ValueError):
+            reconcile(self.cfg,self.binding,self.public,self.state,1,head)
+        with self.assertRaises(ValueError):
+            self.confirm_batch(sealed)
+
+    def test_trusted_archive_distinguishes_two_genuine_duplicate_receipts(self):
+        from scripts.review_delivery import compare
+        from scripts.signed_queue import checkpoint
+        head=self.issue()
+        self.lost_receipt()
+        self.lost_duplicate()
+        with txn(self.cfg,'harbor',False) as db:
+            earlier=db.execute("""SELECT tag FROM audit WHERE verb='assessment-report'
+                                ORDER BY seq DESC LIMIT 1""").fetchone()[0]
+        self.assertEqual(self.send()['state'],'duplicate')
+        archive=self.seal_batch()
+        args=self.pending_args(archive)
+        self.assertEqual(compare(*args,self.state)['matched_rows'],1)
+        with closing(sqlite3.connect(self.state/'delivery.sqlite')) as db,db:
+            self.assertNotEqual(db.execute('SELECT receipt FROM delivery').fetchone()[0],earlier)
+            db.execute('UPDATE delivery SET receipt=?',(earlier,))
+            checkpoint(db,db.execute('SELECT * FROM delivery').fetchone())
+        # Both receipts are valid for the same report, but only one is in the archive.
+        self.assertEqual(reconcile(self.cfg,self.binding,self.public,self.state,1,head),1)
+        with self.assertRaisesRegex(ValueError,'differs from signed'):
+            compare(*args,self.state)
+        repaired=custody.recover(*args,self.state.parent)
+        self.assertEqual(compare(*args,repaired)['matched_rows'],1)
+
+    def test_review_command_after_revocation_has_no_producer_inputs_or_grant(self):
+        self.issue()
+        self.lost_receipt()
+        archive=self.seal_batch(pending=True)
+        folder=self.state.parent
+        second=folder/'public'
+        self.write(second,self.second)
+        target=folder/'backup'
+        expected=custody.save(target,archive)
+        self.act(self.plan,'revoke')
+        self.auth.unlink()
+        self.inbox.rename(folder/'removed')
+        def run(pin,*args):
+            return subprocess.run([sys.executable,'-m','scripts.review_delivery',self.path,
+                *self.binding,self.pin,second,target,self.state,'--expected',pin,*args],
+                capture_output=True,text=True,timeout=30)
+        result=run(expected,'--pending')
+        self.assertEqual(result.returncode,0)
+        self.assertEqual(json.loads(result.stdout),dict(matched_rows=1,acknowledged_rows=0,
+                         pending_sequence=1,release='held'))
+        for denial in (run(expected),run('f'*64,'--pending')):
+            self.assertEqual(denial.returncode,2)
+            self.assertEqual(denial.stdout,'')
+            self.assertNotIn(str(folder),denial.stderr)
+            self.assertNotIn(self.plan,denial.stderr)
+        self.assertEqual(self.entries()[0][1:],(None,None))

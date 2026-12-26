@@ -29,6 +29,20 @@
         "stale_rejected": true,
         "status": "reserved"
       },
+      "offline_review": {
+        "archive_match": {
+          "acknowledged_rows": 64,
+          "matched_rows": 64,
+          "pending_sequence": null,
+          "release": "held"
+        },
+        "original_receipts": 64,
+        "swapped_marker_denials": [
+          "review",
+          "compare",
+          "seal"
+        ]
+      },
       "ordered_rows": 64,
       "post_revocation_review": "metadata only",
       "restored_next": 33,
@@ -51,6 +65,20 @@
         "sequence": 33,
         "stale_rejected": true,
         "status": "committed"
+      },
+      "offline_review": {
+        "archive_match": {
+          "acknowledged_rows": 64,
+          "matched_rows": 64,
+          "pending_sequence": null,
+          "release": "held"
+        },
+        "original_receipts": 64,
+        "swapped_marker_denials": [
+          "review",
+          "compare",
+          "seal"
+        ]
       },
       "ordered_rows": 64,
       "post_revocation_review": "metadata only",

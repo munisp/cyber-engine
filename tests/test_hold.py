@@ -412,6 +412,7 @@ class PreflightTests(unittest.TestCase):
         original=self.data[name]
         for service in ('wazuh','opencti','misp','velero'):
             for field,value in [('journal_rejections',[]),('journal_rejections',['lost_reservation']),
+                                ('seal_denials',[]),('review_denials',['changed_duplicate','lost_database']),
                                 ('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
                                 ('reconciled','accepted'),('history_rows',True),('history_rows',2),
                                 ('revoked_before_read',False),('interruptions',[]),('restored_sequence',2.0),
@@ -430,7 +431,7 @@ class PreflightTests(unittest.TestCase):
         original=self.data[path]
         for key,bad in [('api_restarts',True),('independent_custody',True),('customer_acceptance','accepted'),
                         ('production','approved'),('tenants',{}),('ordered_rows',63),('verified_receipts',65),
-                        ('restored_next',1),('stale_rejected',1),('cross_tenant_rejected',False),
+                        ('offline_review',{}),('restored_next',1),('stale_rejected',1),('cross_tenant_rejected',False),
                         ('revoked_before_read',False),('post_revocation_review','producer files')]:
             with self.subTest(key=key):
                 report=json.loads(original)
@@ -440,6 +441,13 @@ class PreflightTests(unittest.TestCase):
                 self.seal()
                 with self.assertRaises(ValueError):
                     inspect(self.data)
+
+    def test_resealed_offline_review_must_match_the_entire_archive(self):
+        self.assert_evidence_rejected('custody',[
+            (['tenants',tenant,'offline_review','archive_match',field],bad)
+            for tenant in ('harbor','summit')
+            for field,bad in [('matched_rows',63),('acknowledged_rows',64.0),
+                              ('pending_sequence',64),('release','approved')]])
 
     def test_resealed_assessment_recovery_requires_both_tenant_histories(self):
         self.assert_evidence_rejected('custody',[

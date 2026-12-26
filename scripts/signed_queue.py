@@ -1,6 +1,6 @@
 """Ordered, crash-recoverable intake of completed, producer-signed local reports."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
 import os
@@ -9,6 +9,7 @@ import re
 import secrets
 import sqlite3
 import ssl
+import stat
 import sys
 import time
 
@@ -70,6 +71,56 @@ def cursor(db):
     return last
 
 
+def identity(db,marker):
+    try:
+        value=read_file(marker,64).decode('ascii')
+    except (ValueError,OSError) as exc:
+        raise JournalChanged('Unreadable journal identity') from exc
+    if not re.fullmatch('[0-9a-f]{64}',value) or db.execute(
+            'SELECT id FROM instance').fetchall()!=[(value,)]:
+        raise JournalChanged('Journal identity mismatch')
+
+
+def file_version(path):
+    try:
+        meta=path.lstat()
+    except OSError as exc:
+        raise JournalChanged('Missing journal file') from exc
+    if (not stat.S_ISREG(meta.st_mode) or meta.st_nlink!=1 or
+            meta.st_uid!=os.geteuid() or meta.st_mode & 0o077):
+        raise JournalChanged('Expected private journal file')
+    return meta.st_dev,meta.st_ino,meta.st_size,meta.st_mtime_ns,meta.st_ctime_ns
+
+
+@contextmanager
+def review_journal(folder, *, signed_migration=False):
+    """Read an existing stopped relay without initializing or repairing it."""
+    private(folder)
+    path,marker=folder/'delivery.sqlite',folder/'journal.id'
+    def versions():
+        missing=not marker.exists() and not marker.is_symlink()
+        return file_version(path),None if missing else file_version(marker)
+    initial=versions()
+    with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        db.execute('PRAGMA query_only=ON')
+        db.execute('BEGIN')
+        if initial[1] is None:
+            # A pre-marker journal is eligible only for signed offline migration.
+            schema=db.execute("SELECT sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'")
+            if not signed_migration or schema.fetchall()!=[(DELIVERY,)]:
+                raise JournalChanged('Missing journal identity')
+        else:
+            cursor(db)
+            identity(db,marker)
+        if db.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:
+            raise JournalChanged('Damaged journal')
+        yield db
+        # Check the names again while the same read transaction is held.
+        if versions()!=initial:
+            raise JournalChanged('Journal replaced during review')
+
+
 def connect(folder):
     private(folder)
     dbfile=folder/'delivery.sqlite'
@@ -115,9 +166,7 @@ def connect(folder):
                 finally:
                     os.close(directory)
             cursor(db)
-            if not marker.exists() or db.execute('SELECT id FROM instance').fetchall()!=[
-                    (read_file(marker,64).decode('ascii'),)]:
-                raise JournalChanged('Journal identity mismatch')
+            identity(db,marker)
     except BaseException:
         db.close()
         raise

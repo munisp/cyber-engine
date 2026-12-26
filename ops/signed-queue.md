@@ -33,6 +33,14 @@ Local continuity checks cannot detect a coordinated rewrite, removal of the enti
 
 The SQLite journal reserves the packet and projection digests before submission, then commits the API receipt and duplicate flag together. The worker retries temporary transport and service errors with bounded backoff and stops after five consecutive failures. After interruption, resume with the same files, key, binding and journal while authorized. If the API already accepted the observation, its idempotency check permits reconciliation without a second history row. No later report can displace a pending entry. This relies on one producer and preserved local state.
 
+### Offline review before signing
+
+Stop the worker and leave the journal in its original private directory. Both reconciliation and sealing open a read-only SQLite transaction. They check the schema, transactional cursor, journal identity, private file metadata and SQLite consistency. They recheck the database and marker paths before accepting the result. A changed file or mismatched marker stops the review. Preserve the affected copy and restore from separately trusted evidence. A successful local check cannot exclude rollback of an entire matching directory.
+
+Only signed migration can process an original eight-column journal without a marker. The database must contain exactly the original delivery table with no newer guard objects. It still requires the signed producer manifest, the pinned public key and verified tenant history. Normal reconciliation and live delivery reject that format. Preserve independent evidence of the legacy origin before migration.
+
+Receipt review scans the verified tenant log in sequence order once for all expected acknowledgements. Each delivered observation requires exactly one original acceptance. A replay receipt must follow that acceptance, match the same normalized observation and carry the journal's tag. A pending backup cannot use an earlier audit anchor to cover a later receipt. The full tenant integrity check and observation matching still run. No source report is opened during review.
+
 Retain original signed packets under producer custody through reconciliation. Keep a separate expected count and final file digest. After draining and stopping the relay, the local custodian can call `scripts.receipt_review.reconcile(cfg, binding, public, state, expected_count, expected_head)` with the staging configuration, four binding values in command order, raw public key bytes and journal directory Path. It checks the metadata chain, tenant audit integrity, exact observation history and each receipt reference including duplicate status. It opens no producer files. Independently verify retained signatures and hashes before archival. The journal alone cannot prove file contents, detect rollback of both stores and the external count, or enforce retention against a privileged operator. Retention policy, independent custody and provider signing authority remain pending.
 
 Run `python3 -m unittest tests.test_signed_queue` for synthetic API checks and `make providers` with the [service prerequisites](services.md) for four actual disposable provider paths. The latter exits a child after HTTPS acceptance and before receipt commit, restarts the API and checks a single retained observation and reconciled duplicate. Provider state is disposable. These are local recovery tests with no production approval.
@@ -55,6 +63,17 @@ python3 -m scripts.queue_custody check "$CONFIG" harbor "$PLAN" access-policy ap
 python3 -m scripts.queue_custody restore "$CONFIG" harbor "$PLAN" access-policy app \
   "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$BACKUP" --expected "$TRUSTED_DIGEST" --parent "$PRIVATE_DIR"
 ```
+
+### Compare an existing journal to a trusted backup
+
+Before switching to a restored directory, compare its exact ordered entries with the previously sealed archive. This check also works on an intact stopped journal after withdrawal. Supply the separately retained digest, both public keys and the private staging configuration. For a pending backup add `--pending`.
+
+```sh
+python3 -m scripts.review_delivery "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$BACKUP" "$JOURNAL" --expected "$TRUSTED_DIGEST"
+```
+
+A successful comparison returns matched and acknowledged row counts, the pending sequence if applicable and a held release. A pending report with server acceptance but no local acknowledgement remains pending. The comparison reads no producer packets or delivery tokens and performs no network requests. Run it only with access to the protected local tenant store and configuration. It checks both signatures, the trusted archive digest, tenant audit and current journal. It rejects substitution of another genuine replay receipt, even one for the same observation. On rejection, retain both copies and investigate before restoring or resuming. A changed journal may simply have advanced since the backup. Never replace the trusted digest with one taken from an unverified archive.
 
 Restore validates the original tenant ledger and creates a new inactive journal in the printed directory. It never switches a running worker or reads the producer inbox. Preserve the old journal for review. Only after a successful restore, operator review and confirmation of active authorization may a single worker use the new directory. The normal worker repeats the grant check. Metadata review after revocation grants no collection rights.
 
