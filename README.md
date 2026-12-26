@@ -16,7 +16,7 @@ Run `make financial` for two synthetic tenants with Ghana and Senegal mandates f
 
 Open **AI agents** in the local console to review a synthetic OpenClaw clearance extract, compare artifact and MCP tool fingerprints, and inspect completed guardrail and usage evidence. A separate reviewer must authorize each new observation before an analyst can use the bounded count endpoint. Owners can revoke enrollment. No agent, skill, model or external service is invoked by this workflow.
 
-See the [operator guide and source mapping](ops/agent-assurance.md) for signed file intake, tool limits and evidence freshness. The 16 agent checks are separate from the platform's 16 capabilities and 23 recurring checks.
+See the [operator guide and source mapping](ops/agent-assurance.md) for signed file intake, tool limits and evidence freshness. Owners can [require an independent outcome witness](ops/agent-assurance.md#independent-model-review) for a public channel. Run `python -m scripts.model_review` to try the four-window synthetic HTTPS exercise. The 16 baseline agent checks and 10 optional checks are separate from the platform's 16 capabilities and 23 recurring checks.
 
 ## Stakeholder onboarding
 

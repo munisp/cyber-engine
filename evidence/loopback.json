@@ -268,7 +268,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000243,
+    "restore_seconds": 0.000966,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -299,7 +299,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "1e02dad9909206f6d1ab5c896a37fbde753d4d8b069add1e746b11dd0b5efce9",
+    "scope_version": "8394d16cf69cafab4cba427e7deeef76cdc6341c48cecb6276bfe8aadc2c1827",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -308,7 +308,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 71.14,
+    "p95_ms": 94.16,
     "errors": 0
   }
 }

@@ -471,6 +471,12 @@ function agentView() {
             ["Observed artifact", r.artifact], ["Approved tool manifest", r.manifest],
             ["Observed tool manifest", r.reported_manifest], ["Observation receipt", r.observation]]
             .map(([label, val]) => [label, esc(val)])) + "</details>" +
+          (r.channel ? "<p>Independent review · " + esc(r.channel) + "</p>" +
+            "<details><summary>Model routes · " + esc(r.routes.length) + " reported</summary>" +
+            table(["Scope", "Hosting", "Model digest"],
+              [["Approved", r.approved_routes], ["Reported", r.routes]].flatMap(([label, entries]) =>
+                entries.map(item => [label, esc(item.hosting), esc(item.model_digest)]))) +
+            "</details>" : "") +
           (r.incident ? "<p>Review case · " + esc(r.incident) + "</p>" : "") +
           table(["Control", "Evidence"], rows.map(([name, result]) =>
             [esc(name.replaceAll("_", " ")), badge(result)])) : "") +

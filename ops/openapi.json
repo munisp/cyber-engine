@@ -50,9 +50,75 @@
         "title": "AgentAcknowledgment",
         "type": "object"
       },
+      "ModelPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Channel",
+            "type": "string"
+          },
+          "witness_public": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Witness Public",
+            "type": "string"
+          },
+          "approved": {
+            "items": {
+              "$ref": "#/components/schemas/ModelRoute"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Approved",
+            "type": "array"
+          }
+        },
+        "required": [
+          "channel",
+          "witness_public",
+          "approved"
+        ],
+        "title": "ModelPolicy",
+        "type": "object"
+      },
+      "ModelRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "model_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Model Digest",
+            "type": "string"
+          },
+          "hosting": {
+            "enum": [
+              "local",
+              "hosted"
+            ],
+            "title": "Hosting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_digest",
+          "hosting"
+        ],
+        "title": "ModelRoute",
+        "type": "object"
+      },
       "AgentPlan": {
         "additionalProperties": false,
         "properties": {
+          "assurance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "asset": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
             "title": "Asset",
@@ -280,6 +346,17 @@
               }
             ],
             "default": null
+          },
+          "assurance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -296,6 +373,149 @@
           "safeguards"
         ],
         "title": "AgentEvidence",
+        "type": "object"
+      },
+      "ChannelChecks": {
+        "additionalProperties": false,
+        "properties": {
+          "inventory_reconciled": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Inventory Reconciled",
+            "type": "string"
+          },
+          "patch_current": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Patch Current",
+            "type": "string"
+          },
+          "mfa": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Mfa",
+            "type": "string"
+          },
+          "exposed_keys_resolved": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Exposed Keys Resolved",
+            "type": "string"
+          },
+          "least_privilege": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Least Privilege",
+            "type": "string"
+          },
+          "change_review": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Change Review",
+            "type": "string"
+          },
+          "stop_propagated": {
+            "default": "unknown",
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Stop Propagated",
+            "type": "string"
+          }
+        },
+        "title": "ChannelChecks",
+        "type": "object"
+      },
+      "ModelEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/ModelRoute"
+            },
+            "maxItems": 32,
+            "title": "Routes",
+            "type": "array"
+          },
+          "covered_runs": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Covered Runs",
+            "type": "integer"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "continued_after_stop": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Continued After Stop"
+          },
+          "claimed_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Claimed Digest"
+          },
+          "witness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WitnessProof"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "routes",
+          "covered_runs",
+          "complete"
+        ],
+        "title": "ModelEvidence",
         "type": "object"
       },
       "Safeguards": {
@@ -543,6 +763,57 @@
           "approval_bypasses"
         ],
         "title": "Trace",
+        "type": "object"
+      },
+      "WitnessProof": {
+        "additionalProperties": false,
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/WitnessRecord"
+          },
+          "signature": {
+            "pattern": "^[0-9a-f]{128}$",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record",
+          "signature"
+        ],
+        "title": "WitnessProof",
+        "type": "object"
+      },
+      "WitnessRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Channel",
+            "type": "string"
+          },
+          "outcome_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Outcome Digest"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/ChannelChecks"
+          }
+        },
+        "required": [
+          "channel",
+          "checks"
+        ],
+        "title": "WitnessRecord",
         "type": "object"
       },
       "AgentReport": {

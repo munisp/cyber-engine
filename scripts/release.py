@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
+PRIVATE_PURPOSES = {'cyber-engine/model-witness/v1','settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/delivery-backup/v1'}
 
 
@@ -31,7 +31,9 @@ def check_document(doc):
                         for k,v in item.items()) or
                     ('amount_minor' in fields and 'channel' in fields and 'ref' in fields
                      and not isinstance(item.get('channel'),dict)) or
-                    any(isinstance(item.get(k),str) for k in ('producer_public','provider_hash')) or
+                    any(isinstance(item.get(k),str) for k in ('producer_public','provider_hash','witness_public','claimed_digest','outcome_digest')) or
+                    ({'channel','outcome_digest','checks'}<=fields and isinstance(item.get('channel'), str)) or
+                    ({'routes','covered_runs'}<=fields and isinstance(item.get('routes'), list)) or
                     'signed_packet' in fields or
                     {'skill_identifier','status'}<=fields or ('safeguards' in fields and isinstance(item.get('identifier_digest'),str)) or
                     (item.get('kty') in ('RSA','EC','OKP') and 'd' in item) or

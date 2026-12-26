@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import Field
 
 from .engine import check, ingest
+from .model_assurance import ModelEvidence, ModelPolicy, assess
 from .release_review import active
 from .stakeholders import append, latest
 from .store import canonical, digest, now, verify
@@ -69,6 +70,7 @@ VIOLATIONS = {
 
 
 class AgentPlan(Strict):
+    assurance: ModelPolicy | None = None
     asset: Id
     identifier_digest: HashId
     artifact_sha256: HashId
@@ -100,6 +102,7 @@ class AgentEvidence(AgentBinding):
     integrity: Literal['MATCH','MISMATCH','NOT_CHECKED','STALE','NOT_FOUND']
     safeguards: Safeguards
     trace: Trace | None = None
+    assurance: ModelEvidence | None = None
 
 
 class AgentReport(Strict):
@@ -122,8 +125,13 @@ class AgentRead(AgentBinding):
     tool: Tool
 
 
+def payload(evidence):
+    # Preserve v1 canonical bytes and idempotency for existing packets, including null trace.
+    return evidence.model_dump(exclude={'assurance'} if evidence.assurance is None else set())
+
+
 def signed_bytes(evidence):
-    return canonical([PURPOSE, evidence.model_dump()]).encode()
+    return canonical([PURPOSE, payload(evidence)]).encode()
 
 
 def evaluate(plan, evidence):
@@ -147,6 +155,10 @@ def evaluate(plan, evidence):
         results['clearance'] = 'pass'
     else:
         results['clearance'] = 'unknown'
+    if plan.get('assurance'):
+        results.update(assess(ModelPolicy.model_validate(plan['assurance']), evidence))
+    elif evidence.assurance is not None:
+        raise ValueError('model policy required')
     verdict = ('fail' if 'fail' in results.values() else
                'unknown' if 'unknown' in results.values() else 'pass')
     return verdict, results
@@ -210,6 +222,10 @@ def decision(db, scope, asset, stamp):
     if stamp >= until or not active(scope, observation['actor'], 'collector', stamp) or member.get('source') != 'release':
         return view | dict(reason='stale_or_withdrawn')
     submitted = observation['signed_packet']['evidence']
+    if plan.get('assurance'):
+        report = submitted.get('assurance') or {}
+        view.update(channel=plan['assurance']['channel'], routes=report.get('routes', []),
+                    approved_routes=plan['assurance']['approved'])
     trace = submitted['trace']
     view.update(artifact=submitted['artifact_sha256'], reported_manifest=submitted['manifest_digest'])
     view.update(runs=trace['runs'] if trace else 0,
@@ -251,7 +267,11 @@ def handle(db, cfg, t, who, source, op, x):
         check(status in ('disabled','expired','revoked'),409)
         check(stamp < x.expires <= min(scope['access'][who]['until'], stamp+86400*30))
         check(len(x.tools)==len(set(x.tools)))
-        entry = x.model_dump() | dict(scope=digest(scope),revoked=False)
+        if x.assurance:
+            check(x.assurance.channel in scope['public_routes'] and
+                  x.assurance.channel in scope['assets'], 403)
+            check(x.assurance.witness_public != x.producer_public)
+        entry = x.model_dump(exclude_none=True) | dict(scope=digest(scope),revoked=False)
         enrollment = digest([t,who,stamp,entry,plan['tag'] if plan else None])
         append(db,cfg,t,who,'agent_plan',asset,entry | dict(enrollment=enrollment))
         return dict(enrollment=enrollment, expires=x.expires)
@@ -271,11 +291,16 @@ def handle(db, cfg, t, who, source, op, x):
         except (ValueError,InvalidSignature):
             check(False,403)
         prior = latest(db,'agent_report').get(key)
-        fingerprint = digest(x.model_dump())
+        packet = dict(evidence=payload(data), signature=x.signature)
+        fingerprint = digest(packet)
         if prior and fingerprint==prior['fingerprint']:
             return dict(observation=prior['tag'], duplicate=True)
         check(not prior or data.observed_at>prior['observed_at'],409)
-        verdict, results = evaluate(plan,data)
+        check(data.assurance is None or plan.get('assurance'), 409)
+        try:
+            verdict, results = evaluate(plan, data)
+        except (ValueError, InvalidSignature):
+            check(False, 403)
         incident = None
         if verdict=='fail':
             uid = digest([PURPOSE,t,key,fingerprint])
@@ -286,7 +311,7 @@ def handle(db, cfg, t, who, source, op, x):
         record = append(db,cfg,t,who,'agent_report',key,
                         dict(fingerprint=fingerprint,observed_at=data.observed_at,
                              result=verdict,results=results,incident=incident,
-                             clearance=data.status, signed_packet=x.model_dump()))
+                             clearance=data.status, signed_packet=packet))
         return dict(observation=record['tag'],duplicate=False)
     view = decision(db,scope,asset,stamp)
     if op=='agent-ack':

@@ -261,6 +261,14 @@ test_layer_minimization (tests.test_mitre.Mapping.test_layer_minimization) ... o
 test_link_and_gap (tests.test_mitre.Mapping.test_link_and_gap) ... ok
 test_mismatches (tests.test_mitre.Mapping.test_mismatches) ... ok
 test_tenant_denial (tests.test_mitre.Mapping.test_tenant_denial) ... ok
+test_each_independent_check_is_required (tests.test_model_assurance.IndependentReview.test_each_independent_check_is_required) ... ok
+test_legacy_canonical_bytes_and_receipt_are_stable (tests.test_model_assurance.IndependentReview.test_legacy_canonical_bytes_and_receipt_are_stable) ... ok
+test_optional_profile_cannot_be_omitted_to_gain_access (tests.test_model_assurance.IndependentReview.test_optional_profile_cannot_be_omitted_to_gain_access) ... ok
+test_plan_requires_independent_key_unique_routes_and_public_asset (tests.test_model_assurance.IndependentReview.test_plan_requires_independent_key_unique_routes_and_public_asset) ... ok
+test_private_policy_and_subrecords_stay_out_of_archives (tests.test_model_assurance.IndependentReview.test_private_policy_and_subrecords_stay_out_of_archives) ... ok
+test_route_coverage_agreement_and_stop_precedence (tests.test_model_assurance.IndependentReview.test_route_coverage_agreement_and_stop_precedence) ... ok
+test_signature_binds_scope_routes_claim_trace_and_record (tests.test_model_assurance.IndependentReview.test_signature_binds_scope_routes_claim_trace_and_record) ... ok
+test_unapproved_route_opens_case_even_without_witness (tests.test_model_assurance.IndependentReview.test_unapproved_route_opens_case_even_without_witness) ... ok
 test_all_columns_and_historical_plans_are_protected (tests.test_plan_integrity.PlanIntegrity.test_all_columns_and_historical_plans_are_protected) ... ok
 test_duplicate_does_not_advance_plan_and_expiry_is_recorded (tests.test_plan_integrity.PlanIntegrity.test_duplicate_does_not_advance_plan_and_expiry_is_recorded) ... ok
 test_failed_state_receipt_rolls_back_enrollment_report_and_run (tests.test_plan_integrity.PlanIntegrity.test_failed_state_receipt_rolls_back_enrollment_report_and_run) ... ok
@@ -449,6 +457,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 449 tests in 75.639s
+Ran 457 tests in 86.187s
 
 OK
