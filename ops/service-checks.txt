@@ -6,5 +6,5 @@ Network evidence|Suricata, Zeek|Both engines processed one generated packet offl
 Monitoring and recovery|Prometheus, restic|A real scrape found the two expected reviews. Both restored receipts and their role visibility matched the original.
 Control plane|Kubernetes API server, etcd, Falco|A metadata-only audit record produced one Falco alert and one case. Duplicate and cross-tenant submissions were rejected. No workload ran.
 Host posture|Wazuh Indexer|The indexer rejected a duplicate document. The selected synthetic failed SCA check opened a review. No agent or manager ran.
-Intelligence|MISP Core, MISP Modules, OpenCTI|MISP preserved a disabled detection flag across PHP restart and offline import. The revoked reader lost access. An OpenCTI indicator passed its time check. Anonymous reads failed.
+Intelligence|MISP Core, MISP Modules, OpenCTI|MISP denied cross-organization reads and existence checks across PHP restart. Both retired keys lost access. The selected record retained its disabled detection flag through offline import. An OpenCTI indicator passed its time check. Anonymous reads failed.
 Recovery evidence|Velero CLI|The CLI read the same Restore revision across restart. The collector rejected a replacement with the same name. No controller outcome was present. The worker opened a review with unknown status.

@@ -2,9 +2,9 @@
   "batch_size": 50,
   "batches": 400,
   "clean_restarts": 2,
-  "duration_seconds": 120.01,
+  "duration_seconds": 120.0,
   "missing_or_extra_rows": 0,
-  "p95_batch_ms": 72.62,
+  "p95_batch_ms": 52.81,
   "rejected_mixed_batches": 4,
   "restart_ledger_checks": 4,
   "restart_rows_per_tenant": [

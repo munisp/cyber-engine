@@ -1,6 +1,7 @@
 """Offline consistency checks. A valid staging inventory always remains held for production."""
 import argparse
 import csv
+from hashlib import sha256
 import io
 import json
 import math
@@ -38,16 +39,75 @@ def check_stream(report):
     require(json.dumps(stream,sort_keys=True)==json.dumps(expected_stream,sort_keys=True))
 
 
+def exact(actual,expected):
+    # Evidence equality includes scalar types. Python considers False, 0 and 0.0 equal.
+    require(json.dumps(actual,sort_keys=True)==json.dumps(expected,sort_keys=True))
+
+
 def check_delivery(routes):
-    require(set(routes)=={'harbor','summit'})
-    for route in routes.values():
-        require(integers([route['postgres_rows'],route['indexed_receipts'],route['cross_tenant_read_rows'],
-                          *route['restarted_consumer_offsets'],*route['temporal_attempts']]))
-        require(route['committed_before_exit'] is True and route['temporal_worker_replaced'] is True and
-                route['restarted_consumer_offsets']==[0,1] and route['temporal_attempts']==[2,1] and
-                route['kafka_messages']==2 and route['cross_tenant_read_rows']==0 and
-                route['cross_tenant_write']=='denied' and route['audit']==['INSERT','SELECT'] and
-                route['postgres_rows']==route['indexed_receipts']==1)
+    route=dict(audit=['INSERT','SELECT'],committed_before_exit=True,cross_tenant_read_rows=0,
+               cross_tenant_write='denied',indexed_receipts=1,kafka_messages=2,postgres_rows=1,
+               redis='expiring marker',restarted_consumer_offsets=[0,1],temporal_attempts=[2,1],
+               temporal_worker_replaced=True)
+    exact(routes,dict(harbor=route,summit=route))
+
+
+def check_services(report,cluster):
+    evidence=report.copy()
+    check_delivery(evidence.pop('delivery',None))
+    assessments={'access-policy':'fail','backup-current':'pass','build-policy':'fail',
+                 'endpoint-baseline':'pass','sbom-inventory':'pass','workload-policy':'pass'}
+    exact(evidence,dict(scope='isolated synthetic staging',production='held',customer_acceptance='pending',
+        assessments=assessments,coraza='normal 204, marker 403, audit event ingested',
+        keycloak=['scoped collector','cross-tenant denial','read denial','revocation'],
+        netbox='1 of 2 sites visible, writes denied',offline_sensors=['Suricata EVE','Zeek JSON'],
+        opa=['dispatch','reconciliation','rollback','self-approval denied','outage blocked dispatch'],
+        openbao=['version rotation','stale write denial','cross-tenant denial','revocation'],
+        prometheus=dict(current=1,failed_controls=list(assessments.values()).count('fail')),
+        recovery='verified dump, rows and RLS'))
+    exact(cluster,dict(audit='metadata',cases=1,components=['etcd','kube-apiserver','Falco k8saudit'],
+                       cross_tenant=403,duplicate=409,falco_alerts=1,rbac_denial=403,workloads=0))
+
+
+def checked_catalog(raw):
+    # Digest of the independently regenerated catalog for the pinned upstream inputs.
+    from scripts.mitre_catalog import PINS
+    require(sha256(raw).hexdigest()=='2f55c82d79fd0dbe842e5fdc381d331c709b7e1652b9ff32f0f74918f001b394')
+    catalog=json.loads(raw,object_pairs_hook=unique_keys)
+    require(catalog['sha256']==PINS)
+    return catalog
+
+
+def check_references(detection,frameworks,layers,catalog):
+    from cyberengine.mitre import CATALOG,SIGNALS,layer
+    # Independently reconcile the pinned exercise with the local catalog. Navigator layers
+    # are reference-only. They must never imply a reviewer attached any signal.
+    domains={}
+    flow_objects=0
+    exact(catalog,CATALOG)
+    mapped=catalog['mapped_by_domain']
+    require(set(mapped)=={'enterprise','ics','mobile','atlas'} and set(layers)==set(mapped)-{'atlas'})
+    for domain,ids in mapped.items():
+        references={tid for row in CATALOG['contexts'] if row['domain']==domain for tid in row['attack']}
+        require(ids==sorted(references) and references<=set(CATALOG[domain+'_ids']))
+        linked=sum(bool(SIGNALS.get(tid)) for tid in ids)
+        domains[domain]=dict(mapped=len(ids),synthetic_links=linked,context_only=len(ids)-linked)
+        if domain!='atlas':
+            exact(layers[domain],layer(dict.fromkeys(ids,'mapped'),domain))
+            flow_objects+=1+linked
+    defenses={code for row in CATALOG['contexts'] for code in row['d3fend']}
+    require(CATALOG['candidates']==sorted(defenses))
+    exact(frameworks,dict(environment='isolated',synthetic=True,domains=domains,flow_bundles=len(layers),
+          schema_checked_objects=flow_objects,invalid_extensions_rejected=flow_objects,
+          d3fend_reference_ids=len(defenses),effectiveness='unassessed'))
+    review=dict(additional_open_alerts=dict(identity=0,network=0,runtime=1),attribution='unknown',
+                authorization='unknown',automated_action=False,context='related alerts for review',
+                software_reference=CATALOG['artex_id'],window_complete=False)
+    exact(detection,dict(certification=False,synthetic=True,environment='isolated',effectiveness='unassessed',
+        comparison=dict(T1003='unmapped',T1190='no_link',T1595='linked'),cross_tenant=403,duplicate=409,
+        detection_engines=['pySigma SQLite','YARA-X'],gateway_observations=6,gateway_review=review,
+        invalid_batches_rejected=6,matching_signals=1,raw_header_retained=False,review_cases=1,
+        tool_execution=False))
 
 
 def check_providers(report):
@@ -86,8 +146,10 @@ def check_providers(report):
     misp = checks['misp']['provider']
     require(set(misp)=={'attribute_readback','core_server','empty_results','imported','metadata_source',
                         'module','unauthenticated','version','reader'})
-    reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=2,
-                restarts=1,unchanged=True,revoked='denied',setup_control=200)
+    reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=5,
+                restarts=1,unchanged=True,revoked='denied',setup_control=200,organizations=2,
+                private_events=2,anonymous_denials=4,cross_org_denials=4,existence_denials=4,
+                existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=2)
     require(json.dumps(misp['reader'],sort_keys=True)==json.dumps(reader,sort_keys=True))
     require(misp['metadata_source']=='MISP Core' and integers([misp['imported'],misp['empty_results']]))
     require(misp['core_server'] is True and misp['attribute_readback'] is True and
@@ -193,11 +255,17 @@ def inspect(files):
     readiness = loop['readiness']
     require(readiness['production_ready'] is False and readiness['customer_acceptance']=='pending'
             and readiness['environment']=='isolated' and readiness['pending']==GATES)
-    require(loop['capabilities']==16 and loop['tenants']==2 and not loop['live_vendor_services'])
+    require(loop['capabilities']==16 and loop['tenants']==2 and loop['live_vendor_services']==[])
     require(loop['release_review']==dict(examined_locally=len(GATES),production_accepted=0,
             stale_replay=409,other_tenant='unreviewed',release='held'))
-    require(loop['business_recovery']['customer_signoff']=='pending' and
-            loop['business_recovery']['lost_committed_rows']==0 and loop['sampled_reads']['errors']==0)
+    recovery=loop['business_recovery'].copy()
+    reads=loop['sampled_reads'].copy()
+    for duration in (recovery.pop('restore_seconds'),reads.pop('p95_ms')):
+        require(type(duration) is float and math.isfinite(duration) and duration>0)
+    exact(recovery,dict(lost_committed_rows=0,totals=dict(STN=[1,990],USD=[2,2480]),
+                        replay_idempotent=True,appointment_reconciled=True,unauthorized_read_denied=True,
+                        scope='synthetic only',customer_signoff='pending'))
+    exact(reads,dict(completed=80,concurrency=8,errors=0))
     custody=loop['custody']
     require(custody['local_packets']==len(GATES) and type(custody['local_packets']) is int
             and custody['distinct_keys_required'] is True and custody['audit_prefix_checked'] is True
@@ -216,10 +284,17 @@ def inspect(files):
     expected={'image-inventory':'fail','package-review':'fail','exposure-review':'fail',
               'cloud-findings':'fail','dependency-review':'pass','infrastructure-review':'pass',
               'cloud-controls':'pass','findings-review':'unknown'}
+    # These fixture verdicts are intentionally independent of the native services.
+    initial=expected|{'access-policy':'fail','backup-current':'unknown','build-policy':'fail',
+            'cloud-compliance':'pass','database-reporting':'unknown','endpoint-baseline':'pass',
+            'gateway-reporting':'unknown','host-configuration':'pass','indicator-lifetime':'pass',
+            'misp-attribute':'unknown','network-reporting':'pass','restore-report':'fail',
+            'sbom-inventory':'pass','storage-reporting':'pass','workload-policy':'unknown'}
+    exact(assessments['first'],initial)
+    require(integers([assessments['signed_extracts'],assessments['checks']]))
     require(assessments['signed_extracts']==8 and assessments['modified_export_rejected'] is True)
     require(assessments['additional_extracts']==expected and assessments['checks']==23 and
-            assessments['duplicate_recognized'] is True and assessments['retest']=='pass' and
-            all(assessments['first'][name]==result for name,result in expected.items()))
+            assessments['duplicate_recognized'] is True and assessments['retest']=='pass')
     review=dict(intermediate_gaps=1,stale_closure=409,stale_verification=409,
                 unverified_closure=403,verification_reset=True)
     require(json.dumps(assessments.get('review'),sort_keys=True)==json.dumps(review,sort_keys=True))
@@ -238,31 +313,29 @@ def inspect(files):
     require(overview['counts']==counts and sum(counts.values())==23 and overview['awaiting_review']==1 and
             overview['coverage_percent']==round(100*(counts['pass']+counts['fail'])/23,1) and
             overview['failed_weight_percent']==round(100*failed/sum(weights.values()),1))
-    services = report('services')
-    require(services['production']=='held' and services['customer_acceptance']=='pending')
-    check_delivery(services['delivery'])
+    check_services(report('services'),report('cluster'))
     check_providers(report('providers'))
     check_custody(report('custody'))
     check_console(report('desk'))
     check_resilience(report('resilience'))
-    cluster = report('cluster')
-    require(cluster['workloads']==0 and cluster['rbac_denial']==cluster['cross_tenant']==403
-            and cluster['duplicate']==409 and cluster['audit']=='metadata')
     check_stream(report('stream'))
-    detection = report('mitre')
-    require(detection['tool_execution'] is False and detection['certification'] is False and
-            detection['raw_header_retained'] is False and detection['gateway_review']['attribution']=='unknown'
-            and detection['gateway_review']['automated_action'] is False)
-    require(report('frameworks')['effectiveness']=='unassessed')
+    check_references(report('mitre'),report('frameworks'),
+                     {d:report(d+'.layer') for d in ('enterprise','mobile','ics')},
+                     checked_catalog(files['config/mitre.json']))
     tests = files['evidence/regression.txt'].decode()
     passed = re.findall(r'^(test_\w+) \([^)]+\) \.\.\. ok$',tests,re.M)
     require(len(passed)==len(re.findall('^test_',tests,re.M)) and
             re.search(rf'Ran {len(passed)} tests in [0-9.]+s\s+OK\s*\Z',tests))
     table = list(csv.DictReader(io.StringIO(files['evidence/acceptance.csv'].decode())))
-    require(len(table)==32)
-    for i,row in enumerate(table,1):
+    backlog=list(csv.DictReader(io.StringIO(files['pilot-backlog.csv'].decode())))
+    details=files['ops/tasks.txt'].decode().splitlines()
+    require(len(table)==len(backlog)==len(details)==32)
+    for i,(row,task,detail) in enumerate(zip(table,backlog,details),1):
+        _,local,remaining=detail.split('|')
         name = row['Passing scoped test']
-        require(row['ID']==f'NW-{i:03d}' and row['Remaining acceptance'].strip()
+        require(row=={'ID':task['ID'],'Work item':task['Work item'],'Responsible role':task['Proposed owner'],
+                      'Passing scoped test':name,'Local evidence':local,'Remaining acceptance':remaining})
+        require(row['ID']==f'NW-{i:03d}' and remaining.strip() and local.strip()
                 and name.startswith(f'test_{i:02d}_') and passed.count(name)==1 and
                 tests.splitlines().count(f'{name} (tests.test_service.Platform.{name}) ... ok')==1)
     return dict(release='held',production_ready=False,customer_acceptance='pending',

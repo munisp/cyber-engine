@@ -25,7 +25,7 @@
         "wrong_binding": "denied"
       }
     },
-    "write_recovery_ms": 10162
+    "write_recovery_ms": 12984
   },
   "keycloak": {
     "current": 200,
@@ -43,7 +43,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 256,
+    "recovery_ms": 321,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

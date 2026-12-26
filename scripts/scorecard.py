@@ -1,6 +1,7 @@
 """Render an offline acceptance snapshot from actual local test results."""
 from pathlib import Path
-from scripts.preflight import check_providers,check_delivery,check_resilience,check_console,check_custody,check_stream
+from scripts.preflight import check_providers,check_services,checked_catalog,check_references,check_resilience,check_console,check_custody,check_stream
+from legacy.defense import unique_keys
 import csv, re, json, html, sys
 p = Path
 
@@ -8,8 +9,12 @@ def data(name):
     return [line.split('|') for line in p('ops/' + name + '.txt').read_text().splitlines()]
 escape = html.escape
 
+def read(path):
+    return json.loads(p(path).read_bytes(),object_pairs_hook=unique_keys)
+
+
 def main(target):
-    r = json.loads(p('evidence/loopback.json').read_text())
+    r = read('evidence/loopback.json')
     tests = p('evidence/regression.txt').read_text()
     count = int(re.search('Ran (\\d+) tests', tests)[1])
     if not tests.strip().endswith('OK') or r['readiness']['production_ready']:
@@ -22,57 +27,39 @@ def main(target):
     for i,(row,(title,done,remaining)) in enumerate(zip(tasks,details),1):
         name = re.search('^test_' + str(i).zfill(2) + '_\\w+ .* \\.\\.\\. ok$', tests, re.M)[0].split()[0]
         output.append([row['ID'], row['Work item'], row['Proposed owner'], name, done, remaining])
-    with open('evidence/acceptance.csv','w') as f:
-        writer = csv.writer(f, lineterminator='\n')
-        writer.writerow(['ID', 'Work item', 'Responsible role', 'Passing scoped test', 'Local evidence', 'Remaining acceptance'])
-        writer.writerows(output)
     html_out="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cyber Engine · Staging report</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f4f7f9;color:#123143;font:16px/1.5 system-ui,sans-serif}main,.wrap{max-width:1120px;margin:auto;padding:24px}header{background:#102e40;color:white}header a{color:#8de1d5}header span{color:#94ead7;font-weight:700;letter-spacing:1.4px;font-size:13px}h1{font-size:clamp(27px,4vw,44px);line-height:1.1;letter-spacing:-1px;margin:16px 0}h2{margin:32px 0 8px}h3{margin:8px 0}p{max-width:84ch}article,details{border:1px solid #d4dfe4;background:white;border-radius:10px;padding:15px 18px;margin:8px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px}strong{display:block;font-size:27px;color:#006359}summary{cursor:pointer;font-weight:650}b{color:#066e64}.hold{color:#854510;background:#fff1d7;border:1px solid #f6d198;padding:14px 18px;border-radius:10px}small{color:#405e6d;overflow-wrap:anywhere}table{background:white;text-align:left;border-collapse:collapse;width:100%;font-size:14px}td,th{vertical-align:top;border-bottom:1px solid #d8e0e4;padding:11px}th{background:#193f52;color:white}td:first-child{font-weight:650}a{color:#006359}nav{display:flex;gap:16px;flex-wrap:wrap}li{margin:6px 0}details p{margin:6px 0} @media(max-width:640px){table,tbody,td,tr{display:block}th,thead{display:none}td{border:none}tr{border-bottom:2px solid #d8e0e4}td:last-child:before{content:'Pending · ';color:#8e4c16}} @media print{details{break-inside:avoid}tr{break-inside:avoid}header{color:#14344b}}</style>
-<header><div class="wrap"><span>NEWWAVE &nbsp; / &nbsp; CYBER ENGINE &nbsp; / &nbsp; 25 DEC 2026</span><h1>Isolated staging results</h1>
+<header><div class="wrap"><span>NEWWAVE &nbsp; / &nbsp; CYBER ENGINE &nbsp; / &nbsp; SYNTHETIC STAGING</span><h1>Isolated staging results</h1>
 <nav><a href="#mitre">MITRE assessment</a><a href="#services">Service tests</a><a href="#assess">Fixture tests</a><a href="#limits">Release conditions</a><a href="#caps">16 capabilities</a><a href="#tasks">32 acceptance items</a><a href="https://github.com/munisp/cyber-engine">Source repository</a></nav></div></header><main>
 <div class="hold"><b>Production release on hold.</b> Customer approval and vendor acceptance remain pending. These results apply only to synthetic data and isolated local services.</div><section class="grid">"""
-    native = json.loads(p('evidence/services.json').read_text())
-    resilience=json.loads(p('evidence/resilience.json').read_text())
+    native = read('evidence/services.json')
+    resilience=read('evidence/resilience.json')
     check_resilience(resilience)
-    check_custody(json.loads(p('evidence/custody.json').read_text()))
+    check_custody(read('evidence/custody.json'))
     pg,kafka=resilience['postgres'],resilience['kafka']
-    cluster = json.loads(p('evidence/cluster.json').read_text())
+    cluster = read('evidence/cluster.json')
     live = data('service-checks')
     components = sum(len(names.split(', ')) for _,names,_ in live)
-    if ('outage blocked dispatch' not in native['opa'] or native['production']!='held' or
-            native['prometheus'] != {'current':1,'failed_controls':2} or cluster['cases']!=1 or cluster['falco_alerts']!=1 or
-            cluster['duplicate']!=409 or cluster['cross_tenant']!=403):
-        raise ValueError('review native service evidence')
+    check_services(native,cluster)
     scan = r['assessments']
     decisions = r['release_review']
     if (decisions['release']!='held' or decisions['production_accepted']!=0 or
             decisions['examined_locally']!=len(r['readiness']['pending'])):
         raise ValueError('inconsistent release hold')
-    desk=json.loads(p('evidence/desk.json').read_text())
+    desk=read('evidence/desk.json')
     check_console(desk)
-    check_delivery(native['delivery'])
-    check_providers(json.loads(p('evidence/providers.json').read_text()))
-    if cluster['workloads']!=0:
-        raise ValueError('review isolation evidence')
-    stream = json.loads(p('evidence/stream.json').read_text())
+    check_providers(read('evidence/providers.json'))
+    stream = read('evidence/stream.json')
     check_stream(stream)
     for value,title in [(count,'Python tests passed'),(scan['checks'],'scheduled checks exercised'),(r['sampled_reads']['completed'],'successful HTTPS reads'),(r['business_recovery']['lost_committed_rows'],'lost synthetic settlement rows')]:
         html_out += f'<article><strong>{value}</strong>{title}</article>'
-    catalog = json.loads(p('config/mitre.json').read_text())
-    detection = json.loads(p('evidence/mitre.json').read_text())
-    review = json.loads(p('evidence/frameworks.json').read_text())
+    catalog = checked_catalog(p('config/mitre.json').read_bytes())
+    detection = read('evidence/mitre.json')
+    review = read('evidence/frameworks.json')
     linked = sum(v['synthetic_links'] for v in review['domains'].values())
-    for domain,ids in catalog['mapped_by_domain'].items():
-        stats = review['domains'][domain]
-        if stats['mapped']!=len(ids) or stats['synthetic_links']+stats['context_only']!=len(ids):
-            raise ValueError('review domain evidence')
-    if (review['schema_checked_objects']!=review['invalid_extensions_rejected'] or
-            review['effectiveness']!='unassessed' or not review['synthetic'] or
-            review['d3fend_reference_ids']!=len(catalog['candidates'])):
-        raise ValueError('review reference evidence')
-    if detection['certification'] or detection['tool_execution'] or detection['raw_header_retained']:
-        raise ValueError('review the security boundary')
+    check_references(detection,review,{d:read('evidence/'+d+'.layer.json')
+                                       for d in ('enterprise','mobile','ics')},catalog)
     html_out += f'''</section><h2 id="mitre">MITRE alignment and evidence</h2>
     <p><b>Compliance and control effectiveness remain unassessed.</b> The references below describe the project crosswalk. The denominator includes both parent techniques and sub-techniques. It is not a risk score.</p>
     <table><thead><tr><th>Catalog</th><th>Mapped IDs</th><th>Reference set</th></tr></thead><tbody>'''
@@ -94,7 +81,7 @@ def main(target):
     across {desk['checks']} enrolled pairs. These figures concern one synthetic portfolio. They do not grade the product or a real organization.
     A restart retained both audit receipts and invalidated the browser session.</p>
     <h2 id="services">{components} components exercised locally</h2>
-    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. The dedicated Wazuh Indexer denied four cross-tenant reads and four searches across a restart. Four additional reads of excluded documents in the same tenant indexes returned no record. Removing one certificate role left the other reader active. OpenCTI returned the same indicator lifecycle after the application restarted. Before and after the Indexer restart the reader received eight fields for one approved indicator, the second indicator stayed hidden and the retired service account remained blocked. All three flagged observations opened review cases. Each of four providers recovered a signed queue before submission, after acceptance and after receipt reconciliation. Each retained one observation and rejected four damaged journal copies. No customer systems participated.</p>
+    <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. MISP denied four cross-organization reads and four existence checks across a PHP restart. Revoking the first key left the second reader active. The dedicated Wazuh Indexer denied four cross-tenant reads and four searches across a restart. Four additional reads of excluded documents in the same tenant indexes returned no record. Removing one certificate role left the other reader active. OpenCTI returned the same indicator lifecycle after the application restarted. Before and after the Indexer restart the reader received eight fields for one approved indicator, the second indicator stayed hidden and the retired service account remained blocked. All three flagged observations opened review cases. Each of four providers recovered a signed queue before submission, after acceptance and after receipt reconciliation. Each retained one observation and rejected four damaged journal copies. No customer systems participated.</p>
     <p>In a separate restart drill, two tenants resumed at sequence 33 and each verified 64 ordered observations and receipts. A deleted receipt stopped one relay at 32 observations while its peer reached 64. Signed recovery let the affected relay finish. One retry produced the first acceptance and the other confirmed a duplicate. Both rejected stale and cross-tenant backups. The staging process held both keys. Independent custody remains pending.</p>
     <table><thead><tr><th>Path</th><th>Components</th><th>Observed behavior</th></tr></thead><tbody>'''
     for row in live:
@@ -150,6 +137,10 @@ def main(target):
     html_out += '</tbody></table><h2 id="tasks">Acceptance register</h2><p>Open a row to inspect its test, owner and outstanding requirement. Passing a scoped test does not confer production acceptance.</p>'
     for key,title,owner,test,done,pending in output:
         html_out += f'<details><summary><b>{key}</b> &nbsp; {escape(title)}</summary><p>{escape(done)}</p><p><b>Pending</b> &nbsp;{escape(pending)}</p><small>{escape(owner)} &nbsp; / &nbsp; {escape(test)}</small></details>'
+    with open('evidence/acceptance.csv','w') as f:
+        writer = csv.writer(f, lineterminator='\n')
+        writer.writerow(['ID', 'Work item', 'Responsible role', 'Passing scoped test', 'Local evidence', 'Remaining acceptance'])
+        writer.writerows(output)
     p(target).write_text(html_out + '</main></html>')
 if __name__ == '__main__':
     main(sys.argv[1])

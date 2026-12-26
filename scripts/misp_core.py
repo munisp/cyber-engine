@@ -1,4 +1,5 @@
-"""Read one synthetic attribute from a disposable upstream MISP Core API."""
+"""Verify organization isolation and export one synthetic attribute from a disposable upstream MISP Core API."""
+from collections import Counter
 import json
 import re
 import secrets
@@ -36,6 +37,112 @@ GRANT ALL ON misp.* TO 'lab'@'127.0.0.1';
             cwd=root,env=lab.env|dict(LD_LIBRARY_PATH=lib),input=sql,capture_output=True,timeout=40)
         require(result.returncode==0,'seed database')
     return db_port,password,execute
+
+
+def seed_readers(execute):
+    # Setup only. No provider response or request parameter enters these statements.
+    execute(b"""INSERT INTO roles (id,name,perm_auth,perm_add,perm_modify,perm_modify_org,
+        perm_publish,perm_sync,perm_admin,perm_audit,perm_full,perm_site_admin)
+        VALUES (101,'Local API reader',1,0,0,0,0,0,0,0,0,0);""")
+    for org in (101,102):
+        execute(f"""INSERT INTO organisations (id,name,date_created,date_modified,uuid,local)
+            VALUES ({org},'Fixture {org}',NOW(),NOW(),'{uuid4()}',1);
+            INSERT INTO users (id,org_id,email,role_id,termsaccepted,password,date_created,date_modified)
+            SELECT {org},{org},'reader{org}@example.invalid',101,1,password,UNIX_TIMESTAMP(),
+                   UNIX_TIMESTAMP() FROM users WHERE id=1;""".encode())
+
+
+def reader_policy(key,org,expiry,used):
+    require(key['read_only'] is True and str(key['expiration'])==str(expiry) and
+            key['allowed_ips']==[HOST] and str(key['user_id'])==str(org) and
+            re.fullmatch('[1-9][0-9]*',str(key['id'])) and
+            re.fullmatch('[A-Za-z0-9]{40}',key['authkey_raw']) and key['authkey_raw'] not in used,
+            'MISP reader policy')
+
+
+def private_attribute(attr,uid,value,event_id):
+    require(attr['uuid']==uid and str(attr['event_id'])==event_id and attr['to_ids'] is False
+            and attr['deleted'] is False and attr['value']==value and attr['type']=='text'
+            and attr['category']=='Other' and attr['comment']=='','MISP attribute binding')
+    return {k:attr[k] for k in ('uuid','timestamp','deleted','to_ids','value','type','category','comment')}
+
+
+def check_exclusion(response,uid):
+    require(response.status_code==405,'MISP exclusion '+str(response.status_code))
+    body=response.json()
+    # The pinned development router echoes the action twice in its error envelope.
+    path='/index.php/attributes/view/attributes/view/'+uid+'.json'
+    require(body==dict(name='Invalid attribute',message='Invalid attribute',url=path),
+            'MISP exclusion body')
+
+
+def drill(lab,base,auth,execute,authorized,restart):
+    setup=dict(Authorization=auth,Accept='application/json')
+    def request(method,path,identity,**kwargs):
+        authorized()
+        lab.client.cookies.clear()
+        return lab.client.request(method,base+path,headers=identity,timeout=25,**kwargs)
+
+    counts=Counter()
+    fixtures={}
+    readers={}
+    used={auth}
+    for org,value in ((101,'synthetic record'),(102,'separate fixture')):
+        eid,uid=str(uuid4()),str(uuid4())
+        event=dict(uuid=eid,info='Isolated import '+str(org),distribution='0',analysis='0',
+                   threat_level_id='4',Attribute=[dict(type='text',value=value,category='Other',
+                                                        uuid=uid,to_ids=False,comment='')])
+        request('POST','/events/add',setup,json=dict(Event=event)).raise_for_status()
+        # Assign private fixture ownership before either reader exercises the API.
+        execute(f"UPDATE events SET org_id={org},orgc_id={org},user_id={org} WHERE uuid='{eid}';".encode())
+        owner=request('GET','/events/view/'+eid+'.json',setup).raise_for_status().json()['Event']
+        require(owner['uuid']==eid and str(owner['distribution'])=='0' and
+                str(owner['org_id'])==str(owner['orgc_id'])==str(org),'MISP private event')
+        fixtures[org]=(uid,value,str(owner['id']))
+        expiry=int(time())+300
+        policy=dict(read_only=True,allowed_ips=[HOST],expiration=expiry)
+        response=request('POST','/auth_keys/add/'+str(org),setup,json=dict(AuthKey=policy))
+        key=response.raise_for_status().json()['AuthKey']
+        reader_policy(key,org,expiry,used)
+        used.add(key['authkey_raw'])
+        readers[org]=(dict(Authorization=key['authkey_raw'],Accept='application/json'),str(key['id']))
+    require(readers[101][1]!=readers[102][1],'MISP duplicate key identifier')
+
+    def fetch(org,identity,method='GET'):
+        return request(method,'/attributes/view/'+fixtures[org][0]+'.json',identity)
+    def read(org,identity):
+        attr=fetch(org,identity).raise_for_status().json()['Attribute']
+        result=private_attribute(attr,*fixtures[org])
+        counts['setup_reads' if identity is setup else 'reads']+=1
+        return result
+    def observe_pair():
+        results={}
+        for org,other in ((101,102),(102,101)):
+            identity,_=readers[org]
+            require(fetch(org,{'Accept':'application/json'}).status_code in (401,403),'MISP authorization')
+            counts['anonymous_denials']+=1
+            results[org]=read(org,identity)
+            require(fetch(org,identity,'HEAD').status_code==200,'MISP existence control')
+            counts['existence_controls']+=1
+            check_exclusion(fetch(other,identity),fixtures[other][0])
+            counts['cross_org_denials']+=1
+            require(fetch(other,identity,'HEAD').status_code==404,'MISP existence exclusion')
+            counts['existence_denials']+=1
+        return results
+    first=observe_pair()
+    restart()
+    require(observe_pair()==first,'attribute changed after restart')
+    for org,(identity,kid) in readers.items():
+        request('POST','/auth_keys/revoke/'+kid,setup,json={}).raise_for_status()
+        require(fetch(org,identity).status_code in (401,403),'retired MISP key still active')
+        counts['retired_denials']+=1
+        require(read(org,setup)==first[org],'MISP control read')
+        if org==101:
+            require(read(102,readers[102][0])==first[102],'unrelated MISP reader disrupted')
+    # The second fixture is exclusively a local isolation control.
+    return first[101],dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,
+        restarts=1,unchanged=True,revoked='denied',setup_control=200,organizations=len(readers),
+        private_events=len({row[2] for row in fixtures.values()}),peer_preserved=True,**counts)
 
 
 def observe(lab,home,authorized):
@@ -99,51 +206,13 @@ $config['MISP']['redis_password'] = '{key}';
     def start():
         lab.start('misp-core',php+['-S',endpoint,'-t',app/'webroot',app/'webroot/index.php'],**env)
         lab.ready('misp-core',lambda:lab.connected(endpoint))
+    seed_readers(execute)
     start()
-    headers = dict(Authorization=auth,Accept='application/json')
-    uid = str(uuid4())
-    event = dict(info='Isolated import',distribution='0',analysis='0',threat_level_id='4',
-                 Attribute=[dict(type='text',value='synthetic record',category='Other',uuid=uid,
-                                 to_ids=False,comment='')])
-    result = lab.client.post(base+'/events/add',json=dict(Event=event),headers=headers,timeout=25)
-    require(result.is_success,'event status '+str(result.status_code))
-    url = base+'/attributes/view/'+uid+'.json'
-    authorized()
-    expiry=int(time())+300
-    lab.client.cookies.clear()
-    response=lab.client.post(base+'/auth_keys/add/me',headers=headers,
-        json=dict(AuthKey=dict(read_only=True,allowed_ips=[HOST],expiration=expiry)))
-    require(response.is_success,'MISP reader creation '+str(response.status_code))
-    key=response.json()['AuthKey']
-    require(key['read_only'] is True and int(key['expiration'])==expiry and
-            key['allowed_ips']==[HOST] and str(key['id']).isdigit() and
-            re.fullmatch('[A-Za-z0-9]{40}',key['authkey_raw']) and key['authkey_raw']!=auth,
-            'MISP reader policy')
-    reader=dict(Authorization=key['authkey_raw'],Accept='application/json')
-
-    def fetch(identity):
-        lab.client.cookies.clear()
-        return lab.client.get(url,headers=identity)
-    def read():
-        authorized()
-        require(fetch({'Accept':'application/json'}).status_code in (401,403),'MISP authorization')
-        authorized()
-        attr=fetch(reader).raise_for_status().json()['Attribute']
-        require(attr['uuid']==uid and attr['to_ids'] is False,'attribute binding')
-        return {k:attr[k] for k in ('uuid','timestamp','deleted','to_ids','value','type','category','comment')}
-    attr=read()
-    lab.stop('misp-core')
-    start()
-    require(read()==attr,'attribute changed after restart')
-    lab.client.cookies.clear()
-    response=lab.client.post(base+'/auth_keys/revoke/'+str(key['id']),headers=headers,json={})
-    require(response.is_success,'MISP reader retirement')
-    authorized()
-    require(fetch(reader).status_code in (401,403),'retired MISP key still active')
-    require(fetch(headers).raise_for_status().json()['Attribute']['uuid']==uid,'MISP control read')
+    def restart():
+        lab.stop('misp-core')
+        start()
+    attr,reader=drill(lab,base,auth,execute,authorized,restart)
     lab.stop('misp-core')
     version = json.loads((source/'VERSION.json').read_text())
     return attr,dict(version='.'.join(str(version[k]) for k in ('major','minor','hotfix')),
-                     core_server=True,attribute_readback=True,unauthenticated='denied',
-                     reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,
-                                 reads=2,restarts=1,unchanged=True,revoked='denied',setup_control=200))
+                     core_server=True,attribute_readback=True,unauthenticated='denied',reader=reader)

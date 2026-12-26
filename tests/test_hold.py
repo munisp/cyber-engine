@@ -170,6 +170,8 @@ class PreflightTests(unittest.TestCase):
     def setUp(self):
         from scripts.checkpoint import REPORTS
         self.data = {'evidence/'+f:(Path('evidence')/f).read_bytes() for f in REPORTS}
+        for source in ('ops/tasks.txt','pilot-backlog.csv','config/mitre.json'):
+            self.data[source]=Path(source).read_bytes()
         self.data['example.py']=b'synthetic'
         self.seal()
 
@@ -345,7 +347,9 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         original=self.data[path]
         changes={'misp':('reader',dict(distinct_key=False,loopback_only=1,read_only=False,
-                lifetime_seconds=0,reads=1,restarts=0,unchanged=False,revoked='allowed',setup_control=403)),
+                lifetime_seconds=0,reads=4,restarts=0,unchanged=False,revoked='allowed',setup_control=403,
+                organizations=1,private_events=1,anonymous_denials=2,cross_org_denials=3,
+                existence_denials=3,existence_controls=0,retired_denials=1,peer_preserved=1,setup_reads=1)),
                  'velero':('isolation',dict(restarts=False,scoped_reads=1,namespace_denials=0,
                 name_denials=1,list_denials=0,nodes=False,retired=200,revision_preserved=1,
                 replacement_rejected=False))}
@@ -446,6 +450,87 @@ class PreflightTests(unittest.TestCase):
             finally:
                 self.data[path]=original
                 self.seal()
+
+    def assert_evidence_rejected(self,name,mutations):
+        from scripts.preflight import inspect
+        path=f'evidence/{name}.json'
+        original=self.data[path]
+        for fields,value in mutations:
+            report=json.loads(original)
+            target=report
+            for key in fields[:-1]:
+                target=target[key]
+            target[fields[-1]]=value
+            self.data[path]=json.dumps(report).encode()
+            self.seal()
+            with self.subTest(report=name,path=fields),self.assertRaises(ValueError):
+                inspect(self.data)
+        self.data[path]=original
+        self.seal()
+
+    def test_rehashed_service_claims_require_both_routes_and_actual_observations(self):
+        self.assert_evidence_rejected('services',[
+            (['scope'],'customer'),(['assessments','access-policy'],'pass'),
+            (['assessments','build-policy'],'pass'),(['assessments','extra'],'pass'),
+            (['prometheus','current'],True),(['prometheus','failed_controls'],0),
+            (['opa'],['outage blocked dispatch']),(['openbao'],[]),(['keycloak'],[]),
+            (['offline_sensors'],['live']),(['recovery'],'pending'),(['netbox'],'all visible'),
+            (['delivery','harbor','kafka_messages'],2.0),(['delivery','summit','raw'],'extra'),
+            (['delivery','harbor','redis'],'permanent')])
+        self.assert_evidence_rejected('cluster',[
+            (['workloads'],False),(['cases'],True),(['falco_alerts'],0),
+            (['components'],['Falco runtime']),(['runtime_monitoring'],True)])
+
+    def test_resealed_reference_and_acceptance_substitutions_are_rejected(self):
+        from scripts.preflight import inspect
+        for name,old,new in [('config/mitre.json',b'S9069',b'S9999'),
+                             ('evidence/acceptance.csv',b'Delivery lead',b'Approved'),
+                             ('pilot-backlog.csv',b'Delivery lead',b'Pending'),
+                             ('ops/tasks.txt',b'Obtain signed scope',b'Claim acceptance')]:
+            original=self.data[name]
+            self.assertIn(old,original)
+            self.data[name]=original.replace(old,new,1)
+            self.seal()
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                inspect(self.data)
+            self.data[name]=original
+        self.seal()
+
+    def test_fixture_verdicts_cannot_be_replaced_by_native_verdicts(self):
+        from scripts.preflight import inspect
+        path='evidence/loopback.json'
+        loop=json.loads(self.data[path])
+        # Both controls have equal weights. Swapping them preserves aggregate rates.
+        first=loop['assessments']['first']
+        first['misp-attribute'],first['restore-report']='fail','unknown'
+        self.data[path]=json.dumps(loop).encode()
+        self.seal()
+        with self.assertRaises(ValueError):
+            inspect(self.data)
+
+    def test_incomplete_loopback_or_recovery_claims_fail_review(self):
+        self.assert_evidence_rejected('loopback',[
+            (['live_vendor_services'],False),(['sampled_reads','completed'],0),
+            (['sampled_reads','p95_ms'],0.0),(['business_recovery','restore_seconds'],-1.0),
+            (['business_recovery','lost_committed_rows'],False),
+            (['business_recovery','unauthorized_read_denied'],False),
+            (['business_recovery','totals','STN',1],991)])
+
+    def test_rehashed_context_cannot_be_promoted_to_evidence(self):
+        self.assert_evidence_rejected('frameworks',[
+            (['domains','enterprise'],dict(mapped=32,synthetic_links=32,context_only=0)),
+            (['domains','atlas','synthetic_links'],9),(['synthetic'],1),(['d3fend_reference_ids'],56),
+            (['schema_checked_objects'],0),(['invalid_extensions_rejected'],0),(['flow_bundles'],4)])
+        self.assert_evidence_rejected('mitre',[
+            (['comparison','T1190'],'linked'),(['comparison','T1003'],'linked'),
+            (['effectiveness'],'verified'),(['matching_signals'],True),(['synthetic'],False),
+            (['gateway_review','authorization'],'authorized'),(['gateway_review','window_complete'],True),
+            (['gateway_review','software_reference'],'T1595'),(['cross_tenant'],200)])
+        for domain in ('enterprise','ics','mobile'):
+            self.assert_evidence_rejected(domain+'.layer',[
+                (['techniques',0,'comment'],'Reviewer-linked signal only'),
+                (['techniques',0,'enabled'],1),(['techniques',0,'techniqueID'],'T0000'),
+                (['customDataURL'],'external'),(['domain'],'other-attack')])
 
     def test_both_delivery_paths_required(self):
         from scripts.preflight import inspect
