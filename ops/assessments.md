@@ -21,6 +21,21 @@ Each active binding resumes from its most recent signed result with a report ref
 
 Check the assessment history against the source journal before relying on a recovery. The API history shows only the latest 50 runs. A continuous burst of adverse evidence can exceed the processing rate and delay urgent findings. Monitor lag and route urgent alerts through an independently supervised channel. The short [two-tenant restart drill](signed-queue.md) measures a finite backlog. It does not establish a sustained delivery target. Earlier labs may already have coalesced reports before the last signed result. Review those gaps offline and retain the original history. Upgrading cannot reconstruct missing evaluations.
 
+## Reviewing a recovered backlog offline
+
+In isolated staging, pause writes or use a consistent copy. Reconcile delivery receipts. Use a signed tenant receipt from `scripts.anchor`, its separately trusted public key and the independently retained receipt digest. The following example reviews one historical binding.
+
+```sh
+python3 -m scripts.review_backlog "$CONFIG" harbor "$PLAN" access-policy app \
+    "$AUDIT_PUBLIC" "$RECEIPT" --expected "$RECEIPT_DIGEST"
+```
+
+A valid signature covering only a prefix is insufficient. The command requires the exact current head and stops with exit code 2 if confirmation or replay fails. Exit code 0 means the history could be reviewed, even if reports are still outstanding. The review opens a query-only transaction, verifies the tenant ledger and requires the original policy and scope. It reconstructs report availability in audit order and checks each assessment against the oldest outstanding failure or unknown. A pass may supersede an earlier pass. A stale report must yield unknown. Maintenance consumes nothing.
+
+The counts describe original reports, so a failure evaluated after its freshness window increments the failure count even though the recorded result must be unknown. Repeated evaluations do not increase counts. A positive `outstanding_adverse` count identifies unevaluated failures or gaps. A false `latest_referenced` means the newest report lacks a matching evaluation or no report exists. Neither field grants pass credit. Review any discrepancy against retained records. Never reactivate a withdrawn enrollment to clear its backlog.
+
+The two-tenant `make custody` drill uses a locally signed checkpoint after withdrawal. It demonstrates consistency under one operator. Independent checkpoint custody and external review remain open.
+
 ## Checking enrollment integrity
 
 The service binds the ordered plan register, including previous enrollments, to the tenant audit chain. Each entry covers the approving account, scope digest, original targets, start, expiry, cadence, next evaluation, state and generation. The API writes a new digest in the same transaction as enrollment, owner commands and newly accepted reports. The scheduler does so when it advances a generation or ends a plan. A duplicate submission leaves the plan unchanged.

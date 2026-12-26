@@ -22,6 +22,13 @@
         "unknowns": 10
       },
       "cross_tenant_rejected": true,
+      "history": {
+        "failures": 21,
+        "latest_referenced": true,
+        "outstanding_adverse": 0,
+        "reports": 64,
+        "unknowns": 10
+      },
       "interruption": {
         "child_exit": 73,
         "retry": "accepted",
@@ -59,6 +66,13 @@
         "unknowns": 10
       },
       "cross_tenant_rejected": true,
+      "history": {
+        "failures": 21,
+        "latest_referenced": true,
+        "outstanding_adverse": 0,
+        "reports": 64,
+        "unknowns": 10
+      },
       "interruption": {
         "child_exit": 74,
         "retry": "duplicate",

@@ -196,7 +196,8 @@ def check_providers(report):
     require(indexer['plugins']==['job-scheduler','index-management','security'])
     isolation=indexer['isolation']
     expected=dict(document_denials=4,fields=6,tls_denials=2,unassigned_denials=2,tenant_denials=4,search_denials=4,
-                  scoped_reads=4,restarts=1,revoked=403,remaining_reader=200)
+                  scoped_reads=4,restarts=2,revoked=403,remaining_reader=200,generation_checks=4,
+                  replacement_rejections=1,retired_denials=2,retained_reads=2)
     require(isolation==expected and integers(isolation.values()))
     require(indexer['agent'] is False and indexer['manager'] is False and
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
@@ -218,6 +219,7 @@ def check_custody(report):
     tenant=dict(offline_review=dict(swapped_marker_denials=['review','compare','seal'],original_receipts=64,
                     archive_match=dict(matched_rows=64,acknowledged_rows=64,pending_sequence=None,release='held')),
                 restored_next=33,ordered_rows=64,verified_receipts=64,stale_rejected=True,
+                history=dict(reports=64,failures=21,unknowns=10,outstanding_adverse=0,latest_referenced=True),
                 assessments=dict(failures=21,unknowns=10,ordered_references=31,
                                  partial_restart=True,final_pass_sequence=64),
                 cross_tenant_rejected=True,revoked_before_read=True,post_revocation_review='metadata only')

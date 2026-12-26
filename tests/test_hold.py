@@ -396,7 +396,9 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         original=self.data[path]
         for key,value in [('fields',7),('document_denials',0),('tls_denials',1),('unassigned_denials',0),('tenant_denials',3),
-                          ('search_denials',0),('scoped_reads',4.0),('restarts',True),
+                          ('search_denials',0),('scoped_reads',4.0),('restarts',True),('restarts',1),
+                          ('generation_checks',3),('replacement_rejections',True),('replacement_rejections',0),
+                          ('retired_denials',1),('retained_reads',1),
                           ('revoked',200),('remaining_reader',403),('production_approved',True)]:
             with self.subTest(key=key):
                 report=json.loads(original)
@@ -456,6 +458,13 @@ class PreflightTests(unittest.TestCase):
             for field,bad in [('failures',20),('unknowns',0),('ordered_references',30),
                               ('partial_restart',False),('partial_restart',1),
                               ('final_pass_sequence',62),('accepted',True)]])
+
+    def test_resealed_history_replay_requires_both_tenants(self):
+        self.assert_evidence_rejected('custody',[
+            (['tenants',tenant,'history',field],bad)
+            for tenant in ('harbor','summit')
+            for field,bad in [('reports',63),('failures',20),('unknowns',0),('outstanding_adverse',1),
+                              ('latest_referenced',1),('latest_referenced',False)]])
 
     def test_rehashed_journal_damage_claims(self):
         from scripts.preflight import inspect

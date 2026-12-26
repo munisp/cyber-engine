@@ -1,10 +1,13 @@
 """Dedicated secured SCA and OpenCTI search nodes. No manager, agent, live feeds or host monitoring."""
+from collections import Counter
 from copy import deepcopy
+import json
 from pathlib import Path
 import shutil
 import yaml
 import httpx
 
+from legacy.defense import unique_keys
 from scripts import indexer_access as access
 from datetime import datetime, timezone
 
@@ -68,17 +71,76 @@ EXCLUDED=digest(['app','excluded-sca'])
 AGENTS={'harbor':'001','summit':'002'}
 
 
+class RevisionChanged(RuntimeError):
+    """The same document selector now refers to different evidence."""
+
+
+def payload(response):
+    obj=json.loads(response.content,object_pairs_hook=unique_keys)
+    require(type(obj) is dict,'invalid indexer response')
+    return obj
+
+
+def revision(document,tenant):
+    require(document.get('_index')==access.index(tenant) and document.get('_id')==UID,
+            'unexpected index or document')
+    values=tuple(document.get(k) for k in ('_version','_seq_no','_primary_term'))
+    require(all(type(v) is int and v>=minimum for v,minimum in zip(values,(1,0,1))),
+            'invalid SCA revision')
+    return (tenant,UID,*values)
+
+
+def check_revision(document,tenant,pin):
+    if revision(document,tenant)!=pin:
+        raise RevisionChanged('SCA revision changed')
+
+
 def selected(document,tenant):
     require(document.get('found') is True and document.get('_index')==access.index(tenant)
             and document.get('_id')==UID,'unexpected index or document')
-    row=document['_source']
-    require(row['agent']['id']==AGENTS[tenant] and row['data']['sca']['type']=='check'
-            and row['data']['sca']['policy_id']=='local_baseline'
-            and row['data']['sca']['check']['id']=='1001','unexpected agent or policy')
+    def fields(obj,names):
+        require(type(obj) is dict and set(obj)==set(names.split()),'unexpected SCA fields')
+        return obj
+    row=fields(document.get('_source'),'timestamp agent data')
+    agent=fields(row['agent'],'id')
+    sca=fields(fields(row['data'],'sca')['sca'],'type policy_id check')
+    check=fields(sca['check'],'id result')
+    require(agent['id']==AGENTS[tenant] and sca['type']=='check' and sca['policy_id']=='local_baseline'
+            and check['id']=='1001' and type(check['result']) is str and type(row['timestamp']) is str
+            and row['timestamp'].strip(),'unexpected agent or policy')
     return row
 
 
-def check_readers(root,base,fixtures,authorized,counts):
+def check_hidden(response,tenant):
+    doc=payload(response)
+    require(response.status_code==404 and doc==dict(_id=EXCLUDED,_index=access.index(tenant),
+            found=False) and doc['found'] is False,'unexpected exclusion response')
+
+
+def read(reader,tenant,authorized,expected,pin):
+    if tenant=='harbor':
+        authorized()
+    response=reader.get('/'+access.index(tenant)+'/_doc/'+UID)
+    if tenant=='harbor':
+        authorized()
+    doc=payload(response.raise_for_status())
+    require(set(doc)=={'found','_index','_id','_version','_seq_no','_primary_term','_source'},
+            'unexpected document envelope')
+    row=selected(doc,tenant)
+    require(row==expected,'wrong tenant record')
+    check_revision(doc,tenant,pin)
+    return row
+
+
+def generation(setup,tenant):
+    name=access.index(tenant)
+    settings=payload(setup.get('/'+name+'/_settings/index.uuid').raise_for_status())
+    uuid=settings[name]['settings']['index']['uuid']
+    require(type(uuid) is str and uuid.strip() and uuid!='_na_','missing index generation')
+    return uuid
+
+
+def check_readers(root,base,fixtures,pins,authorized,counts):
     # The node log is new on every start. A connection failure alone proves nothing.
     def handshake_denied():
         with (root/'wazuh.log').open('rb') as log:
@@ -109,23 +171,81 @@ def check_readers(root,base,fixtures,authorized,counts):
             require(reader.get(path+'/_search').status_code==403,'search must be denied')
             counts['tenant_denials']+=1
             counts['search_denials']+=1
-            hidden=reader.get(path+'/_doc/'+EXCLUDED)
-            require(hidden.status_code==404 and hidden.json().get('found') is False and
-                    '_source' not in hidden.json(),'unselected SCA document exposed')
+            check_hidden(reader.get(path+'/_doc/'+EXCLUDED),tenant)
             counts['document_denials']+=1
             # Summit is an independent isolation fixture, never submitted for assessment.
-            if tenant=='harbor':
-                authorized()
-            doc=reader.get(path+'/_doc/'+UID).raise_for_status().json()
-            results[tenant]=selected(doc,tenant)
-            require(results[tenant]==fixtures[tenant],'wrong tenant record')
+            results[tenant]=read(reader,tenant,authorized,fixtures[tenant],pins[tenant])
             counts['scoped_reads']+=1
     return results
+
+
+def recover(lab,home,generations,authorized,counts):
+    lab.stop('wazuh')
+    authorized()
+    base,_=start_indexer(lab,home,restart=True)
+    with access.client(lab.root,base,'setup') as setup:
+        for tenant in AGENTS:
+            def available():
+                r=setup.get('/_cluster/health/'+access.index(tenant))
+                if r.status_code in (404,503):
+                    return False
+                health=payload(r.raise_for_status())
+                return (health['status'] in ('yellow','green') and health['active_primary_shards']>0
+                        and health['initializing_shards']==0)
+            wait(available,'SCA index recovery',45)
+            require(generation(setup,tenant)==generations[tenant],'index generation changed')
+            counts['generation_checks']+=1
+    counts['restarts']+=1
+    return base
+
+
+def withdraw(lab,base,fixtures,pins,authorized,counts):
+    # Rewrite only the independent synthetic control. The old pin must fail
+    # even though all six visible fields, the index and the ID still match.
+    path='/'+access.index('summit')+'/_doc/'+UID
+    with access.client(lab.root,base,'setup') as setup,access.client(lab.root,base,'summit') as reader:
+        original=payload(setup.get(path).raise_for_status())
+        check_revision(original,'summit',pins['summit'])
+        params=dict(refresh='wait_for',if_seq_no=original['_seq_no'],if_primary_term=original['_primary_term'])
+        updated=payload(setup.put(path,params=params,json=original['_source']).raise_for_status())
+        replacement=revision(updated,'summit')
+        require(updated['result']=='updated' and updated['_version']==original['_version']+1
+                and updated['_seq_no']>original['_seq_no'],'missing control update')
+        try:
+            read(reader,'summit',authorized,fixtures['summit'],pins['summit'])
+        except RevisionChanged:
+            counts['replacement_rejections']+=1
+        else:
+            raise RuntimeError('stale SCA revision accepted')
+        read(reader,'summit',authorized,fixtures['summit'],replacement)
+        access.configure(lab,base,('harbor',))
+        wait(lambda:reader.get(path).status_code==403,'retired role')
+    return replacement
+
+
+def retained(root,base,fixtures,pins,replacement,authorized,counts):
+    path='/'+access.index('summit')+'/_doc/'+UID
+    with access.client(root,base,'setup') as setup:
+        doc=payload(setup.get(path).raise_for_status())
+        require(doc['found'] is True,'missing retired control')
+        check_revision(doc,'summit',replacement)
+        hidden=setup.get('/'+access.index('harbor')+'/_doc/'+EXCLUDED)
+        require(payload(hidden.raise_for_status())['found'] is True,'missing exclusion control')
+    with access.client(root,base,'summit') as retired,access.client(root,base,'harbor') as reader:
+        require(retired.get(path).status_code==403,'role restored unexpectedly')
+        counts['retired_denials']+=1
+        require(reader.get(path).status_code==403,'retained reader crossed tenant')
+        check_hidden(reader.get('/'+access.index('harbor')+'/_doc/'+EXCLUDED),'harbor')
+        result=read(reader,'harbor',authorized,fixtures['harbor'],pins['harbor'])
+        counts['retained_reads']+=1
+        return result
 
 
 def observe(lab,home,authorized):
     base,version=start_indexer(lab,home)
     fixtures={}
+    pins={}
+    generations={}
     with access.client(lab.root,base,'setup') as writer:
         for tenant,outcome in [('harbor','failed'),('summit','passed')]:
             # Identical document IDs in two indexes expose accidental routing across tenants.
@@ -138,28 +258,24 @@ def observe(lab,home,authorized):
             full['agent']['name']='excluded'
             full['data']['sca']['check']['title']='excluded'
             path='/'+access.index(tenant)+'/_create/'
-            require(writer.put(path+UID,json=full).status_code==201,'index fixture')
+            created=writer.put(path+UID,json=full)
+            require(created.status_code==201,'index fixture')
+            pins[tenant]=revision(payload(created),tenant)
+            generations[tenant]=generation(writer,tenant)
             # DLS evaluates the refreshed index. An administrative realtime GET
             # alone cannot establish that either fixture is visible to the filter.
             require(writer.put(path+EXCLUDED,params={'refresh':'wait_for'},json=full).status_code==201,
                     'same-index control')
             require(writer.put(path+UID,json=full).status_code==409,'duplicate document')
-    counts=dict(document_denials=0,tls_denials=0,unassigned_denials=0,tenant_denials=0,search_denials=0,scoped_reads=0)
-    previous=check_readers(lab.root,base,fixtures,authorized,counts)
-    lab.stop('wazuh')
-    base,_=start_indexer(lab,home,restart=True)
-    with access.client(lab.root,base,'setup') as setup:
-        wait(lambda:setup.get('/_cluster/health').json().get('status') in ('yellow','green'),'index recovery')
-    current=check_readers(lab.root,base,fixtures,authorized,counts)
+    counts=Counter()
+    previous=check_readers(lab.root,base,fixtures,pins,authorized,counts)
+    base=recover(lab,home,generations,authorized,counts)
+    current=check_readers(lab.root,base,fixtures,pins,authorized,counts)
     require(current==previous,'restart changed evidence')
-    with access.client(lab.root,base,'summit') as revoked,access.client(lab.root,base,'harbor') as reader:
-        path='/'+access.index('summit')+'/_doc/'+UID
-        require(revoked.get(path).status_code==200,'reader before withdrawal')
-        access.configure(lab,base,('harbor',))
-        wait(lambda:revoked.get(path).status_code==403,'retired role')
-        authorized()
-        result=selected(reader.get('/'+access.index('harbor')+'/_doc/'+UID).raise_for_status().json(),'harbor')
-        require(result==previous['harbor'],'retained role')
+    replacement=withdraw(lab,base,fixtures,pins,authorized,counts)
+    retained(lab.root,base,fixtures,pins,replacement,authorized,counts)
+    base=recover(lab,home,generations,authorized,counts)
+    result=retained(lab.root,base,fixtures,pins,replacement,authorized,counts)
     return result,dict(engine=version,duplicate=409,agent=False,manager=False,
         plugins=['job-scheduler','index-management','security'],
-        isolation=dict(**counts,fields=len(access.SCA_FIELDS),restarts=1,revoked=403,remaining_reader=200))
+        isolation=dict(**counts,fields=len(access.SCA_FIELDS),revoked=403,remaining_reader=200))

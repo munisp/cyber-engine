@@ -46,6 +46,10 @@ test_maintenance_suppression (tests.test_assessment.ScanSuite.test_maintenance_s
 test_metrics_content_negotiation (tests.test_assessment.ScanSuite.test_metrics_content_negotiation) ... ok
 test_missing_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_missing_review_cannot_support_closure) ... ok
 test_new_pass_supersedes_proof_immediately_and_requires_reverification (tests.test_assessment.ScanSuite.test_new_pass_supersedes_proof_immediately_and_requires_reverification) ... ok
+test_offline_replay_distinguishes_stale_repeat_and_skipped_gap (tests.test_assessment.ScanSuite.test_offline_replay_distinguishes_stale_repeat_and_skipped_gap) ... ok
+test_offline_replay_does_not_consume_during_maintenance (tests.test_assessment.ScanSuite.test_offline_replay_does_not_consume_during_maintenance) ... ok
+test_offline_replay_pins_binding_and_preserves_revoked_backlog (tests.test_assessment.ScanSuite.test_offline_replay_pins_binding_and_preserves_revoked_backlog) ... ok
+test_offline_replay_requires_original_policy_and_report_control (tests.test_assessment.ScanSuite.test_offline_replay_requires_original_policy_and_report_control) ... ok
 test_pass_requires_verifier_and_owner (tests.test_assessment.ScanSuite.test_pass_requires_verifier_and_owner) ... ok
 test_pause_resume_revoke_expiry (tests.test_assessment.ScanSuite.test_pause_resume_revoke_expiry) ... ok
 test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_change_disables_collection) ... ok
@@ -54,6 +58,7 @@ test_relay_rejects_mixed_scope_and_links (tests.test_assessment.ScanSuite.test_r
 test_replay_and_bad_source (tests.test_assessment.ScanSuite.test_replay_and_bad_source) ... ok
 test_revoke_mid_backlog_keeps_new_plan_separate (tests.test_assessment.ScanSuite.test_revoke_mid_backlog_keeps_new_plan_separate) ... ok
 test_shared_host_control_keeps_independent_asset_cursors (tests.test_assessment.ScanSuite.test_shared_host_control_keeps_independent_asset_cursors) ... ok
+test_signed_backlog_command_requires_exact_checkpoint_and_returns_counts_only (tests.test_assessment.ScanSuite.test_signed_backlog_command_requires_exact_checkpoint_and_returns_counts_only) ... ok
 test_signed_result_must_reference_its_actual_observation (tests.test_assessment.ScanSuite.test_signed_result_must_reference_its_actual_observation) ... ok
 test_source_freshness (tests.test_assessment.ScanSuite.test_source_freshness) ... ok
 test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_and_missing_are_unknown) ... ok
@@ -191,6 +196,7 @@ test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_re
 test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.test_hold.PreflightTests.test_rehashed_service_claims_require_both_routes_and_actual_observations) ... ok
 test_rehashed_workflow_restore_and_scope_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_workflow_restore_and_scope_claims_are_rejected) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
+test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
 test_resealed_offline_review_must_match_the_entire_archive (tests.test_hold.PreflightTests.test_resealed_offline_review_must_match_the_entire_archive) ... ok
 test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
@@ -201,6 +207,12 @@ test_only_exact_local_endpoint_before_credential_access (tests.test_indexer_acce
 test_record_must_match_tenant_agent_and_check (tests.test_indexer_access.IndexerIsolation.test_record_must_match_tenant_agent_and_check) ... ok
 test_roles_have_one_index_and_one_action (tests.test_indexer_access.IndexerIsolation.test_roles_have_one_index_and_one_action) ... ok
 test_short_lived_identities_and_transport (tests.test_indexer_access.IndexerIsolation.test_short_lived_identities_and_transport) ... ok
+test_duplicate_metadata_or_nested_result_fails_closed (tests.test_indexer_access.ScaContinuity.test_duplicate_metadata_or_nested_result_fails_closed) ... ok
+test_exclusion_is_a_document_specific_negative_response (tests.test_indexer_access.ScaContinuity.test_exclusion_is_a_document_specific_negative_response) ... ok
+test_grant_must_survive_the_read (tests.test_indexer_access.ScaContinuity.test_grant_must_survive_the_read) ... ok
+test_identity_includes_every_revision_component_and_tenant (tests.test_indexer_access.ScaContinuity.test_identity_includes_every_revision_component_and_tenant) ... ok
+test_recovery_rejects_new_index_with_same_name (tests.test_indexer_access.ScaContinuity.test_recovery_rejects_new_index_with_same_name) ... ok
+test_rejects_projection_expansion_and_missing_nested_fields (tests.test_indexer_access.ScaContinuity.test_rejects_projection_expansion_and_missing_nested_fields) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_no_local_fallback_for_unknown_external_key (tests.test_integrations.Issuer.test_no_local_fallback_for_unknown_external_key) ... ok
 test_previous_pin_cutoff_and_validity (tests.test_integrations.Issuer.test_previous_pin_cutoff_and_validity) ... ok
@@ -401,6 +413,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 401 tests in 64.748s
+Ran 413 tests in 91.808s
 
 OK

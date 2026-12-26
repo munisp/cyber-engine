@@ -8,10 +8,12 @@ import unittest
 
 from cryptography import x509
 from cryptography.x509.oid import ExtendedKeyUsageOID as Usage
+import httpx
 import yaml
 
 from scripts import indexer_access as access
-from scripts.wazuh_service import UID,selected
+from scripts.wazuh_service import (UID,EXCLUDED,RevisionChanged,check_hidden,
+    check_revision,payload,read,revision,selected)
 
 
 class IndexerIsolation(unittest.TestCase):
@@ -87,7 +89,7 @@ class IndexerIsolation(unittest.TestCase):
 
     def test_record_must_match_tenant_agent_and_check(self):
         row=dict(found=True,_index='wazuh-alerts-4.x-harbor',_id=UID,
-                 _source=dict(agent=dict(id='001'),data=dict(sca=dict(type='check',
+                 _source=dict(timestamp='2026-01-01T12:00:00Z',agent=dict(id='001'),data=dict(sca=dict(type='check',
                     policy_id='local_baseline',check=dict(id='1001',result='failed')))))
         self.assertEqual(selected(row,'harbor'),row['_source'])
         for path,value in [('found',1),('_id','x'),('_index','wazuh-alerts-4.x-summit'),
@@ -101,3 +103,105 @@ class IndexerIsolation(unittest.TestCase):
             target[field]=value
             with self.subTest(path=path),self.assertRaises(RuntimeError):
                 selected(item,'harbor')
+
+
+class ScaContinuity(unittest.TestCase):
+    def setUp(self):
+        self.doc=dict(found=True,_index='wazuh-alerts-4.x-harbor',_id=UID,_version=1,
+                      _seq_no=0,_primary_term=1,_source=dict(timestamp='2026-01-01T12:00:00Z',
+                      agent=dict(id='001'),data=dict(sca=dict(type='check',policy_id='local_baseline',
+                      check=dict(id='1001',result='failed')))))
+        self.pin=revision(self.doc,'harbor')
+        self.expected=copy.deepcopy(self.doc['_source'])
+
+    def test_identity_includes_every_revision_component_and_tenant(self):
+        check_revision(self.doc,'harbor',self.pin)
+        for key in ('_version','_seq_no','_primary_term'):
+            doc=self.doc.copy()
+            old=doc.pop(key)
+            with self.subTest(key=key),self.assertRaises(RuntimeError):
+                revision(doc,'harbor')
+            for wrong in [bool(old),float(old),str(old),old-1,None]:
+                with self.subTest(key=key,value=wrong),self.assertRaises(RuntimeError):
+                    revision(dict(doc,**{key:wrong}),'harbor')
+            doc[key]=old+1
+            self.assertEqual(selected(doc,'harbor'),self.expected)
+            with self.subTest(key=key),self.assertRaises(RevisionChanged):
+                check_revision(doc,'harbor',self.pin)
+        other=dict(self.doc,_index='wazuh-alerts-4.x-summit')
+        with self.assertRaises(RevisionChanged):
+            check_revision(other,'summit',self.pin)
+        with self.assertRaises(RuntimeError):
+            revision(other,'harbor')
+
+    def test_rejects_projection_expansion_and_missing_nested_fields(self):
+        for path in [(),('agent',),('data',),('data','sca'),('data','sca','check')]:
+            doc=copy.deepcopy(self.doc)
+            obj=doc['_source']
+            for name in path:
+                obj=obj[name]
+            obj['note']='excluded'
+            with self.subTest(path=path),self.assertRaises(RuntimeError):
+                selected(doc,'harbor')
+            del obj['note']
+            obj.popitem()
+            with self.subTest(path=path),self.assertRaises(RuntimeError):
+                selected(doc,'harbor')
+
+    def test_exclusion_is_a_document_specific_negative_response(self):
+        hidden=dict(found=False,_id=EXCLUDED,_index=self.doc['_index'])
+        check_hidden(httpx.Response(404,json=hidden),'harbor')
+        for value in [dict(hidden,found=0),dict(hidden,_source={}),dict(hidden,error='missing'),
+                      dict(hidden,_id=UID),dict(hidden,_index='wazuh-alerts-4.x-summit'),{}]:
+            with self.subTest(value=value),self.assertRaises(RuntimeError):
+                check_hidden(httpx.Response(404,json=value),'harbor')
+        with self.assertRaises(RuntimeError):
+            check_hidden(httpx.Response(403,json=hidden),'harbor')
+
+    def test_duplicate_metadata_or_nested_result_fails_closed(self):
+        for data in [b'{"_version":2,"_version":1}',b'{"check":{"result":"failed","result":"passed"}}']:
+            with self.subTest(data=data),self.assertRaises(ValueError):
+                payload(httpx.Response(200,content=data))
+
+    def test_grant_must_survive_the_read(self):
+        # Local unit test of ordering only. Provider evidence comes from the native drill.
+        events=[]
+        def authorized():
+            events.append('grant')
+            if 'read' in events:
+                raise PermissionError('withdrawn')
+        def response(request):
+            self.assertEqual(request.url.path,'/wazuh-alerts-4.x-harbor/_doc/'+UID)
+            events.append('read')
+            return httpx.Response(200,json=self.doc)
+        with httpx.Client(base_url='https://127.0.0.1:8443',trust_env=False,
+                          transport=httpx.MockTransport(response)) as reader:
+            with self.assertRaises(PermissionError):
+                read(reader,'harbor',authorized,self.expected,self.pin)
+            self.assertEqual(events,['grant','read','grant'])
+            with self.assertRaises(PermissionError):
+                read(reader,'harbor',authorized,self.expected,self.pin)
+            self.assertEqual(events,['grant','read','grant','grant'])
+            self.assertEqual(read(reader,'harbor',lambda:None,self.expected,self.pin),self.expected)
+            self.doc['fields']={'note':['excluded']}
+            with self.assertRaises(RuntimeError):
+                read(reader,'harbor',lambda:None,self.expected,self.pin)
+
+    def test_recovery_rejects_new_index_with_same_name(self):
+        from collections import Counter
+        from unittest.mock import Mock,patch
+        from scripts.wazuh_service import recover
+        def response(request):
+            if request.url.path.startswith('/_cluster/health/'):
+                return httpx.Response(200,json=dict(status='yellow',active_primary_shards=1,initializing_shards=0))
+            name=request.url.path.split('/')[1]
+            return httpx.Response(200,json={name:{'settings':{'index':{'uuid':'new'}}}})
+        lab=Mock()
+        counts=Counter()
+        url='https://127.0.0.1:8443'
+        client=httpx.Client(base_url=url,trust_env=False,transport=httpx.MockTransport(response))
+        with (patch('scripts.wazuh_service.start_indexer',return_value=(url,'2.19.8')),
+             patch.object(access,'client',return_value=client),
+             self.assertRaisesRegex(RuntimeError,'index generation changed')):
+            recover(lab,None,{'harbor':'old','summit':'new'},lambda:None,counts)
+        self.assertEqual(counts,Counter())

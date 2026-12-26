@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from scripts.assessment_review import review,replay
 from cyberengine.api import create
 from cyberengine.assessment import cycle
 from cyberengine.reports import POLICIES, project
@@ -56,6 +57,113 @@ class ScanSuite(unittest.TestCase):
 
     def status(self, tenant='harbor'):
         return self.request('analyst','assessment-status',t=tenant)
+
+    def test_offline_replay_pins_binding_and_preserves_revoked_backlog(self):
+        plan=self.enroll([('access-policy','app'),('host-configuration','app')])
+        binding=('harbor',plan,'access-policy','app')
+        def head():
+            with txn(self.cfg,'harbor',False) as db:
+                return verify(db,self.cfg,'harbor')
+        start=head()
+        self.assertFalse(review(self.cfg,binding,start)['latest_referenced'])
+        at=now()-15
+        for n,value in enumerate(['pass','unknown','fail','pass']):
+            self.report(plan,value,at=at+n)
+        self.run_due(plan)
+        self.act(plan,'revoke')
+        anchor=head()
+        self.assertEqual(review(self.cfg,binding,anchor),dict(reports=4,failures=0,unknowns=1,
+                         outstanding_adverse=1,latest_referenced=False))
+        self.assertEqual(review(self.cfg,('harbor',plan,'host-configuration','app'),anchor)['reports'],0)
+        self.assertEqual(head(),anchor)
+        for scope,pin in [(binding,start),(('summit',*binding[1:]),anchor),
+                          (('harbor',plan,'access-policy','web'),anchor)]:
+            with self.subTest(scope=scope),self.assertRaises(ValueError):
+                review(self.cfg,scope,pin)
+        replacement=self.enroll()
+        self.assertEqual(review(self.cfg,('harbor',replacement,*binding[2:]),head())['reports'],0)
+        self.assertEqual(review(self.cfg,binding,head())['outstanding_adverse'],1)
+
+    def test_offline_replay_distinguishes_stale_repeat_and_skipped_gap(self):
+        fail=dict(observed_at=1,result='fail')
+        gap=dict(observed_at=8,result='unknown')
+        passed=dict(observed_at=10,result='pass')
+        def run(body,at=10,stale=False):
+            return 'evaluation',(at,dict(observed_at=body['observed_at'],report_ref=digest(body),
+                    result='unknown' if stale else body['result'],reason='stale' if stale else 'reported'))
+        events=[('report',fail),('report',gap),('report',passed)]
+        stale=run(fail,stale=True)
+        for invalid in [[run(fail)],[stale,run(passed)],[stale,stale],[run(gap)],
+                        [stale,run(gap),run(passed,at=20)]]:
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                replay(events+invalid,5)
+        complete=events+[stale,run(gap),run(passed),run(passed,at=20,stale=True)]
+        self.assertEqual(replay(complete,5),dict(reports=3,failures=1,unknowns=1,
+                         outstanding_adverse=0,latest_referenced=True))
+
+    def test_offline_replay_requires_original_policy_and_report_control(self):
+        from copy import deepcopy
+        plan=self.enroll()
+        binding=('harbor',plan,'access-policy','app')
+        with txn(self.cfg,'harbor',False) as db:
+            anchor=verify(db,self.cfg,'harbor')
+        changed=deepcopy(self.cfg)
+        changed['tenants']['harbor']['assets'].pop('app')
+        with self.assertRaises(ValueError):
+            review(changed,binding,anchor)
+        with patch.dict(POLICIES['access-policy'],max_age=1),self.assertRaises(ValueError):
+            review(self.cfg,binding,anchor)
+        with self.assertRaises(ValueError):
+            review(dict(self.cfg,mode='disabled'),binding,anchor)
+
+    def test_offline_replay_does_not_consume_during_maintenance(self):
+        gap=dict(observed_at=12,result='unknown')
+        deferred=dict(reason='maintenance',observed_at=None,result='deferred')
+        events=[('report',gap),('evaluation',(13,deferred))]
+        self.assertEqual(replay(events,10)['outstanding_adverse'],1)
+        deferred['report_ref']=digest(gap)
+        with self.assertRaises(ValueError):
+            replay(events,10)
+        missing=dict(reason='missing',observed_at=None,result='unknown')
+        with self.assertRaises(ValueError):
+            replay([('report',gap),('evaluation',(14,missing))],10)
+        self.assertFalse(replay([('evaluation',(14,missing))],10)['latest_referenced'])
+
+    def test_signed_backlog_command_requires_exact_checkpoint_and_returns_counts_only(self):
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cyberengine.stage import write_private
+        from scripts.anchor import seal
+
+        plan=self.enroll()
+        self.report(plan,'unknown')
+        signer=Ed25519PrivateKey.generate()
+        receipt=seal(self.cfg,'harbor',signer)
+        with TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            write_private(folder/'receipt',json.dumps(receipt).encode())
+            write_private(folder/'key',signer.public_key().public_bytes_raw())
+            write_private(folder/'wrong',Ed25519PrivateKey.generate().public_key().public_bytes_raw())
+            def run(code,tenant='harbor',key='key',expected=digest(receipt)):
+                result=subprocess.run([sys.executable,'-m','scripts.review_backlog',self.path,
+                    tenant,plan,'access-policy','app',folder/key,folder/'receipt','--expected',expected],
+                    capture_output=True,text=True,timeout=30)
+                self.assertEqual(result.returncode,code,result.stderr)
+                self.assertNotIn(plan,result.stdout+result.stderr)
+                if code:
+                    self.assertEqual(result.stdout,'')
+                    self.assertNotIn(str(folder),result.stderr)
+                else:
+                    return json.loads(result.stdout)
+            self.assertEqual(run(0),dict(history=dict(reports=1,failures=0,unknowns=0,
+                outstanding_adverse=1,latest_referenced=False),release='held',customer_acceptance='pending'))
+            run(2,key='wrong')
+            run(2,tenant='summit')
+            run(2,expected='0'*64)
+            self.act(plan,'revoke')
+            run(2)  # Valid signature on an earlier prefix.
 
     def test_disabled_and_scope_bounds(self):
         self.assertEqual(self.status()['state'],'disabled')

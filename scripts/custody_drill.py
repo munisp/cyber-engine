@@ -17,6 +17,8 @@ from cyberengine.store import canonical,digest,load,now,txn,verify
 from scripts import queue_custody as custody
 from scripts.lab import Lab,require,wait
 from scripts.receipt_review import reconcile
+from scripts.anchor import seal
+from scripts.review_backlog import checked_history
 from scripts.review_delivery import compare
 from scripts.signed_queue import GENESIS,JournalChanged,step
 
@@ -276,7 +278,13 @@ def exercise(lab):
         else:
             raise RuntimeError('revocation ignored')
         records=custody.confirm(cfg,feed.binding,feed.public,feed.second,*archive)
-        stats[feed.tenant]=dict(restored_next=cursors[i],ordered_rows=feed.check_history(),
+        audit_key=Ed25519PrivateKey.generate()
+        receipt=seal(cfg,feed.tenant,audit_key)
+        history=checked_history(cfg,feed.binding,receipt,audit_key.public_key(),digest(receipt))
+        require(history==dict(reports=len(records),failures=feed.drain['failures'],
+                unknowns=feed.drain['unknowns'],outstanding_adverse=0,latest_referenced=True),
+                'assessment replay after withdrawal')
+        stats[feed.tenant]=dict(history=history,restored_next=cursors[i],ordered_rows=feed.check_history(),
             interruption=feed.recovery,assessments=feed.drain,
             offline_review=review_after_withdrawal(cfg,feed,feeds[1-i],archive),
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,

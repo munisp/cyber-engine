@@ -448,8 +448,12 @@
         "isolation": {
           "document_denials": 4,
           "fields": 6,
+          "generation_checks": 4,
           "remaining_reader": 200,
-          "restarts": 1,
+          "replacement_rejections": 1,
+          "restarts": 2,
+          "retained_reads": 2,
+          "retired_denials": 2,
           "revoked": 403,
           "scoped_reads": 4,
           "search_denials": 4,
