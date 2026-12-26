@@ -1,24 +1,61 @@
 {
-  "conflicts_rejected": 2,
-  "corrected_windows": 2,
-  "countries": [
-    "GH",
-    "SN"
-  ],
   "customer_acceptance": "pending",
-  "duplicate_retries": 2,
   "external_actions": 0,
-  "pending_replacements_blocked": 1,
-  "recovered_receipts": 2,
+  "ghana_senegal": {
+    "conflicts_rejected": 2,
+    "corrected_windows": 2,
+    "countries": [
+      "GH",
+      "SN"
+    ],
+    "customer_acceptance": "pending",
+    "duplicate_retries": 2,
+    "external_actions": 0,
+    "pending_replacements_blocked": 1,
+    "recovered_receipts": 2,
+    "release": "held",
+    "restart_reviews": 2,
+    "revoked_retries_denied": 2,
+    "scope": "synthetic loopback TLS",
+    "sender_exit_codes": [
+      74,
+      74
+    ],
+    "signed_extracts": 6,
+    "tenants": 2,
+    "withdrawals": 2
+  },
+  "nigeria": {
+    "changed_pins_denied": 2,
+    "peer_pins_denied": 2,
+    "profiles": {
+      "deposit_bank": {
+        "closed": 1,
+        "customer_acceptance": "pending",
+        "historical_failures": 1,
+        "historical_unknowns": 1,
+        "outstanding": 0,
+        "release": "held",
+        "revisions": 2,
+        "withdrawn": true
+      },
+      "psp": {
+        "closed": 1,
+        "customer_acceptance": "pending",
+        "historical_failures": 2,
+        "historical_unknowns": 2,
+        "outstanding": 1,
+        "release": "held",
+        "revisions": 3,
+        "withdrawn": true
+      }
+    },
+    "recovered_receipts": 2,
+    "revoked_retries_denied": 2,
+    "sender_interruptions": 2,
+    "signed_extracts": 6,
+    "unchanged_heads": 2
+  },
   "release": "held",
-  "restart_reviews": 2,
-  "revoked_retries_denied": 2,
-  "scope": "synthetic loopback TLS",
-  "sender_exit_codes": [
-    74,
-    74
-  ],
-  "signed_extracts": 6,
-  "tenants": 2,
-  "withdrawals": 2
+  "scope": "synthetic loopback TLS"
 }

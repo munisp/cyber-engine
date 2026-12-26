@@ -277,10 +277,21 @@ def check_resilience(report):
 
 
 def check_financial(report):
-    exact(report,dict(scope='synthetic loopback TLS', tenants=2, countries=['GH','SN'],
+    common = dict(release='held', customer_acceptance='pending')
+    profiles = dict(
+        deposit_bank=dict(**common, withdrawn=True, revisions=2, closed=1, outstanding=0,
+                          historical_failures=1, historical_unknowns=1),
+        psp=dict(**common, withdrawn=True, revisions=3, closed=1, outstanding=1,
+                 historical_failures=2, historical_unknowns=2))
+    nigeria = dict(profiles=profiles, signed_extracts=6, sender_interruptions=2, recovered_receipts=2,
+                   peer_pins_denied=2, changed_pins_denied=2, revoked_retries_denied=2,
+                   unchanged_heads=2)
+    first = dict(scope='synthetic loopback TLS', tenants=2, countries=['GH','SN'],
           signed_extracts=6, duplicate_retries=2, sender_exit_codes=[74,74], corrected_windows=2, restart_reviews=2,
           recovered_receipts=2, conflicts_rejected=2, revoked_retries_denied=2,
-          pending_replacements_blocked=1, withdrawals=2, customer_acceptance='pending', external_actions=0, release='held'))
+          pending_replacements_blocked=1, withdrawals=2, customer_acceptance='pending', external_actions=0, release='held')
+    exact(report, dict(**common, scope='synthetic loopback TLS', external_actions=0,
+                       ghana_senegal=first, nigeria=nigeria))
 
 
 def check_console(report):

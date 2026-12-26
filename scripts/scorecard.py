@@ -51,6 +51,8 @@ def main(target):
     check_console(desk)
     finance=read('evidence/financial.json')
     check_financial(finance)
+    nigeria = finance['nigeria']
+    finance = finance['ghana_senegal']
     check_providers(read('evidence/providers.json'))
     stream = read('evidence/stream.json')
     check_stream(stream)
@@ -83,6 +85,11 @@ def main(target):
     After correction and API restart, the original signed extracts recovered {finance['recovered_receipts']} receipts.
     The API rejected {finance['conflicts_rejected']} conflicting retries and {finance['revoked_retries_denied']} retries after withdrawal.
     A missing commission receipt prevented a report substitution in the Senegal fixture.</p>
+    <p>Two new Nigerian mandates covered a fictional deposit bank and payment service provider.
+    The senders recovered {nigeria['recovered_receipts']} original receipts after restart.
+    Offline review after withdrawal matched both corrected closures and preserved
+    {nigeria['profiles']['psp']['outstanding']} unresolved payment provider window.
+    The audit heads stayed unchanged. A single operator controlled the local keys.</p>
     <p>The browser displayed the Senegal delivery gap and hid the details after withdrawal.
     A separate Nigerian settlement review remained closed across a restart. These are synthetic reviews.
     No financial institution or regulator received a submission.</p>

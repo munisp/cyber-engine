@@ -277,9 +277,25 @@ class PreflightTests(unittest.TestCase):
         self.assert_evidence_rejected('desk', [(['financial','submitted'],True),
                                                (['financial','gap_visible_then_revoked'],'NG'),
                                                (['financial','member_denied'],200)])
-        self.assert_evidence_rejected('financial', [(['signed_extracts'],5),(['duplicate_retries'],0),
-            (['sender_exit_codes'],[0,74]),(['recovered_receipts'],1),(['revoked_retries_denied'],0),(['conflicts_rejected'],True),
-            (['pending_replacements_blocked'],True),(['release'],'accepted'),(['restart_reviews'],True),(['external_actions'],1)])
+        self.assert_evidence_rejected('financial', [
+            (['ghana_senegal', field], value) for field, value in [
+                ('signed_extracts',5), ('duplicate_retries',0), ('sender_exit_codes',[0,74]),
+                ('recovered_receipts',1), ('revoked_retries_denied',0), ('conflicts_rejected',True),
+                ('pending_replacements_blocked',True), ('release','accepted'),
+                ('restart_reviews',True), ('external_actions',1)]])
+
+    def test_rehashed_financial_history_cannot_erase_an_open_period(self):
+        self.assert_evidence_rejected('financial', [
+            (['nigeria','profiles',profile,field], value)
+            for profile,field,value in [
+                ('psp','outstanding',0), ('psp','historical_unknowns',1),
+                ('deposit_bank','closed',True), ('psp','revisions',2),
+                ('deposit_bank','withdrawn',1), ('deposit_bank','historical_failures',0),
+                ('psp','customer_acceptance','approved')]] + [
+            (['nigeria',field],1) for field in [
+                'peer_pins_denied','changed_pins_denied','unchanged_heads',
+                'signed_extracts','recovered_receipts','revoked_retries_denied','sender_interruptions']]
+            + [(['external_actions'],False), (['release'],'approved')])
 
     def test_rehashed_agent_console_claims(self):
         self.assert_evidence_rejected('desk',[

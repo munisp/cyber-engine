@@ -78,4 +78,4 @@ custody:
 
 .PHONY: financial
 financial:
-	$(PYTHON) -m scripts.financial_lab
+	$(PYTHON) -m scripts.financial_recovery

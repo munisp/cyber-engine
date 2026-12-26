@@ -35,3 +35,14 @@ console and reference results describe earlier runs. Their recorded bytes and
 the corresponding runtime implementations are unchanged. The inventory covers
 the combined files. It does not turn earlier results into fresh measurements.
 Repeat the complete native matrix on a provisioned host before release review.
+
+### Withdrawn financial mandates
+
+The change from revision `d0490ea24e9f10db20f91800c5b3ad2b18bfb26d`
+adds offline review after withdrawal and a Nigerian bank and payment provider
+drill. The financial report, regression record, loopback exercise and acceptance
+table describe this run. The four mandates reuse two synthetic tenants.
+A single local operator held the keys and sender commitments. The other
+provider, service, cluster, stream, custody, resilience, console and reference
+reports remain historical. Repeat the native matrix and obtain independent
+custody and acceptance evidence before release.

@@ -10,7 +10,7 @@ After preparing the isolated Keycloak distribution, run `make desk-demo` for int
 
 ## Financial services
 
-Run `make financial` for the two-tenant synthetic settlement and recovery exercise. Open **Financial services** in the Summit console for a Nigerian evidence review. The [financial services guide](ops/financial-services.md) covers signed inputs, regional calendars, separate reviewer and owner decisions, and the held release handoff. No live financial systems or actual customer data are supported.
+Run `make financial` for two synthetic tenants with Ghana and Senegal mandates followed by Nigerian bank and payment provider mandates. The [offline review](ops/financial-services.md#review-after-withdrawal) verifies historical corrections after withdrawal. Open **Financial services** in the Summit console for a Nigerian evidence review. The [financial services guide](ops/financial-services.md) covers signed inputs, regional calendars, separate reviewer and owner decisions, and the held release handoff. No live financial systems or actual customer data are supported.
 
 ## AI agent assurance
 

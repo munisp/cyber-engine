@@ -144,6 +144,12 @@ test_withdrawal_and_expiration_hide_details_and_keep_prior_count (tests.test_fin
 test_wrong_collectors_swapped_keys_tenant_and_replay (tests.test_financial.Finance.test_wrong_collectors_swapped_keys_tenant_and_replay) ... ok
 test_grant_before_each_private_read_and_after_assembly (tests.test_financial.FinancialExchange.test_grant_before_each_private_read_and_after_assembly) ... ok
 test_readiness_fails_closed_for_unmapped_markets (tests.test_financial.FinancialExchange.test_readiness_fails_closed_for_unmapped_markets) ... ok
+test_closure_preserved_but_signature_or_input_substitution_blocks (tests.test_financial_review.FinancialHistory.test_closure_preserved_but_signature_or_input_substitution_blocks) ... ok
+test_corrections_retain_references_and_missing_delivery (tests.test_financial_review.FinancialHistory.test_corrections_retain_references_and_missing_delivery) ... ok
+test_ledger_change_during_review_and_deleted_evidence_block (tests.test_financial_review.FinancialHistory.test_ledger_change_during_review_and_deleted_evidence_block) ... ok
+test_only_withdrawal_enables_review_and_open_stays_open (tests.test_financial_review.FinancialHistory.test_only_withdrawal_enables_review_and_open_stays_open) ... ok
+test_renewal_cannot_substitute_a_new_mandate (tests.test_financial_review.FinancialHistory.test_renewal_cannot_substitute_a_new_mandate) ... ok
+test_signature_key_separation_and_private_manifest_exclusion (tests.test_financial_review.FinancialHistory.test_signature_key_separation_and_private_manifest_exclusion) ... ok
 test_all_attestations (tests.test_frameworks.FrameworkTests.test_all_attestations) ... ok
 test_catalog_references (tests.test_frameworks.FrameworkTests.test_catalog_references) ... ok
 test_domain_review (tests.test_frameworks.FrameworkTests.test_domain_review) ... ok
@@ -190,6 +196,7 @@ test_rehashed_dashboard_and_signature_overclaims (tests.test_hold.PreflightTests
 test_rehashed_evidence_must_cover_all_signed_and_reenrollment_paths (tests.test_hold.PreflightTests.test_rehashed_evidence_must_cover_all_signed_and_reenrollment_paths) ... ok
 test_rehashed_failed_regression (tests.test_hold.PreflightTests.test_rehashed_failed_regression) ... ok
 test_rehashed_financial_claims (tests.test_hold.PreflightTests.test_rehashed_financial_claims) ... ok
+test_rehashed_financial_history_cannot_erase_an_open_period (tests.test_hold.PreflightTests.test_rehashed_financial_history_cannot_erase_an_open_period) ... ok
 test_rehashed_journal_damage_claims (tests.test_hold.PreflightTests.test_rehashed_journal_damage_claims) ... ok
 test_rehashed_member_scope_and_coverage (tests.test_hold.PreflightTests.test_rehashed_member_scope_and_coverage) ... ok
 test_rehashed_provider_overclaims (tests.test_hold.PreflightTests.test_rehashed_provider_overclaims) ... ok
@@ -427,6 +434,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 427 tests in 67.833s
+Ran 434 tests in 72.620s
 
 OK
