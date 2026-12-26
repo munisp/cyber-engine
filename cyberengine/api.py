@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 import jwt
 from . import types as m
-from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans, record_case_state, record_workflow
+from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans, record_case_state, record_workflow, record_sources, verify_sources
 from .engine import check, get_case, ingest, decide, metrics, quote, health
 from .workflow import propose, vote, dispatch, gate
 from .assist import suggest
@@ -180,6 +180,11 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         verify(db,cfg,t)
     elif op in ('vote','policy-test'):
         verify(db,cfg,t,workflow_only=True)
+    elif op in ('source-health','events','maintenance'):
+        verify_sources(db,cfg,t)
+        stamp = now()
+        check(token['exp'] > stamp, 401)
+        check(scope['access'][who]['until'] > stamp, 403)
     if op == 'assessment-grant':
         plan=scans.current(db)
         check(plan and plan['state']=='active' and not scans.invalid(plan,scope,now()),403)
@@ -248,9 +253,11 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     if op == 'source-health':
         return health(db, scope)
     if op == 'maintenance':
-        check(x.source in scope['sources'] and now() <= x.expires <= now() + 3600)
+        check(x.source in scope['sources'] and stamp <= x.expires <=
+              min(stamp + 3600, scope['access'][who]['until']))
         db.execute('INSERT INTO health VALUES(?,0,0,0,?) ON CONFLICT(source) DO UPDATE SET until=excluded.until',
             (x.source, x.expires))
+        record_sources(db,cfg,t,who)
         return {'until': x.expires}
     if op == 'metrics':
         return metrics(db)
@@ -305,6 +312,7 @@ def create(path):
         with txn(cfg,t) as db:
             db.executescript(scans.DDL)
     cfg['_scheduler'] = {}
+    cfg['_source_prefixes'] = {}
 
     @asynccontextmanager
     async def lifespan(app):

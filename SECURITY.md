@@ -34,3 +34,5 @@ An interrupted queue backup contains metadata for one unresolved delivery. The o
 ## AI agent evidence
 
 Use the [agent assurance workflow](ops/agent-assurance.md) only for signed synthetic observations. The authorized producer must verify the original subject, version and timestamps. A signed statement can still be wrong. The release collector cannot enroll itself or approve access. Only local bounded counts are available through this gate. It provides no isolation for external AI systems. Protect enrollment keys, source material and receipts outside the public repository. Revoke on loss of trust.
+
+- [Source health integrity](ops/runbook.md#source-health-integrity-stop) binds reported loss, delay, heartbeat and maintenance state to the local tenant ledger. A source write checks the authenticated chain and source register. Full assessment and backup verification also checks retained event data. A trusted sender can still misreport its inputs. The local ledger alone cannot detect a complete rollback of the database and its audit chain.

@@ -3,7 +3,7 @@ from collections import Counter
 from fastapi import HTTPException
 from .catalog import RULES, PAIRS, ATTESTATIONS, CLEARANCES
 from .assurance import supplier_active
-from .store import now, digest, canonical, rows, audit
+from .store import now, digest, canonical, rows, audit, record_sources
 
 def check(condition, code=422):
     if not condition:
@@ -120,6 +120,7 @@ def ingest(db, cfg, t, who, source, batch, kev):
     db.execute("""INSERT INTO health(source,beat,delay,dropped) VALUES(?,?,?,?)
         ON CONFLICT(source) DO UPDATE SET beat=excluded.beat,delay=CASE WHEN ? THEN excluded.delay ELSE health.delay END,dropped=health.dropped+excluded.dropped""",
         (source,stamp,delay,batch.dropped,len(batch.events)))
+    record_sources(db,cfg,t,who)
     return {'accepted': len(batch.events), 'dropped': batch.dropped}
 
 def health(db, scope):

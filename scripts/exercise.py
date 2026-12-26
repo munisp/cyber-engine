@@ -424,4 +424,7 @@ def run(root):
 if __name__=='__main__':
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as d:
-        print(json.dumps(run(Path(d)), indent=2))
+        results = run(Path(d))
+    from scripts.source_recovery import run as exercise_sources
+    results['source_recovery'] = exercise_sources()
+    print(json.dumps(results, indent=2))

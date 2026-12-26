@@ -97,3 +97,15 @@ and request independent review. Never resend or close a case based on this check
 API after acknowledgments and compares both histories before offline restoration.
 One operator holds all temporary keys and pins. Independent custody, loss of the
 sender's disk and failure of multiple hosts remain untested.
+
+## Source health integrity stop
+
+Each event batch, including an empty heartbeat, and each administrator maintenance change records a digest of the tenant's complete source register in the authenticated audit chain. The register covers the source alias, last receipt time, delay, cumulative reported drops and maintenance deadline. A heartbeat without events preserves the last measured delay. Maintenance may last up to one hour and must end by the administrator's access deadline.
+
+For source requests the API retains one authenticated digest and length per tenant in process memory. The digest covers complete blocks of 256 audit rows, including their original tags. Each request rereads the tenant ledger, authenticates the prefix, checks every remaining signature and compares the entire live source register with its last authenticated receipt. After restart every signature is checked individually. This saves signature work while still reading the entire ledger. Verification costs grow with history. The in-memory digest cannot replace a separately held checkpoint. Full verification and recovery do not depend on this optimization.
+
+On a mismatch the service rejects source reads, ingestion, maintenance changes, assessment writes and snapshot creation. Treat a 503 response as unavailable. It does not establish the cause. Keep the affected tenant offline for investigation, retain its database and journal together and compare against an independently held checkpoint. Do not create a receipt for an untrusted register. Local workflow rollback still requires an intact audit chain and verified operation state. Other tenant stores have separate receipts.
+
+For older stores with existing source rows or prior event batch or maintenance receipts but no matching source register receipt, preserve the original for offline review. Start a fresh disposable stage, obtain new opt-in and replay only independently verified synthetic inputs. No automatic migration or production recovery is provided.
+
+Run `python -m scripts.source_recovery` for a standalone exercise. It changes one synthetic maintenance deadline while the API is stopped, checks two refused writes and peer continuity after restart, then reverses just the test change and compares the original audit head before the second restart. It confirms two originally reported drops remain visible. The separate `make stream` drill changes drop counts, maintenance deadlines and row presence on quarantined copies for both tenants and requires six rejections. Neither drill establishes independent custody.

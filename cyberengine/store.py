@@ -160,7 +160,81 @@ def record_workflow(db,cfg,t,actor):
     audit(db,cfg,t,actor,'workflow_state',ref)
 
 
+def source_digest(db):
+    """One canonical projection of all collection and maintenance state."""
+    records = [tuple(row) for row in db.execute(
+        'SELECT source,beat,delay,dropped,until FROM health ORDER BY source')]
+    return digest(['source-health-v1',records]) if records else None
+
+
+def record_sources(db, cfg, t, actor):
+    # The caller verifies the prior state in the same tenant transaction.
+    ref = source_digest(db)
+    if ref is None:
+        raise ValueError('missing source state')
+    audit(db,cfg,t,actor,'source_state',ref)
+
+
+def check_audit_row(secret, tenant, values, seq, prev):
+    tag = hmac.digest(secret, canonical([tenant, values[:-1]]).encode(), 'sha256').hex()
+    if values[0] != seq or prev != values[-2] or not hmac.compare_digest(tag, values[-1]):
+        raise ValueError('audit integrity')
+    return tag
+
+
+def check_sources(db, ref, seen):
+    if source_digest(db)!=ref or (seen and ref is None):
+        raise ValueError('source health integrity')
+
+
+def verify_sources(db, cfg, tenant):
+    """Recheck every audit byte, amortizing per-row authentication for source requests.
+
+    Only the API keeps a process-local checkpoint per tenant. Verify the complete
+    prefix against that checkpoint on each request, then validate every new link.
+    A restart falls back to individual signatures. Full verification never uses it.
+    """
+    secret = key(cfg, tenant, 'audit')
+    checkpoints = cfg.get('_source_prefixes', {})
+    upto, expected = checkpoints.get(tenant, (0, None))
+    mac = hmac.new(secret, canonical(['source-prefix-v1', tenant]).encode(), 'sha256')
+    cursor = db.execute('SELECT seq,at,actor,verb,ref,prev,tag FROM audit ORDER BY seq')
+    prev, seq, ref, seen = 'genesis', 0, None, False
+    checkpoint = None
+    while True:
+        block = [tuple(row) for row in cursor.fetchmany(256)]
+        if not block:
+            break
+        # Only whole blocks are checkpointed. Include the entire row and its
+        # original tag. Never trust a recorded sequence number or tag alone.
+        if len(block)==256:
+            mac.update(canonical(block).encode())
+        if seq >= upto:
+            for offset, values in enumerate(block, 1):
+                prev = check_audit_row(secret, tenant, values, seq+offset, prev)
+        else:
+            prev = block[-1][-1]
+        seq += len(block)
+        if seq == upto and not hmac.compare_digest(mac.digest(), expected):
+            raise ValueError('audit integrity')
+        for values in block:
+            if values[3]=='source_state':
+                ref = values[4]
+            if values[3] in ('events','maintenance','desk.maintenance'):
+                seen = True
+        if len(block)==256:
+            checkpoint = seq, mac.digest()
+    if seq < upto:
+        raise ValueError('audit integrity')
+    check_sources(db, ref, seen)
+    if checkpoint is not None:
+        checkpoints[tenant] = checkpoint
+    return prev
+
+
 def verify(db, cfg, t, *, workflow_only=False):
+    source_ref = None
+    source_seen = False
     prev = 'genesis'
     secret = key(cfg, t, 'audit')
     signed_events = set()
@@ -182,9 +256,7 @@ def verify(db, cfg, t, *, workflow_only=False):
     registers = []
     for i,row in enumerate(db.execute('SELECT * FROM audit ORDER BY seq'),1):
         values = list(row)
-        tag = hmac.digest(secret, canonical([t, values[:-1]]).encode(), 'sha256').hex()
-        if values[0] != i or prev != values[-2] or (not hmac.compare_digest(tag, values[-1])):
-            raise ValueError('audit integrity')
+        tag = check_audit_row(secret, t, values, i, prev)
         actor,verb,ref = values[2:5]
         if retired and (verb not in ('retire_event','expire') or actor!=retiring_actor):
             raise ValueError('unfinished retention batch')
@@ -208,6 +280,10 @@ def verify(db, cfg, t, *, workflow_only=False):
                 raise ValueError('retention count or hold mismatch')
             retired = 0
             retiring_actor = None
+        if verb=='source_state':
+            source_ref = ref
+        if verb in ('events','maintenance','desk.maintenance'):
+            source_seen = True
         if verb=='workflow_state':
             workflow_ref = ref
         if verb in ('propose','vote','dispatch'):
@@ -232,6 +308,8 @@ def verify(db, cfg, t, *, workflow_only=False):
         prev = tag
     if retired:
         raise ValueError('unfinished retention batch')
+    if not workflow_only:
+        check_sources(db, source_ref, source_seen)
     if workflow_digest(db)!=workflow_ref or (workflow_seen and workflow_ref is None):
         raise ValueError('workflow integrity')
     # The existing local rollback and gate check remain available during a case

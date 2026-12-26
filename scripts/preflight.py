@@ -48,7 +48,7 @@ def check_stream(report):
     histories={t:dict(matched_batches=200,matched_events=10000,release='held',
                       customer_acceptance='pending') for t in ('summit','harbor')}
     recovery=dict(termination='after_ack',sender_history=histories,recovered=dict(harbor=10000,summit=10000),
-                  offline_deletions_rejected=2,hold_edits_rejected=2,hold_denials=2,
+                  offline_deletions_rejected=2,source_edits_rejected=6,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
@@ -348,7 +348,10 @@ def inspect(files):
     require(set(loop)=={'environment','tenants','local_integrations','synthetic_profiles',
                         'live_vendor_services','paired_rules','metrics','capabilities','policy',
                         'workflow','recovery','business_recovery','sampled_reads','stakeholders',
-                        'readiness','release_review','assessments','custody'})
+                        'readiness','release_review','assessments','custody','source_recovery'})
+    exact(loop['source_recovery'],dict(api_restarts=2,denied_writes=[503,503],dropped=2,
+              head_preserved=True,peer='healthy',
+              transitions=['alarm','maintenance','unavailable','maintenance']))
     exact([loop['capabilities'],loop['tenants'],loop['paired_rules'],loop['live_vendor_services']],
           [16,2,4,[]])
     require(loop['environment']=='isolated TLS loopback' and
@@ -361,7 +364,9 @@ def inspect(files):
           dict(state=state,receipts=n,witnesses=count,edit_rejected=True,head_verified=True)
           for state,n,count in [('approved',0,2),('applied',1,4),('rolled_back',1,5)]],
           older_copy_rejected=True,independent_anchor=False,external_effects=0))
-    exact(loop['recovery'],dict(incident=21,operation=1,event=18,audit=45,receipt=0,revoked=0,
+    # The snapshot includes 13 provider batches, two local batches and three case fixtures.
+    source_receipts = 13 + 2 + 3
+    exact(loop['recovery'],dict(incident=21,operation=1,event=18,audit=45+source_receipts,receipt=0,revoked=0,
                                 policy_matches=True,pending_reconciliation=1))
     metrics=loop['metrics'].copy()
     for key in ('event_bytes','p95_seconds'):

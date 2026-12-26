@@ -759,12 +759,21 @@ class PreflightTests(unittest.TestCase):
                               ('wrong_tenant','allowed'),('evaluated','accepted'),('case_checked',1),
                               ('rejected',['receipt','reactivation'])]])
 
+    def test_source_recovery_requires_both_denials_and_exact_monitor_transitions(self):
+        self.assert_evidence_rejected('loopback', [(['recovery','audit'],45), (['recovery','audit'],62)])
+        self.assert_evidence_rejected('loopback',[
+            (['source_recovery',field],bad) for field,bad in [
+                ('denied_writes',[503]),('api_restarts',1),('dropped',0),
+                ('head_preserved',1),('peer','unavailable'),
+                ('transitions',['alarm','maintenance','healthy','maintenance'])]])
+
     def test_rehashed_crash_and_hold_claims_are_checked_per_tenant(self):
         path=['crash_recovery']
         self.assert_evidence_rejected('stream',[
             (path+['recovered','summit'],9999),(path+['recovered','harbor'],10000.0),
             (path+['termination'],'clean'),(path+['offline_deletions_rejected'],1),
             (path+['hold_edits_rejected'],1),(path+['hold_denials'],0),
+            (path+['source_edits_rejected'],5),(path+['source_edits_rejected'],6.0),
             (path+['peer_expiry'],'blocked'),(path+['cross_tenant_release'],200),
             (path+['authorized_release'],1),(path+['production_accepted'],True)])
 

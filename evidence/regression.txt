@@ -226,6 +226,7 @@ test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.te
 test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
+test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
 test_only_exact_local_endpoint_before_credential_access (tests.test_indexer_access.IndexerIsolation.test_only_exact_local_endpoint_before_credential_access) ... ok
@@ -443,6 +444,19 @@ test_trusted_archive_distinguishes_two_genuine_duplicate_receipts (tests.test_si
 test_two_workers (tests.test_signed_queue.Intake.test_two_workers) ... ok
 test_unrecognized_schema_cannot_claim_pre_marker_migration (tests.test_signed_queue.Intake.test_unrecognized_schema_cannot_claim_pre_marker_migration) ... ok
 test_untrusted_response_cannot_advance_cursor (tests.test_signed_queue.Intake.test_untrusted_response_cannot_advance_cursor) ... ok
+test_duplicate_batch_cannot_reset_source_or_write_receipt (tests.test_source_integrity.SourceIntegrity.test_duplicate_batch_cannot_reset_source_or_write_receipt) ... ok
+test_each_health_field_and_missing_or_added_row_rejected (tests.test_source_integrity.SourceIntegrity.test_each_health_field_and_missing_or_added_row_rejected) ... ok
+test_empty_heartbeat_preserves_latency_losses_and_maintenance (tests.test_source_integrity.SourceIntegrity.test_empty_heartbeat_preserves_latency_losses_and_maintenance) ... ok
+test_expiration_during_audit_read_prevents_new_receipt (tests.test_source_integrity.SourceIntegrity.test_expiration_during_audit_read_prevents_new_receipt) ... ok
+test_failure_to_sign_rolls_back_both_health_and_event (tests.test_source_integrity.SourceIntegrity.test_failure_to_sign_rolls_back_both_health_and_event) ... ok
+test_growth_authenticates_new_block_before_remembering_it (tests.test_source_integrity.SourceIntegrity.test_growth_authenticates_new_block_before_remembering_it) ... ok
+test_prefix_interior_boundary_and_tail_are_rechecked (tests.test_source_integrity.SourceIntegrity.test_prefix_interior_boundary_and_tail_are_rechecked) ... ok
+test_prefix_is_tenant_local_and_cannot_replace_live_health (tests.test_source_integrity.SourceIntegrity.test_prefix_is_tenant_local_and_cannot_replace_live_health) ... ok
+test_rollback_remains_available_during_health_stop (tests.test_source_integrity.SourceIntegrity.test_rollback_remains_available_during_health_stop) ... ok
+test_shortened_prefix_or_changed_register_stops_both_writers (tests.test_source_integrity.SourceIntegrity.test_shortened_prefix_or_changed_register_stops_both_writers) ... ok
+test_unreceipted_existing_state_is_never_adopted (tests.test_source_integrity.SourceIntegrity.test_unreceipted_existing_state_is_never_adopted) ... ok
+test_untrusted_source_stops_renewal_and_snapshot_for_only_that_tenant (tests.test_source_integrity.SourceIntegrity.test_untrusted_source_stops_renewal_and_snapshot_for_only_that_tenant) ... ok
+test_window_is_bounded_by_admin_authorization (tests.test_source_integrity.SourceIntegrity.test_window_is_bounded_by_admin_authorization) ... ok
 test_approval_requires_fresh_identity_and_mfa (tests.test_stakeholders.Stakeholders.test_approval_requires_fresh_identity_and_mfa) ... ok
 test_binds_task_retention_and_review (tests.test_stakeholders.Stakeholders.test_binds_task_retention_and_review) ... ok
 test_expiry_and_scope_change (tests.test_stakeholders.Stakeholders.test_expiry_and_scope_change) ... ok
@@ -465,6 +479,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 465 tests in 83.669s
+Ran 479 tests in 127.108s
 
 OK

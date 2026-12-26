@@ -50,6 +50,7 @@ def crash_recovery(lab,call,senders):
     lab.stop('engine')
     recovered={}
     histories={}
+    source_edits=0
     for tenant in TENANTS:
         auditor=Ed25519PrivateKey.generate()
         checkpoint=seal(cfg,tenant,auditor)
@@ -70,6 +71,9 @@ def crash_recovery(lab,call,senders):
             require(verify(db,cfg,tenant)==head,'recovered head')
             for sql,reason in [
                 ('DELETE FROM event WHERE rowid=(SELECT min(rowid) FROM event)','missing unretired event'),
+                ("UPDATE health SET dropped=dropped+1 WHERE source='inventory'",'source health integrity'),
+                ("UPDATE health SET until=beat+3600 WHERE source='inventory'",'source health integrity'),
+                ("DELETE FROM health WHERE source='inventory'",'source health integrity'),
                 ("INSERT OR REPLACE INTO flags VALUES('hold',?)",'hold history mismatch')]:
                 args=(int(tenant!='harbor'),) if '?' in sql else ()
                 require(db.execute(sql,args).rowcount==1,'quarantine change')
@@ -77,6 +81,8 @@ def crash_recovery(lab,call,senders):
                     verify(db,cfg,tenant)
                 except ValueError as exc:
                     require(str(exc)==reason,'unexpected integrity failure')
+                    if reason=='source health integrity':
+                        source_edits+=1
                 else:
                     raise RuntimeError('quarantine change not detected')
                 finally:
@@ -91,7 +97,7 @@ def crash_recovery(lab,call,senders):
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
     return dict(termination='after_ack',sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
-                hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
+                source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True)
 
 
