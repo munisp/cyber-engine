@@ -956,3 +956,86 @@ class Intake(unittest.TestCase):
             self.assertNotIn(str(folder),denial.stderr)
             self.assertNotIn(self.plan,denial.stderr)
         self.assertEqual(self.entries()[0][1:],(None,None))
+
+    def test_combined_review_after_revocation_and_distinct_keys(self):
+        from scripts import anchor
+        from scripts.review_delivery import review_chain
+        self.issue()
+        self.send()
+        archive=self.seal_batch()
+        self.act(self.plan,'run')
+        cycle(self.cfg,'harbor')
+        self.act(self.plan,'revoke')
+        self.auth.unlink()
+        self.inbox.rename(self.state.parent/'withdrawn')
+        args=(*self.pending_args(archive),self.state)
+        auditor=Ed25519PrivateKey.generate()
+        receipt=anchor.seal(self.cfg,'harbor',auditor)
+        public=auditor.public_key().public_bytes_raw()
+        pin=custody.digest(receipt)
+        results=review_chain(*args,public,receipt,pin)
+        self.assertEqual(results,dict(matched_rows=1,acknowledged_rows=1,pending_sequence=None,
+            release='held',customer_acceptance='pending',history=dict(reports=1,failures=1,
+            unknowns=0,outstanding_adverse=0,latest_referenced=True)))
+        for key in [self.key,self.signer]:
+            reused=anchor.seal(self.cfg,'harbor',key)
+            with self.assertRaisesRegex(ValueError,'distinct'):
+                review_chain(*args,key.public_key().public_bytes_raw(),reused,custody.digest(reused))
+        with self.assertRaises(ValueError):
+            review_chain(*args,public,receipt,'0'*64)
+        with self.assertRaises(InvalidSignature):
+            review_chain(*args,Ed25519PrivateKey.generate().public_key().public_bytes_raw(),receipt,pin)
+        with self.assertRaises(ValueError):
+            review_chain(*args[:5],'0'*64,self.state,public,receipt,pin)
+
+    def test_combined_review_rejects_commit_between_ledger_reads(self):
+        from scripts import anchor,review_delivery
+        self.issue()
+        self.send()
+        archive=self.seal_batch()
+        auditor=Ed25519PrivateKey.generate()
+        receipt=anchor.seal(self.cfg,'harbor',auditor)
+        original=review_delivery.checked_history
+        def concurrent_withdrawal(*args):
+            result=original(*args)
+            self.act(self.plan,'revoke')
+            return result
+        with patch.object(review_delivery,'checked_history',concurrent_withdrawal),self.assertRaises(ValueError):
+            review_delivery.review_chain(*self.pending_args(archive),self.state,
+                auditor.public_key().public_bytes_raw(),receipt,custody.digest(receipt))
+        # The archive remains valid. Only its comparison at the previous head was blocked.
+        self.assertEqual(len(self.confirm_batch(archive)),1)
+        current=anchor.seal(self.cfg,'harbor',auditor)
+        result=review_delivery.review_chain(*self.pending_args(archive),self.state,
+            auditor.public_key().public_bytes_raw(),current,custody.digest(current))
+        self.assertEqual(result['history']['outstanding_adverse'],1)
+        self.assertFalse(result['history']['latest_referenced'])
+
+    def test_combined_review_cli_does_not_downgrade_partial_inputs(self):
+        from scripts import anchor
+        self.issue()
+        self.send()
+        archive=self.seal_batch()
+        self.act(self.plan,'revoke')
+        folder=self.state.parent
+        self.write(folder/'custodian',self.second)
+        trusted=custody.save(folder/'backup',archive)
+        key=Ed25519PrivateKey.generate()
+        receipt=anchor.seal(self.cfg,'harbor',key)
+        self.write(folder/'receipt',json.dumps(receipt).encode())
+        self.write(folder/'auditor',key.public_key().public_bytes_raw())
+        flags=['--audit-public',folder/'auditor','--audit-receipt',folder/'receipt',
+               '--audit-expected',custody.digest(receipt)]
+        def run(options):
+            return subprocess.run([sys.executable,'-m','scripts.review_delivery',self.path,
+                *self.binding,self.pin,folder/'custodian',folder/'backup',self.state,'--expected',trusted,
+                *options],capture_output=True,text=True,timeout=35)
+        ok=run(flags)
+        self.assertEqual(ok.returncode,0,ok.stderr)
+        self.assertEqual(json.loads(ok.stdout)['history']['outstanding_adverse'],1)
+        for options in [flags[:2],flags+['--pending'],flags[:-1]+['0'*64]]:
+            denied=run(options)
+            self.assertEqual(denied.returncode,2)
+            self.assertEqual(denied.stdout,'')
+            self.assertNotIn(str(folder),denied.stderr)
+            self.assertNotIn(self.plan,denied.stderr)

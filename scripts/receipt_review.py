@@ -17,7 +17,7 @@ def reconcile(cfg,binding,public,state,expected_count,expected_head):
         return validate(cfg,binding,scope,records,expected_count,expected_head)
 
 
-def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=False,anchor=None):
+def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=False,anchor=None,ledger_head=None):
     """Verify one consistent ledger snapshot for either a journal or an offline recovery."""
     tenant,plan,control,asset=binding
     previous=GENESIS
@@ -25,6 +25,8 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
     count=0
     with txn(cfg,tenant,False) as db:
         head=verify(db,cfg,tenant)
+        if ledger_head is not None:
+            check(type(ledger_head) is str and head==ledger_head)
         if pending:
             target=db.execute('SELECT targets FROM plan WHERE id=?',(plan,)).fetchone()
             check(target and [control,asset] in json.loads(target[0]))

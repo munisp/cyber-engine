@@ -6,6 +6,8 @@ from pathlib import Path
 import sqlite3
 
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from scripts.review_backlog import checked_history
 
 from cyberengine.relay import read_file
 from cyberengine.store import load
@@ -14,16 +16,29 @@ from scripts.queue_custody import LIMIT,confirm
 from scripts.signed_queue import review_journal
 
 
-def compare(cfg,binding,public,custodian,backup,expected,state,*,pending=False):
+def compare(cfg,binding,public,custodian,backup,expected,state,*,pending=False,ledger_head=None):
     """Verify the archive against tenant history and compare every local receipt in order."""
     with review_journal(state) as db:
-        rows=confirm(cfg,binding,public,custodian,backup,expected,pending=pending)
+        rows=confirm(cfg,binding,public,custodian,backup,expected,pending=pending,ledger_head=ledger_head)
         stored=db.execute('SELECT * FROM delivery ORDER BY seq')
         for actual,signed in zip(stored,rows,strict=True):
             if actual!=signed:
                 raise ValueError('Journal differs from signed delivery checkpoint')
     return dict(matched_rows=len(rows),acknowledged_rows=len(rows)-int(pending),
                 pending_sequence=len(rows) if pending else None,release='held')
+
+
+def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,receipt,audit_expected):
+    """Match a drained signed queue and assessment history to one exact audit head."""
+    if len({public,custodian,auditor})!=3:
+        raise ValueError('distinct producer, custody and audit keys required')
+    history=checked_history(cfg,binding,receipt,Ed25519PublicKey.from_public_bytes(auditor),audit_expected)
+    # The journal and ledger are read in separate transactions. Require the
+    # verified ledger to remain at the same head when matching every receipt.
+    result=compare(cfg,binding,public,custodian,backup,expected,state,ledger_head=receipt['body']['head'])
+    if result['acknowledged_rows']!=history['reports']:
+        raise ValueError('unmatched report history')
+    return dict(**result,history=history,customer_acceptance='pending')
 
 
 def main():
@@ -34,12 +49,23 @@ def main():
         parser.add_argument(name,type=Path)
     parser.add_argument('--expected',required=True)
     parser.add_argument('--pending',action='store_true')
+    parser.add_argument('--audit-public',type=Path)
+    parser.add_argument('--audit-receipt',type=Path)
+    parser.add_argument('--audit-expected')
     args=parser.parse_args()
+    audit=(args.audit_public,args.audit_receipt,args.audit_expected)
+    combined=any(value is not None for value in audit)
+    if combined and (args.pending or not all(audit)):
+        parser.error('combined review requires a drained journal and all three audit inputs')
     try:
         document=json.loads(read_file(args.backup,LIMIT),object_pairs_hook=unique_keys)
-        result=compare(load(args.config),args.binding,read_file(args.producer_public,32),
-                       read_file(args.custodian_public,32),document,args.expected,
-                       args.state,pending=args.pending)
+        inputs=(load(args.config),args.binding,read_file(args.producer_public,32),
+                read_file(args.custodian_public,32),document,args.expected,args.state)
+        if combined:
+            receipt=json.loads(read_file(args.audit_receipt,4096),object_pairs_hook=unique_keys)
+            result=review_chain(*inputs,read_file(args.audit_public,32),receipt,args.audit_expected)
+        else:
+            result=compare(*inputs,pending=args.pending)
     except (InvalidSignature,sqlite3.Error,OSError,ValueError,KeyError,TypeError,
             AttributeError,RecursionError,OverflowError):
         parser.exit(2,'Review blocked. Preserve the stopped queue and verify the trusted checkpoint.\n')

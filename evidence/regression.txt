@@ -198,8 +198,10 @@ test_rehashed_workflow_restore_and_scope_claims_are_rejected (tests.test_hold.Pr
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
+test_resealed_misp_module_restart_needs_both_imports (tests.test_hold.PreflightTests.test_resealed_misp_module_restart_needs_both_imports) ... ok
 test_resealed_offline_review_must_match_the_entire_archive (tests.test_hold.PreflightTests.test_resealed_offline_review_must_match_the_entire_archive) ... ok
 test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
+test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
@@ -231,8 +233,11 @@ test_logout_expiry_and_wrong_tenant_deny_only_the_affected_callers (tests.test_m
 test_mixed_roles_receive_only_their_own_receipt (tests.test_metric_reads.MetricReadTests.test_mixed_roles_receive_only_their_own_receipt) ... ok
 test_new_transaction_detects_interior_audit_edit_without_head_change (tests.test_metric_reads.MetricReadTests.test_new_transaction_detects_interior_audit_edit_without_head_change) ... ok
 test_overlapping_reads_are_bounded_and_individually_witnessed (tests.test_metric_reads.MetricReadTests.test_overlapping_reads_are_bounded_and_individually_witnessed) ... ok
+test_expiry_and_generic_errors_cannot_count_as_revocation (tests.test_misp_reader.MispReaderTests.test_expiry_and_generic_errors_cannot_count_as_revocation) ... ok
+test_module_receives_only_import_fields_and_returns_one_matching_result (tests.test_misp_reader.MispReaderTests.test_module_receives_only_import_fields_and_returns_one_matching_result) ... ok
 test_only_the_selected_private_fixture_can_reach_import (tests.test_misp_reader.MispReaderTests.test_only_the_selected_private_fixture_can_reach_import) ... ok
 test_reader_binding_does_not_coerce_permissions_or_accept_reused_keys (tests.test_misp_reader.MispReaderTests.test_reader_binding_does_not_coerce_permissions_or_accept_reused_keys) ... ok
+test_recovered_event_still_belongs_to_the_same_private_organization (tests.test_misp_reader.MispReaderTests.test_recovered_event_still_belongs_to_the_same_private_organization) ... ok
 test_sibling_denial_must_be_specific_and_contain_no_export (tests.test_misp_reader.MispReaderTests.test_sibling_denial_must_be_specific_and_contain_no_export) ... ok
 test_bad_integrity (tests.test_mitre.Mapping.test_bad_integrity) ... ok
 test_cannot_link_closed_or_false_positive_case (tests.test_mitre.Mapping.test_cannot_link_closed_or_false_positive_case) ... ok
@@ -346,6 +351,9 @@ test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... 
 test_all_profiles_and_data_minimization (tests.test_signed_queue.Intake.test_all_profiles_and_data_minimization) ... ok
 test_changed_interior_receipt_stops_before_next_input (tests.test_signed_queue.Intake.test_changed_interior_receipt_stops_before_next_input) ... ok
 test_cli_requires_explicit_pending_mode (tests.test_signed_queue.Intake.test_cli_requires_explicit_pending_mode) ... ok
+test_combined_review_after_revocation_and_distinct_keys (tests.test_signed_queue.Intake.test_combined_review_after_revocation_and_distinct_keys) ... ok
+test_combined_review_cli_does_not_downgrade_partial_inputs (tests.test_signed_queue.Intake.test_combined_review_cli_does_not_downgrade_partial_inputs) ... ok
+test_combined_review_rejects_commit_between_ledger_reads (tests.test_signed_queue.Intake.test_combined_review_rejects_commit_between_ledger_reads) ... ok
 test_committed_pending_tail_requires_fresh_receipt (tests.test_signed_queue.Intake.test_committed_pending_tail_requires_fresh_receipt) ... ok
 test_custodian_cannot_override_producer_or_ledger (tests.test_signed_queue.Intake.test_custodian_cannot_override_producer_or_ledger) ... ok
 test_custodian_rejects_wrong_receipt_and_truncated_history (tests.test_signed_queue.Intake.test_custodian_rejects_wrong_receipt_and_truncated_history) ... ok
@@ -413,6 +421,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 413 tests in 91.808s
+Ran 421 tests in 87.267s
 
 OK

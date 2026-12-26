@@ -11,6 +11,8 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged
 from scripts.receipt_review import reconcile
+from scripts.review_delivery import review_chain
+from scripts import anchor
 from scripts.signed_intake import deliver
 from scripts import queue_custody as custody
 from hashlib import sha256
@@ -424,9 +426,18 @@ def exercise(lab,home,service,control,asset,expected):
         else:
             raise RuntimeError('relay ignored revocation')
     require(api('custodian','audit')['head'],'audit integrity')
+    cfg=load(lab.path)
+    auditor=Ed25519PrivateKey.generate()
+    receipt=anchor.seal(cfg,'harbor',auditor)
+    chain=review_chain(cfg,binding,public,custodian.public_key().public_bytes_raw(),
+                       json.loads(archive.read_bytes()),expected_digest,state,
+                       auditor.public_key().public_bytes_raw(),receipt,digest(receipt))
+    require(chain['matched_rows']==1 and chain['history']==dict(reports=1,
+            failures=int(expected=='fail'),unknowns=int(expected=='unknown'),
+            outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     scope_fault=interrupted_scope(lab,api,actor,report)
-    return dict(provider=facts,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
+    return dict(provider=facts,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),

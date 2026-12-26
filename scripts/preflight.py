@@ -136,7 +136,7 @@ def check_providers(report):
     require(set(checks)==set(expected))
     for name,(control,verdict) in expected.items():
         row = checks[name]
-        require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
+        require(set(row)=={'provider','chain','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
@@ -149,6 +149,10 @@ def check_providers(report):
               evaluated=verdict,case_checked=True,wrong_tenant='denied',rejected=['receipt','reactivation','case']))
         exact(row['enrollment_check'],dict(signed_replay='duplicate',prior_rejected=['plain','signed'],
                                            new_rows=0,revoked_before_read=True))
+        exact(row['chain'],dict(matched_rows=1,acknowledged_rows=1,pending_sequence=None,
+              release='held',customer_acceptance='pending',
+              history=dict(reports=1,failures=int(verdict=='fail'),unknowns=int(verdict=='unknown'),
+                           outstanding_adverse=0,latest_referenced=True)))
         queue=row['signed_queue']
         drained=['changed_duplicate','lost_database','invalidated_cursor','changed_identity']
         damaged=['lost_reservation','invented_receipt',*drained]
@@ -173,12 +177,14 @@ def check_providers(report):
                 row['review_cases']==int(verdict!='pass'))
     misp = checks['misp']['provider']
     require(set(misp)=={'attribute_readback','core_server','empty_results','imported','metadata_source',
-                        'module','unauthenticated','version','reader'})
-    reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=5,
-                restarts=1,unchanged=True,revoked='denied',setup_control=200,organizations=2,
+                        'module','unauthenticated','version','reader','module_restarts','import_checks','empty_checks'})
+    reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=6,
+                restarts=3,storage_restarts=2,ownership_checks=4,recovered_denials=3,peer_recoveries=1,
+                unchanged=True,revoked='denied',setup_control=200,organizations=2,
                 private_events=2,anonymous_denials=4,cross_org_denials=4,existence_denials=4,
-                existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=2)
+                existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=6)
     require(json.dumps(misp['reader'],sort_keys=True)==json.dumps(reader,sort_keys=True))
+    exact([misp['module_restarts'],misp['import_checks'],misp['empty_checks']],[1,2,2])
     require(misp['metadata_source']=='MISP Core' and integers([misp['imported'],misp['empty_results']]))
     require(misp['core_server'] is True and misp['attribute_readback'] is True and
             misp['version']=='3.0.2' and misp['unauthenticated']=='denied' and

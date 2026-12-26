@@ -116,7 +116,7 @@ def seal(cfg,binding,public,manifest,state,custodian,*,pending=False):
     return sign(custodian,body)
 
 
-def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False):
+def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False,ledger_head=None):
     """No access to the producer inbox or relay token, even after revocation."""
     check(public!=custodian and digest(backup)==expected)
     fields={'tenant_scope','manifest','entries'}
@@ -129,7 +129,7 @@ def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False):
     check(body['tenant_scope']==tenant_scope(cfg,binding[0]))
     rows=rows_from(binding,public,body['manifest'],body['entries'],pending=pending)
     seen=validate(cfg,binding,scope_id(binding,public),rows,len(rows),rows[-1][3],
-                  pending=pending,anchor=mark['anchor'] if pending else None)
+                  pending=pending,anchor=mark['anchor'] if pending else None,ledger_head=ledger_head)
     if pending:
         check(seen==mark)
     return rows

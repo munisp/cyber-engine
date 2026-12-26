@@ -375,7 +375,8 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         original=self.data[path]
         changes={'misp':('reader',dict(distinct_key=False,loopback_only=1,read_only=False,
-                lifetime_seconds=0,reads=4,restarts=0,unchanged=False,revoked='allowed',setup_control=403,
+                lifetime_seconds=0,reads=5,restarts=1,storage_restarts=1,ownership_checks=3,
+                recovered_denials=2,peer_recoveries=True,unchanged=False,revoked='allowed',setup_control=403,
                 organizations=1,private_events=1,anonymous_denials=2,cross_org_denials=3,
                 existence_denials=3,existence_controls=0,retired_denials=1,peer_preserved=1,setup_reads=1)),
                  'velero':('isolation',dict(restarts=1,scoped_reads=4,namespace_denials=4,
@@ -390,6 +391,23 @@ class PreflightTests(unittest.TestCase):
                 self.seal()
                 with self.subTest(provider=name,field=field),self.assertRaises(ValueError):
                     inspect(self.data)
+
+    def test_resealed_provider_chain_must_match_its_own_observation(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'chain',*path],bad)
+            for name in ('misp','wazuh','velero','opencti')
+            for path,bad in [(['matched_rows'],True),(['acknowledged_rows'],0),(['pending_sequence'],1),
+                             (['release'],'approved'),(['customer_acceptance'],'accepted'),
+                             (['history','reports'],2),(['history','outstanding_adverse'],1),
+                             (['history','latest_referenced'],1),(['history','latest_referenced'],False),
+                             (['history','failures'],int(name not in ('misp','wazuh'))),
+                             (['history','unknowns'],int(name!='velero'))]])
+
+    def test_resealed_misp_module_restart_needs_both_imports(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks','misp','provider',field],bad)
+            for field,bad in [('module_restarts',True),('module_restarts',0),
+                              ('import_checks',1),('empty_checks',1)]])
 
     def test_indexer_evidence_after_rehash(self):
         from scripts.preflight import inspect

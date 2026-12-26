@@ -46,3 +46,40 @@ class MispReaderTests(unittest.TestCase):
                       dict(to_ids=0),dict(to_ids=True),dict(deleted=0),dict(deleted=True)):
             with self.subTest(field=next(iter(patch))),self.assertRaises(RuntimeError):
                 private_attribute(item|patch,*args)
+
+    def test_recovered_event_still_belongs_to_the_same_private_organization(self):
+        from scripts.misp_core import event_binding
+        uid=str(uuid4())
+        event=dict(uuid=uid,distribution='0',org_id='101',orgc_id='101',id='7')
+        self.assertEqual(event_binding(event,101,uid),'7')
+        for changed in [dict(uuid=str(uuid4())),dict(org_id=102),dict(orgc_id=102),
+                        dict(distribution=1),dict(id=True),dict(id='07')]:
+            with self.subTest(changed=changed),self.assertRaises(RuntimeError):
+                event_binding(event|changed,101,uid)
+
+    def test_expiry_and_generic_errors_cannot_count_as_revocation(self):
+        from scripts.misp_core import retired
+        from time import time
+        error=dict(message='denied',name='Forbidden',url='/attributes/view')
+        retired(httpx.Response(403,json=error),time()+60)
+        for status,seconds,extra in [(403,-1,{}),(404,60,{}),(500,60,{}),(200,60,{}),
+                                     (403,60,dict(message='')),(403,60,dict(Attribute={}))]:
+            with self.subTest(status=status,seconds=seconds,extra=extra),self.assertRaises(RuntimeError):
+                retired(httpx.Response(status,json=error|extra),time()+seconds)
+        with self.assertRaises(ValueError):
+            retired(httpx.Response(403,content=b'{"message":"denied","message":"again"}'),time()+60)
+
+    def test_module_receives_only_import_fields_and_returns_one_matching_result(self):
+        from scripts.misp_service import import_body,check_result
+        from base64 import b64decode
+        import json
+        row=dict(value='synthetic record',category='Other',type='text',comment='',to_ids=False)
+        payload=import_body(row|dict(uuid=str(uuid4()),timestamp='123',event_id='7',extra='omit'))
+        self.assertEqual(json.loads(b64decode(payload['data'])),{'response':[{'Event':{'Attribute':[row]}}]})
+        expected=dict(values=row['value'],categories='Other',types='text',comment='',to_ids=False)
+        check_result(dict(results=[expected]),row)
+        for changed in [dict(results=[]),dict(results=[expected,expected]),
+                        dict(results=[expected],error='partial'),dict(results=[expected|dict(to_ids=0)]),
+                        dict(results=[expected|dict(values='other')]),dict(results=[expected|dict(extra='omit')])]:
+            with self.subTest(changed=changed),self.assertRaises(RuntimeError):
+                check_result(changed,row)

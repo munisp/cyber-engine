@@ -19,6 +19,20 @@
         "restored_grant": 200,
         "scheduler": "blocked"
       },
+      "chain": {
+        "acknowledged_rows": 1,
+        "customer_acceptance": "pending",
+        "history": {
+          "failures": 1,
+          "latest_referenced": true,
+          "outstanding_adverse": 0,
+          "reports": 1,
+          "unknowns": 0
+        },
+        "matched_rows": 1,
+        "pending_sequence": null,
+        "release": "held"
+      },
       "control": "misp-attribute",
       "cross_tenant": 403,
       "enrollment_check": {
@@ -33,10 +47,13 @@
       "provider": {
         "attribute_readback": true,
         "core_server": true,
+        "empty_checks": 2,
         "empty_results": 0,
+        "import_checks": 2,
         "imported": 1,
         "metadata_source": "MISP Core",
         "module": "mispjson",
+        "module_restarts": 1,
         "reader": {
           "anonymous_denials": 4,
           "cross_org_denials": 4,
@@ -46,15 +63,19 @@
           "lifetime_seconds": 300,
           "loopback_only": true,
           "organizations": 2,
+          "ownership_checks": 4,
           "peer_preserved": true,
+          "peer_recoveries": 1,
           "private_events": 2,
           "read_only": true,
-          "reads": 5,
-          "restarts": 1,
+          "reads": 6,
+          "recovered_denials": 3,
+          "restarts": 3,
           "retired_denials": 2,
           "revoked": "denied",
           "setup_control": 200,
-          "setup_reads": 2,
+          "setup_reads": 6,
+          "storage_restarts": 2,
           "unchanged": true
         },
         "unauthenticated": "denied",
@@ -156,6 +177,20 @@
         "report": 503,
         "restored_grant": 200,
         "scheduler": "blocked"
+      },
+      "chain": {
+        "acknowledged_rows": 1,
+        "customer_acceptance": "pending",
+        "history": {
+          "failures": 0,
+          "latest_referenced": true,
+          "outstanding_adverse": 0,
+          "reports": 1,
+          "unknowns": 0
+        },
+        "matched_rows": 1,
+        "pending_sequence": null,
+        "release": "held"
       },
       "control": "indicator-lifetime",
       "cross_tenant": 403,
@@ -297,6 +332,20 @@
         "restored_grant": 200,
         "scheduler": "blocked"
       },
+      "chain": {
+        "acknowledged_rows": 1,
+        "customer_acceptance": "pending",
+        "history": {
+          "failures": 0,
+          "latest_referenced": true,
+          "outstanding_adverse": 0,
+          "reports": 1,
+          "unknowns": 1
+        },
+        "matched_rows": 1,
+        "pending_sequence": null,
+        "release": "held"
+      },
       "control": "restore-report",
       "cross_tenant": 403,
       "enrollment_check": {
@@ -429,6 +478,20 @@
         "report": 503,
         "restored_grant": 200,
         "scheduler": "blocked"
+      },
+      "chain": {
+        "acknowledged_rows": 1,
+        "customer_acceptance": "pending",
+        "history": {
+          "failures": 1,
+          "latest_referenced": true,
+          "outstanding_adverse": 0,
+          "reports": 1,
+          "unknowns": 0
+        },
+        "matched_rows": 1,
+        "pending_sequence": null,
+        "release": "held"
       },
       "control": "host-configuration",
       "cross_tenant": 403,

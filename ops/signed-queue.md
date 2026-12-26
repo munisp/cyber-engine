@@ -75,6 +75,22 @@ python3 -m scripts.review_delivery "$CONFIG" harbor "$PLAN" access-policy app \
 
 A successful comparison returns matched and acknowledged row counts, the pending sequence if applicable and a held release. A pending report with server acceptance but no local acknowledgement remains pending. The comparison reads no producer packets or delivery tokens and performs no network requests. Run it only with access to the protected local tenant store and configuration. It checks both signatures, the trusted archive digest, tenant audit and current journal. It rejects substitution of another genuine replay receipt, even one for the same observation. On rejection, retain both copies and investigate before restoring or resuming. A changed journal may simply have advanced since the backup. Never replace the trusted digest with one taken from an unverified archive.
 
+### Match deliveries to scheduled assessments
+
+Stop the relay and pause writes or use a consistent copy of the isolated lab. For a fully acknowledged journal, add the signed tenant checkpoint from `scripts.anchor`, its trusted audit public key and a separately retained receipt digest.
+
+```sh
+python3 -m scripts.review_delivery "$CONFIG" harbor "$PLAN" access-policy app \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$BACKUP" "$JOURNAL" --expected "$TRUSTED_DIGEST" \
+  --audit-public "$AUDIT_PUB" --audit-receipt "$RECEIPT" --audit-expected "$RECEIPT_DIGEST"
+```
+
+All three public keys must be different. The command rejects partial audit inputs and cannot combine this mode with `--pending`. The signed checkpoint must cover the current ledger. Both the [assessment replay](assessments.md#reviewing-a-recovered-backlog-offline) and delivery comparison require that exact head. A commit between the reads blocks review. Reconcile changes against a new trusted checkpoint before retrying. Failure returns exit code 2 without a partial report.
+
+Successful review reports the matched and acknowledged counts and a separate `history` object. All deliveries can be acknowledged while `outstanding_adverse` is positive or `latest_referenced` is false. Investigate those gaps before relying on any assessment. A stale report can be referenced yet yield unknown. The command cannot change a grant, clear a case or approve release.
+
+### Restore boundaries
+
 Restore validates the original tenant ledger and creates a new inactive journal in the printed directory. It never switches a running worker or reads the producer inbox. Preserve the old journal for review. Only after a successful restore, operator review and confirmation of active authorization may a single worker use the new directory. The normal worker repeats the grant check. Metadata review after revocation grants no collection rights.
 
 This procedure requires intact tenant history, the original policy and a complete signed prefix of at most 65,536 entries in a backup up to 32 MiB. The archive contains digests, timestamps, receipt tags and flags. Treat it as sensitive metadata. It cannot recreate reports or recover the tenant database. A separately trusted latest digest is essential if both stores can roll back. The local exercise uses two ephemeral keys under one operator. Independent custody, producer identity assurance, immutable storage and retention approval remain open.

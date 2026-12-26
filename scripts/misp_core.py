@@ -8,6 +8,7 @@ import subprocess
 from uuid import uuid4
 from time import time
 
+from legacy.defense import unique_keys
 from scripts.lab import HOST,address,port,require
 
 
@@ -26,9 +27,10 @@ def database(lab,usr,lib):
 CREATE USER 'lab'@'127.0.0.1' IDENTIFIED BY '{password}';
 GRANT ALL ON misp.* TO 'lab'@'127.0.0.1';
 """)
-    lab.start('database',[usr/'sbin/mariadbd','--no-defaults',basedir,datadir,'--socket=',
+    server=[usr/'sbin/mariadbd','--no-defaults',basedir,datadir,'--socket=',
         '--bind-address='+HOST,'--skip-name-resolve','--port='+str(db_port),'--innodb-buffer-pool-size=32M',
-        '--pid-file='+str(root/'db.pid'),'--init-file='+str(setup)],LD_LIBRARY_PATH=lib)
+        '--pid-file='+str(root/'db.pid')]
+    lab.start('database',server+['--init-file='+str(setup)],LD_LIBRARY_PATH=lib)
     lab.ready('database',lambda:lab.connected(f'{HOST}:{db_port}'))
     mysql = root/'client.cnf'
     mysql.write_text(f'[client]\nuser=lab\npassword={password}\nhost={HOST}\nport={db_port}\nprotocol=tcp\n')
@@ -36,7 +38,13 @@ GRANT ALL ON misp.* TO 'lab'@'127.0.0.1';
         result = subprocess.run([usr/'bin/mariadb','--defaults-file='+str(mysql),'misp'],
             cwd=root,env=lab.env|dict(LD_LIBRARY_PATH=lib),input=sql,capture_output=True,timeout=40)
         require(result.returncode==0,'seed database')
-    return db_port,password,execute
+    def restart():
+        # Reopen the same database without bootstrap SQL, setup grants or fixture writes.
+        lab.stop('database')
+        lab.start('database',server,LD_LIBRARY_PATH=lib)
+        lab.ready('database',lambda:lab.connected(f'{HOST}:{db_port}'))
+        execute(b'SELECT COUNT(*) FROM events;')
+    return db_port,password,execute,restart
 
 
 def seed_readers(execute):
@@ -67,9 +75,30 @@ def private_attribute(attr,uid,value,event_id):
     return {k:attr[k] for k in ('uuid','timestamp','deleted','to_ids','value','type','category','comment')}
 
 
+def decode(response):
+    data=json.loads(response.content,object_pairs_hook=unique_keys)
+    require(type(data) is dict,'unexpected MISP response')
+    return data
+
+
+def event_binding(owner,org,eid):
+    require(owner['uuid']==eid and str(owner['distribution'])=='0' and
+            str(owner['org_id'])==str(owner['orgc_id'])==str(org) and
+            re.fullmatch('[1-9][0-9]*',str(owner['id'])),'MISP private event')
+    return str(owner['id'])
+
+
+def retired(response,expiry):
+    # Do not credit timeout, disappearance or a nominal denial carrying attribute data.
+    require(time()<expiry and response.status_code==403,'MISP withdrawal unconfirmed')
+    body=decode(response)
+    require(set(body)=={'message','name','url'} and
+            all(type(v) is str and v.strip() for v in body.values()),'MISP denial body')
+
+
 def check_exclusion(response,uid):
     require(response.status_code==405,'MISP exclusion '+str(response.status_code))
-    body=response.json()
+    body=decode(response)
     # The pinned development router echoes the action twice in its error envelope.
     path='/index.php/attributes/view/attributes/view/'+uid+'.json'
     require(body==dict(name='Invalid attribute',message='Invalid attribute',url=path),
@@ -81,12 +110,19 @@ def drill(lab,base,auth,execute,authorized,restart):
     def request(method,path,identity,**kwargs):
         authorized()
         lab.client.cookies.clear()
-        return lab.client.request(method,base+path,headers=identity,timeout=25,**kwargs)
+        response=lab.client.request(method,base+path,headers=identity,timeout=25,**kwargs)
+        authorized()
+        return response
 
     counts=Counter()
     fixtures={}
     readers={}
     used={auth}
+    events={}
+    def ownership(org,eid):
+        response=request('GET','/events/view/'+eid+'.json',setup)
+        return event_binding(decode(response.raise_for_status())['Event'],org,eid)
+
     for org,value in ((101,'synthetic record'),(102,'separate fixture')):
         eid,uid=str(uuid4()),str(uuid4())
         event=dict(uuid=eid,info='Isolated import '+str(org),distribution='0',analysis='0',
@@ -95,30 +131,28 @@ def drill(lab,base,auth,execute,authorized,restart):
         request('POST','/events/add',setup,json=dict(Event=event)).raise_for_status()
         # Assign private fixture ownership before either reader exercises the API.
         execute(f"UPDATE events SET org_id={org},orgc_id={org},user_id={org} WHERE uuid='{eid}';".encode())
-        owner=request('GET','/events/view/'+eid+'.json',setup).raise_for_status().json()['Event']
-        require(owner['uuid']==eid and str(owner['distribution'])=='0' and
-                str(owner['org_id'])==str(owner['orgc_id'])==str(org),'MISP private event')
-        fixtures[org]=(uid,value,str(owner['id']))
+        fixtures[org]=(uid,value,ownership(org,eid))
+        events[org]=eid
         expiry=int(time())+300
         policy=dict(read_only=True,allowed_ips=[HOST],expiration=expiry)
         response=request('POST','/auth_keys/add/'+str(org),setup,json=dict(AuthKey=policy))
-        key=response.raise_for_status().json()['AuthKey']
+        key=decode(response.raise_for_status())['AuthKey']
         reader_policy(key,org,expiry,used)
         used.add(key['authkey_raw'])
-        readers[org]=(dict(Authorization=key['authkey_raw'],Accept='application/json'),str(key['id']))
+        readers[org]=(dict(Authorization=key['authkey_raw'],Accept='application/json'),str(key['id']),expiry)
     require(readers[101][1]!=readers[102][1],'MISP duplicate key identifier')
 
     def fetch(org,identity,method='GET'):
         return request(method,'/attributes/view/'+fixtures[org][0]+'.json',identity)
     def read(org,identity):
-        attr=fetch(org,identity).raise_for_status().json()['Attribute']
+        attr=decode(fetch(org,identity).raise_for_status())['Attribute']
         result=private_attribute(attr,*fixtures[org])
         counts['setup_reads' if identity is setup else 'reads']+=1
         return result
     def observe_pair():
         results={}
         for org,other in ((101,102),(102,101)):
-            identity,_=readers[org]
+            identity=readers[org][0]
             require(fetch(org,{'Accept':'application/json'}).status_code in (401,403),'MISP authorization')
             counts['anonymous_denials']+=1
             results[org]=read(org,identity)
@@ -130,18 +164,34 @@ def drill(lab,base,auth,execute,authorized,restart):
             counts['existence_denials']+=1
         return results
     first=observe_pair()
-    restart()
+    restart(False)
+    counts['restarts']+=1
     require(observe_pair()==first,'attribute changed after restart')
-    for org,(identity,kid) in readers.items():
+    for org,(identity,kid,expiry) in readers.items():
         request('POST','/auth_keys/revoke/'+kid,setup,json={}).raise_for_status()
-        require(fetch(org,identity).status_code in (401,403),'retired MISP key still active')
+        retired(fetch(org,identity),expiry)
         counts['retired_denials']+=1
         require(read(org,setup)==first[org],'MISP control read')
         if org==101:
             require(read(102,readers[102][0])==first[102],'unrelated MISP reader disrupted')
+        restart(True)
+        counts['restarts']+=1
+        counts['storage_restarts']+=1
+        for target,(reader,_,until) in readers.items():
+            require(ownership(target,events[target])==fixtures[target][2],'MISP ownership changed')
+            counts['ownership_checks']+=1
+            require(read(target,setup)==first[target],'MISP recovered attribute changed')
+            if target==102 and org==101:
+                require(read(target,reader)==first[target],'MISP peer recovery')
+                check_exclusion(fetch(101,reader),fixtures[101][0])
+                require(fetch(101,reader,'HEAD').status_code==404,'MISP recovered exclusion')
+                counts['peer_recoveries']+=1
+            else:
+                retired(fetch(target,reader),until)
+                counts['recovered_denials']+=1
     # The second fixture is exclusively a local isolation control.
     return first[101],dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,
-        restarts=1,unchanged=True,revoked='denied',setup_control=200,organizations=len(readers),
+        unchanged=True,revoked='denied',setup_control=200,organizations=len(readers),
         private_events=len({row[2] for row in fixtures.values()}),peer_preserved=True,**counts)
 
 
@@ -150,7 +200,7 @@ def observe(lab,home,authorized):
     root = lab.root
     usr = home/'ph/debs/usr'
     lib = str(usr/'lib/x86_64-linux-gnu')
-    db_port,password,execute = database(lab,usr,lib)
+    db_port,password,execute,restart_database = database(lab,usr,lib)
     source = home/'misp/var/www/MISP'
     execute((source/'INSTALL/MARIADB.sql').read_bytes())
     app = root/'MISP/app'
@@ -163,8 +213,13 @@ def observe(lab,home,authorized):
     base = 'http://'+endpoint
     cache,key = port(),secrets.token_hex(20)
     (root/'redis.conf').write_text(f'bind {HOST}\nport {cache}\nrequirepass {key}\nsave ""\n')
-    lab.start('cache',['redis-server',root/'redis.conf'])
-    lab.ready('cache',lambda:lab.connected(f'{HOST}:{cache}'))
+    def start_cache():
+        # A new empty directory prevents a snapshot from restoring cached permissions.
+        directory=root/('cache-'+uuid4().hex)
+        directory.mkdir()
+        lab.start('cache',['redis-server',root/'redis.conf','--dir',directory,'--appendonly','no'])
+        lab.ready('cache',lambda:lab.connected(f'{HOST}:{cache}'))
+    start_cache()
     for name in ('bootstrap','core','database','config'):
         content = (conf/(name+'.default.php')).read_text()
         if name=='database':
@@ -208,9 +263,15 @@ $config['MISP']['redis_password'] = '{key}';
         lab.ready('misp-core',lambda:lab.connected(endpoint))
     seed_readers(execute)
     start()
-    def restart():
+    def restart(storage):
+        authorized()
         lab.stop('misp-core')
+        if storage:
+            lab.stop('cache')
+            restart_database()
+            start_cache()
         start()
+        authorized()
     attr,reader=drill(lab,base,auth,execute,authorized,restart)
     lab.stop('misp-core')
     version = json.loads((source/'VERSION.json').read_text())

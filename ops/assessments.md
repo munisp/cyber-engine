@@ -23,7 +23,7 @@ Check the assessment history against the source journal before relying on a reco
 
 ## Reviewing a recovered backlog offline
 
-In isolated staging, pause writes or use a consistent copy. Reconcile delivery receipts. Use a signed tenant receipt from `scripts.anchor`, its separately trusted public key and the independently retained receipt digest. The following example reviews one historical binding.
+In isolated staging, pause writes or use a consistent copy. For a drained signed queue, use the [combined review](signed-queue.md#match-deliveries-to-scheduled-assessments) to check both delivery and evaluation at the same audit head. For a ledger-only review, reconcile delivery receipts separately. Use a signed tenant receipt from `scripts.anchor`, its separately trusted public key and the independently retained receipt digest. The following example reviews one historical binding.
 
 ```sh
 python3 -m scripts.review_backlog "$CONFIG" harbor "$PLAN" access-policy app \
