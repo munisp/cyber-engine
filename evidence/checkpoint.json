@@ -3,21 +3,22 @@
     "evidence/acceptance.csv": "b5aa9c69f605e4ce86ebc6e5d20bb4235f8fcfa50b1e11495e26b0bfd80ad2a9",
     "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
     "evidence/custody.json": "9cabc511d77d0a7b4ed804d007ee5d97fae8772b75fd625a5711e42ae919a747",
-    "evidence/desk.json": "399698dd69c5dc4e23509ca5d8202b9eb1b8aec4991d67d24f016e8fc4139beb",
+    "evidence/desk.json": "3860aec8280fb1fe477dcf0b8bc0af5266124ef5ac329c12e6df7ccf60e0bfd2",
     "evidence/enterprise.layer.json": "d479c207c669e2db7ea5045eee3b3b3885ba212b28f01b0e8f74513fc3980181",
+    "evidence/financial.json": "2c838e38259c4617f09813b5fc70650955424d6457951dc2aad6d766a546ecd0",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "63ea8004bfcab8392cdb24ef0ac74807995cc59f5f7ed070da3a7d7df5f86f2f",
+    "evidence/loopback.json": "c8240bbef532930cb745cf1ea883d020cdec70351e8f727b22ba5bc2333ea2f6",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
     "evidence/providers.json": "bd2c057627c4417ae4f77cbbe2a7d484eb232adc7bda40a0c4ab1cfe810bc94d",
-    "evidence/regression.txt": "96beb14f8f5ab50a98c0e9338482292451385d9a667f16869c1779a2795a2a27",
+    "evidence/regression.txt": "664bc06181302f90d57f1f7d8c5ce0c994a033f10d27cabe8e095ee2dba74d0e",
     "evidence/resilience.json": "f17e9a5cb69d1f89f89a478a9d89a416f69be484387df27045ba356f9f313608",
     "evidence/services.json": "a760e610ecf2cd713bfa5d88b7cd353527af965fc73a81293d4235a4322779fb",
-    "evidence/stream.json": "1bf6d353108ab50d1986d2194f119549dbcb46532612e7d03fcb3d9d4ec7517f"
+    "evidence/stream.json": "b5b624f08f76f5b6d5fd934c8e95b43402349434457ce1f56b6ae5020ce11dc7"
   },
   "scope": "isolated staging",
-  "source_files": 177,
-  "source_sha256": "eeddda09ecbfb63d31254d4df179461c58a8aac2a7fd06f55eac39cc06657a30",
+  "source_files": 184,
+  "source_sha256": "6586a5ed07f033b09cec204f0c4963e93dd854acd41289e9a379f3b1b7326181",
   "version": 1
 }

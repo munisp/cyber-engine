@@ -208,6 +208,7 @@ def dispatch(cfg, session, t, op, data):
                     "stakeholder-invite",
                     "stakeholder-decision",
                     "capability-board",
+                    "fs-status", "fs-verify", "fs-close", "fs-revoke",
                     "agent-status",
                     "agent-ack",
                     "agent-review",

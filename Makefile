@@ -75,3 +75,7 @@ desk-demo:
 .PHONY: custody
 custody:
 	$(PYTHON) -m scripts.custody_drill
+
+.PHONY: financial
+financial:
+	$(PYTHON) -m scripts.financial_lab

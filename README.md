@@ -8,6 +8,10 @@ Use the [console guide](ops/assurance.md) for the local browser workflow. Review
 
 After preparing the isolated Keycloak distribution, run `make desk-demo` for interactive staging or `make desk` for the automated Chromium exercise. This is an optional local console. No hosted service, real accounts or customer data are required.
 
+## Financial services
+
+Run `make financial` for the two-tenant synthetic settlement and recovery exercise. Open **Financial services** in the Summit console for a Nigerian evidence review. The [financial services guide](ops/financial-services.md) covers signed inputs, regional calendars, separate reviewer and owner decisions, and the held release handoff. No live financial systems or actual customer data are supported.
+
 ## AI agent assurance
 
 Open **AI agents** in the local console to review a synthetic OpenClaw clearance extract, compare artifact and MCP tool fingerprints, and inspect completed guardrail and usage evidence. A separate reviewer must authorize each new observation before an analyst can use the bounded count endpoint. Owners can revoke enrollment. No agent, skill, model or external service is invoked by this workflow.

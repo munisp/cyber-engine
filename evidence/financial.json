@@ -1,0 +1,16 @@
+{
+  "corrected_windows": 2,
+  "countries": [
+    "GH",
+    "SN"
+  ],
+  "customer_acceptance": "pending",
+  "duplicate_retries": 2,
+  "external_actions": 0,
+  "release": "held",
+  "restart_reviews": 2,
+  "scope": "synthetic loopback TLS",
+  "signed_extracts": 6,
+  "tenants": 2,
+  "withdrawals": 2
+}

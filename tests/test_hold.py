@@ -259,6 +259,12 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_rehashed_financial_claims(self):
+        self.assert_evidence_rejected('desk', [(['financial','submitted'],True),
+                                               (['financial','member_denied'],200)])
+        self.assert_evidence_rejected('financial', [(['signed_extracts'],5),(['duplicate_retries'],0),
+            (['release'],'accepted'),(['restart_reviews'],True),(['external_actions'],1)])
+
     def test_rehashed_agent_console_claims(self):
         self.assert_evidence_rejected('desk',[
             (['agent_review',field],value) for field,value in [

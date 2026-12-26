@@ -487,6 +487,129 @@ function agentView() {
         "</section>";
     }).join("") : "<section>No AI assets in scope.</section>");
 }
+let finance, language = "en";
+const languages = ["en", "fr", "pt"];
+const terms = {
+  client_scope: ["Client scope","Périmètre client","Âmbito do cliente"],
+  real_sources: ["Source acceptance","Validation des sources","Aceitação das fontes"],
+  security_review: ["Independent security review","Revue indépendante","Revisão independente"],
+  availability: ["Availability","Disponibilité","Disponibilidade"],
+  operations_gate: ["Staffing and escalation","Personnel et escalade","Equipa e escalonamento"],
+  continuity: ["Business continuity","Continuité des activités","Continuidade das operações"],
+  identity: ["Identity and custody","Identité et garde des clés","Identidade e custódia"],
+  distribution: ["Distribution","Distribution","Distribuição"],
+  title: ["Financial assurance", "Assurance financière", "Garantia financeira"],
+  draft: ["Synthetic evidence · Review draft · Release held", "Données fictives · Projet de revue · Production bloquée", "Dados fictícios · Rascunho para análise · Produção bloqueada"],
+  none: ["No active financial mandate", "Aucun mandat financier actif", "Sem autorização financeira ativa"],
+  pass: ["Passed", "Réussi", "Aprovado"],
+  fail: ["Failed", "Échec", "Falha"],
+  unknown: ["Unknown", "Inconnu", "Desconhecido"],
+  outstanding: ["Open windows", "Périodes en cours", "Períodos em aberto"],
+  prior: ["Open in earlier mandates", "En attente sur mandats antérieurs", "Pendentes em autorizações anteriores"],
+  latest: ["Latest window", "Dernière période", "Último período"],
+  oldest: ["Oldest open window", "Première période en attente", "Período pendente mais antigo"],
+  posted: ["Posting comparison", "Rapprochement des écritures", "Reconciliação de lançamentos"],
+  mismatched: ["Different postings", "Écritures différentes", "Lançamentos divergentes"],
+  unmatched: ["Unmatched", "Sans correspondance", "Sem correspondência"],
+  alerts: ["Threshold flags", "Seuil atteint", "Limite atingido"],
+  changes: ["Net difference", "Écart net", "Diferença líquida"],
+  risk: ["Annual loss scenario", "Scénario de perte annuelle", "Cenário de perda anual"],
+  caution: ["Owner assumptions only. No validated estimate or fraud decision.", "Hypothèses du responsable. Estimation non validée. Aucune décision de fraude.", "Hipóteses do responsável. Estimativa não validada. Sem decisão de fraude."],
+  control: ["Control", "Contrôle", "Controlo"],
+  original: ["Original", "Initial", "Inicial"],
+  current: ["Current", "Actuel", "Atual"],
+  owner: ["Responsible team", "Équipe responsable", "Equipa responsável"],
+  governance: ["Board and risk register", "Conseil et registre des risques", "Conselho e registo de riscos"],
+  risk_management: ["Risk management", "Gestion des risques", "Gestão de riscos"],
+  technology_and_third_parties: ["Technology and suppliers", "Technologie et prestataires", "Tecnologia e fornecedores"],
+  incident_response: ["Incident response", "Réponse aux incidents", "Resposta a incidentes"],
+  resilience: ["Resilience", "Résilience", "Resiliência"],
+  payments: ["Settlement", "Règlement", "Liquidação"],
+  channels: ["Channel authentication", "Authentification des canaux", "Autenticação de canais"],
+  privilege: ["Privileged access", "Accès privilégiés", "Acesso privilegiado"],
+  fraud_review: ["Review of alerts", "Examen des alertes", "Revisão de alertas"],
+  supplier: ["Supplier withdrawal", "Retrait des accès tiers", "Revogação de acesso de terceiros"],
+  response: ["Incident drill", "Exercice de crise", "Exercício de crise"],
+  recovery: ["Restore and reconcile", "Restauration et contrôle", "Restauro e reconciliação"],
+  cloud_api: ["Cloud and API", "Cloud et API", "Nuvem e API"],
+  model: ["Model validation", "Validation du modèle", "Validação do modelo"],
+  red: ["Completed red-team exercise", "Exercice red team terminé", "Exercício red team concluído"],
+  internal: ["Internal test", "Test interne", "Teste interno"],
+  external: ["External test", "Test externe", "Teste externo"],
+  security: ["Security", "Sécurité", "Segurança"],
+  operations: ["Operations", "Opérations", "Operações"],
+  risk_team: ["Risk", "Risques", "Risco"],
+  stale: ["Evidence expired", "Preuves expirées", "Evidências expiradas"],
+  exercised: ["Exercised", "Testés", "Testados"],
+  linked: ["Signal linked", "Signal associé", "Sinal associado"],
+  findings: ["Open findings", "Constats ouverts", "Constatações abertas"],
+  calendar: ["Indicative dates", "Dates indicatives", "Datas indicativas"],
+  next: ["Next review", "Prochaine revue", "Próxima revisão"],
+  delivery: ["Report delivery", "Envoi du rapport", "Entrega do relatório"],
+  central_bank: ["Central bank", "Banque centrale", "Banco central"],
+  commission: ["Banking commission", "Commission bancaire", "Comissão bancária"],
+  scheduled: ["Scheduled", "Prévu", "Previsto"],
+  overdue: ["Overdue", "En retard", "Em atraso"],
+  pending: ["Pending", "En attente", "Pendente"],
+  recorded: ["Recorded", "Enregistré", "Registado"],
+  late: ["Late", "Hors délai", "Fora do prazo"],
+  awaiting_review: ["Awaiting independent review", "Revue indépendante requise", "Revisão independente necessária"],
+  verified: ["Retest verified", "Résultat vérifié", "Resultado verificado"],
+  needs_evidence: ["New evidence required", "Nouvelles preuves requises", "Novas evidências necessárias"],
+  closed: ["Closed", "Clôturé", "Encerrado"],
+  receipt: ["Receipt", "Reçu", "Recibo"],
+  print: ["Print draft", "Imprimer le projet", "Imprimir rascunho"],
+  hold: ["Release gates pending", "Conditions de mise en production en attente", "Condições de produção pendentes"],
+  warning: ["No filing, certification or production approval. Check licensing, privacy, applicability and model assumptions locally.", "Aucun dépôt, certification ou accord de production. Vérifier les licences, la confidentialité, le périmètre et les hypothèses.", "Sem envio, certificação ou autorização de produção. Rever licenças, privacidade, âmbito e hipóteses."],
+};
+function financialView(d) {
+  const tr = k => esc(terms[k]?.[languages.indexOf(language)] ?? k);
+  const options = languages.map((l,i) => '<button data-op="fs-lang" data-id="'+l+'" aria-pressed="'+
+    (language===l)+'">'+["English","Français","Português"][i]+'</button>').join(" ");
+  let html = '<div lang="'+language+'">'+heading(tr("title"),tr("draft"))+'<div class="flex">'+options+'</div>';
+  if (d.state !== "active") return html+'<section>'+tr("none")+'</section></div>';
+  const unit = n => new Intl.NumberFormat(language,{style:"currency",currency:d.currency}).format(n);
+  const r = d.latest, old = d.oldest;
+  html += '<section><h2>'+esc(d.package)+' · '+esc(d.country)+'</h2><p>'+esc(d.institution)+
+    (d.tier ? ' · '+d.tier : '')+' · '+when(d.as_of)+' / '+when(d.expires)+'</p>'+
+    '<p>'+tr("prior")+' · '+d.prior_outstanding+'</p>'+btn(tr("print"), "print")+
+    (role==="owner"?btn("Revoke financial mandate","fs-revoke"):"")+'</section>';
+  if (!r) return html+'<section>'+tr("unknown")+'</section></div>';
+  const number = k => d.counts[k];
+  html += '<div class="grid">'+metric(tr("outstanding"),d.outstanding,d.outstanding+" / "+d.windows,true)+
+    ["pass","fail","unknown"].map(k=>metric(tr(k),number(k),tr("latest"))).join("")+'</div>';
+  html += '<section><h2>'+tr("risk")+'</h2><h3>'+d.annual_scenario_units.map(unit).join(" – ")+'</h3><p>'+
+    unit(d.assumptions.low)+' – '+unit(d.assumptions.high)+' × '+(d.assumptions.likelihood_bps/100)+'%</p><small>'+tr("caution")+'</small></section>';
+  function windowPanel(w, label) {
+    const s = w.settlement;
+    const team = k => ["payments","channels","recovery"].includes(k) ? "operations" :
+      ["model","supplier","fraud_review","governance"].includes(k) ? "risk_team" : "security";
+    let output = '<section><h2>'+tr(label)+' · '+w.sequence+'.'+w.revision+'</h2><p>'+when(w.observed_at)+' · '+
+      tr(w.state)+(w.stale?' · '+tr("stale"):'')+'</p><h3>'+tr("posted")+'</h3>'+
+      table(["mismatched","unmatched","alerts","changes"].map(tr),[[s.mismatched,s.unmatched,s.alerts,
+        s.complete ? unit(s.net_difference_minor/(d.currency==="XOF"?1:100)) : tr("unknown")]])+
+      table(["control","owner","original","current"].map(tr),Object.keys(w.controls).map(k=>
+        [tr(k),tr(team(k)),tr(w.original[k]),'<span class="badge '+esc(w.controls[k])+'">'+tr(w.controls[k])+'</span>']));
+    if (Object.keys(w.exercises).length) output += table(["control","exercised","linked","findings"].map(tr),
+      Object.entries(w.exercises).map(([k,x])=>[tr(k),x.exercised,x.linked,x.findings_open]));
+    if (w.calendar.length) output += '<h3>'+tr("calendar")+'</h3>'+table(["control","next","delivery"].map(tr),
+      w.calendar.map(x=>[tr(x.kind),esc(x.next_due)+' · '+tr(x.state),x.delivery.map(y=>
+        tr(y.recipient)+' · '+esc(y.due)+' · '+tr(y.state)).join("<br>")]));
+    output += '<p><small>'+tr("receipt")+' · '+esc(w.receipt)+'</small></p>';
+    if (w.receipt===old?.receipt) {
+      if (role==="reviewer" && w.state==="awaiting_review") output+=btn("Verify financial evidence","fs-verify","",true);
+      if (role==="owner" && w.state==="verified") output+=btn("Close financial window","fs-close","",true);
+    }
+    return output+'</section>';
+  }
+  if (old && old.receipt!==r.receipt) html += windowPanel(old,"oldest");
+  html += windowPanel(r,"latest");
+  if (d.country==="NG") html+='<section><h2>CBN CSAT · '+tr("draft")+'</h2>'+
+    table([tr("control"),tr("latest")],Object.entries(d.csat_draft).map(([k,v])=>[tr(k),tr(v)]))+'</section>';
+  return html+'<section><h2>'+tr("hold")+' · '+Object.keys(d.gates).length+'</h2><p>'+tr("warning")+
+    '</p><ul>'+Object.keys(d.gates).map(k=>'<li>'+tr(k==="operations"?"operations_gate":k)+'</li>').join("")+'</ul></section></div>';
+}
+
 let capNames = [];
 async function load(next) {
   const id = ++seq;
@@ -503,6 +626,7 @@ async function load(next) {
             "Risks",
             "Controls",
             "AI agents",
+            "Financial services",
             "Impact",
             "Report",
             ...(Object.keys(session.tenants).length > 1 ? ["Portfolio"] : []),
@@ -510,7 +634,13 @@ async function load(next) {
           ];
   nav.innerHTML = tabs.map((v) => btn(v, "nav", v)).join("") + btn("Refresh", "nav", view);
   nav.querySelectorAll("button").forEach((b) => b.classList.toggle("selected", b.textContent === view));
-  if (view === "AI agents") {
+  if (view === "Financial services") {
+    finance = null;
+    const result = await call("fs-status");
+    if (id !== seq) return;
+    finance = result;
+    page.innerHTML = financialView(result);
+  } else if (view === "AI agents") {
     const results = await call("agent-status");
     if (id !== seq) return;
     agentRows = results;
@@ -579,7 +709,7 @@ async function load(next) {
 function select(t) {
   tenant = t;
   role = session.tenants[t];
-  doc = members = null;
+  doc = members = finance = null;
   $("#role").textContent = role;
   return load(["admin", "stakeholder"].includes(role) ? "Access" : "Overview");
 }
@@ -622,6 +752,19 @@ document.addEventListener("click", async (e) => {
       return await select(id);
     }
     if (op === "nav") return await load(id);
+    if (op === "fs-lang") {
+      language = id;
+      return await load("Financial services");
+    }
+    if (["fs-revoke","fs-verify","fs-close"].includes(op)) {
+      if (!confirm(b.textContent+" · "+tenant+"?")) return;
+      const action = {enrollment: finance.enrollment};
+      if (op !== "fs-revoke") Object.assign(action,{finding: finance.oldest.finding, receipt: finance.oldest.receipt});
+      const current = seq;
+      await call(op, action);
+      if (seq===current) await load("Financial services");
+      return;
+    }
     if (op === "logout") {
       await call(op);
       location.replace("/");

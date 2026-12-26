@@ -49,8 +49,8 @@ def start(lab):
             )
         )
         assignments = {"harbor": "harbor-" + name}
-        if name == "owner":
-            assignments["summit"] = "summit-owner"
+        if name in ("owner", "reviewer"):
+            assignments["summit"] = "summit-" + name
         accounts[uid] = dict(assignments=assignments, otp=code_key)
         creds[name] = (password, code_key)
     client = dict(
@@ -184,11 +184,13 @@ def main():
             plan = seed(lab)
             from scripts.agent_lab import seed_agent
             seed_agent(lab)
+            from scripts.financial_lab import seed as seed_finance
+            financial = seed_finance(lab)
             if args.interactive:
                 return interactive(lab, credentials)
             from scripts.desk_browser import exercise
 
-            result = exercise(lab, credentials, kc, plan)
+            result = exercise(lab, credentials, kc, plan, financial)
             print(json.dumps(result, indent=2, sort_keys=True))
         finally:
             lab.close()

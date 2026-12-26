@@ -85,7 +85,7 @@ def post(page, op, tenant, data):
     )
 
 
-def exercise(lab, credentials, kc, plan):
+def exercise(lab, credentials, kc, plan, financial):
     from cyberengine.stakeholders import latest
     from cyberengine.store import load, txn, verify
     from scripts.desk_lab import request, server
@@ -143,6 +143,17 @@ def exercise(lab, credentials, kc, plan):
             expect(owner.locator("details")).to_have_count(4)
             owner.locator("#org").select_option("summit")
             expect(owner.locator("#screen")).to_contain_text("disabled")
+            click(owner, "Financial services")
+            expect(owner.locator("#screen")).to_contain_text("CBN CSAT")
+            expect(owner.locator("#screen")).to_contain_text("New evidence required")
+            require(post(member, "fs-status", "harbor", {})[0] == 403, "member financial boundary")
+            click(owner, "Français")
+            expect(owner.locator("#screen")).to_contain_text("Rapprochement des écritures")
+            click(owner, "Português")
+            expect(owner.locator("#screen")).to_contain_text("Reconciliação de lançamentos")
+            require(owner.pdf().startswith(b"%PDF"), "financial draft")
+            click(owner, "English")
+            expect(owner.locator("#screen")).to_contain_text("Posting comparison")
             click(owner, "Scope")
             owner.locator('input[value="access-policy|app"]').check()
             click(owner, "Authorize plan")
@@ -156,6 +167,24 @@ def exercise(lab, credentials, kc, plan):
             analyst = login(browser, lab, kc, "analyst", credentials)
             reviewer = login(browser, lab, kc, "reviewer", credentials)
 
+            from scripts.financial_lab import correct, call as financial_call
+            correct(lab, *financial)
+            reviewer.locator("#org").select_option("summit")
+            expect(reviewer.locator("h1")).to_have_text("Security posture")
+            click(reviewer, "Financial services")
+            expect(reviewer.locator("#screen")).to_contain_text("Awaiting independent review")
+            reviewer.once("dialog", lambda dialog: dialog.accept())
+            click(reviewer, "Verify financial evidence")
+            expect(reviewer.locator("#screen")).to_contain_text("Retest verified")
+            owner.locator("#org").select_option("summit")
+            expect(owner.locator("h1")).to_have_text("Security posture")
+            click(owner, "Financial services")
+            owner.once("dialog", lambda dialog: dialog.accept())
+            click(owner, "Close financial window")
+            expect(owner.locator("#screen")).to_contain_text("Closed")
+            for actor in [reviewer, owner]:
+                actor.locator("#org").select_option("harbor")
+                expect(actor.locator("h1")).to_have_text("Security posture")
             click(reviewer, "AI agents")
             expect(reviewer.locator("#screen")).to_contain_text("prior observations pending")
             expect(reviewer.get_by_text("Approve local reads")).to_have_count(0)
@@ -288,6 +317,10 @@ def exercise(lab, credentials, kc, plan):
                 headers={"Authorization": "Bearer " + issue(lab.path, "harbor", "analyst")},
                 json=dict(read, tool="case-counts"))
             require(stale_read.status_code == 403 and "data" not in stale_read.json(), "stale agent read")
+            fs = financial_call(lab, "summit", "reviewer", "status")
+            require(fs["outstanding"] == 0 and fs["latest"]["state"] == "closed"
+                    and fs["latest"]["original"]["payments"] == "fail" and len(fs["csat_draft"]) == 5
+                    and fs["release"] == "held" and not fs["submitted"], "financial restart")
             cfg = load(lab.path)
             with txn(cfg, "harbor", False) as db:
                 verify(db, cfg, "harbor")
@@ -302,6 +335,8 @@ def exercise(lab, credentials, kc, plan):
                 request(lab, "owner", "assessment-status")["enrollment"] == plan, "enrollment recovery"
             )
             return dict(
+                financial=dict(country=fs["country"], domains=len(fs["csat_draft"]), languages=3,
+                               restart=fs["latest"]["state"], submitted=fs["submitted"], member_denied=403),
                 restart_session=restart,
                 receipts_recovered=2,
                 scope="isolated synthetic browser",

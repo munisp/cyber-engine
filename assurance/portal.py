@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from cyberengine import api
+from cyberengine import api, financial_service
 from cyberengine.engine import check
 from cyberengine.relay import read_file
 from cyberengine.store import now
@@ -101,6 +101,10 @@ def identify(options, raw, nonce):
 async def reports(cfg, stop):
     while not stop.is_set():
         for t in cfg["tenants"]:
+            try:
+                await run_in_threadpool(financial_service.report_due, cfg, t)
+            except Exception:
+                logging.error("Financial report unavailable for isolated tenant")
             try:
                 await run_in_threadpool(report_due, cfg, t)
             except Exception:

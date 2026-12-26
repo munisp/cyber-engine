@@ -1152,6 +1152,682 @@
         "title": "Hold",
         "type": "object"
       },
+      "Book": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Posting"
+            },
+            "maxItems": 64,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "complete",
+          "rows"
+        ],
+        "title": "Book",
+        "type": "object"
+      },
+      "Exercise": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "report_ref": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Report Ref",
+            "type": "string"
+          },
+          "authorized": {
+            "title": "Authorized",
+            "type": "boolean"
+          },
+          "independent": {
+            "title": "Independent",
+            "type": "boolean"
+          },
+          "exercised": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Exercised",
+            "type": "integer"
+          },
+          "linked": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Linked",
+            "type": "integer"
+          },
+          "findings_open": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Findings Open",
+            "type": "integer"
+          },
+          "central_bank_at": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Central Bank At"
+          },
+          "commission_at": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Commission At"
+          }
+        },
+        "required": [
+          "completed",
+          "report_ref",
+          "authorized",
+          "independent",
+          "exercised",
+          "linked",
+          "findings_open"
+        ],
+        "title": "Exercise",
+        "type": "object"
+      },
+      "FinancialEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "board_review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Board Review"
+          },
+          "risk_register": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Risk Register"
+          },
+          "response_drill": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Response Drill"
+          },
+          "channel_auth": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Channel Auth"
+          },
+          "privileged_review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Privileged Review"
+          },
+          "separated_approvals": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Separated Approvals"
+          },
+          "supplier_access_review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Supplier Access Review"
+          },
+          "supplier_exit_test": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Supplier Exit Test"
+          },
+          "cloud_baseline": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cloud Baseline"
+          },
+          "api_access_review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Api Access Review"
+          },
+          "recovery_seconds": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recovery Seconds"
+          },
+          "data_loss_seconds": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data Loss Seconds"
+          },
+          "restored_ledger_match": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Restored Ledger Match"
+          },
+          "model_validation": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Validation"
+          },
+          "model_drift": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Drift"
+          },
+          "model_bias": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Bias"
+          },
+          "model_robustness": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Robustness"
+          },
+          "training_integrity": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Training Integrity"
+          },
+          "alert_review_complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Alert Review Complete"
+          },
+          "red": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Exercise"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "internal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Exercise"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "external": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Exercise"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "FinancialEvidence",
+        "type": "object"
+      },
+      "Posting": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "maximum": 999999,
+            "minimum": 1,
+            "title": "Ref",
+            "type": "integer"
+          },
+          "amount_minor": {
+            "exclusiveMinimum": 0,
+            "maximum": 100000000000,
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "channel": {
+            "enum": [
+              "mobile",
+              "ussd",
+              "web",
+              "agent",
+              "card",
+              "api"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "reversed": {
+            "title": "Reversed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "amount_minor",
+          "channel",
+          "reversed"
+        ],
+        "title": "Posting",
+        "type": "object"
+      },
+      "FinancialBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "tenant": {
+            "enum": [
+              "harbor",
+              "summit"
+            ],
+            "title": "Tenant",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "revision": {
+            "maximum": 9999,
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "observed_at": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Observed At",
+            "type": "integer"
+          },
+          "currency": {
+            "enum": [
+              "NGN",
+              "GHS",
+              "XOF"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "core": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "rail": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "assurance": {
+            "$ref": "#/components/schemas/FinancialEvidence"
+          },
+          "core_signature": {
+            "pattern": "^[0-9a-f]{128}$",
+            "title": "Core Signature",
+            "type": "string"
+          },
+          "rail_signature": {
+            "pattern": "^[0-9a-f]{128}$",
+            "title": "Rail Signature",
+            "type": "string"
+          },
+          "assurance_signature": {
+            "pattern": "^[0-9a-f]{128}$",
+            "title": "Assurance Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment",
+          "tenant",
+          "sequence",
+          "revision",
+          "observed_at",
+          "currency",
+          "core",
+          "rail",
+          "assurance",
+          "core_signature",
+          "rail_signature",
+          "assurance_signature"
+        ],
+        "title": "FinancialBatch",
+        "type": "object"
+      },
+      "FinancialReview": {
+        "additionalProperties": false,
+        "properties": {
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          },
+          "finding": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Finding",
+            "type": "string"
+          },
+          "receipt": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Receipt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment",
+          "finding",
+          "receipt"
+        ],
+        "title": "FinancialReview",
+        "type": "object"
+      },
+      "FinancialPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "enum": [
+              "NG",
+              "GH",
+              "BJ",
+              "BF",
+              "CI",
+              "GW",
+              "ML",
+              "NE",
+              "SN",
+              "TG"
+            ],
+            "title": "Country",
+            "type": "string"
+          },
+          "institution": {
+            "enum": [
+              "deposit_bank",
+              "payment_bank",
+              "microfinance",
+              "psp",
+              "finance_company",
+              "development_bank",
+              "regulated_institution",
+              "payment_provider"
+            ],
+            "title": "Institution",
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tier"
+          },
+          "assets": {
+            "items": {
+              "enum": [
+                "app",
+                "db",
+                "web",
+                "backup",
+                "model"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Assets",
+            "type": "array"
+          },
+          "expires": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Expires",
+            "type": "integer"
+          },
+          "core_key": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Core Key",
+            "type": "string"
+          },
+          "rail_key": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Rail Key",
+            "type": "string"
+          },
+          "assurance_key": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Assurance Key",
+            "type": "string"
+          },
+          "max_age_seconds": {
+            "maximum": 86400,
+            "minimum": 60,
+            "title": "Max Age Seconds",
+            "type": "integer"
+          },
+          "review_limit_minor": {
+            "exclusiveMinimum": 0,
+            "maximum": 100000000000,
+            "title": "Review Limit Minor",
+            "type": "integer"
+          },
+          "loss_low": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Loss Low",
+            "type": "integer"
+          },
+          "loss_high": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Loss High",
+            "type": "integer"
+          },
+          "likelihood_bps": {
+            "maximum": 10000,
+            "minimum": 0,
+            "title": "Likelihood Bps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "country",
+          "institution",
+          "assets",
+          "expires",
+          "core_key",
+          "rail_key",
+          "assurance_key",
+          "max_age_seconds",
+          "review_limit_minor",
+          "loss_low",
+          "loss_high",
+          "likelihood_bps"
+        ],
+        "title": "FinancialPlan",
+        "type": "object"
+      },
+      "FinancialBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "enrollment": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Enrollment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment"
+        ],
+        "title": "FinancialBinding",
+        "type": "object"
+      },
       "Gap": {
         "additionalProperties": false,
         "properties": {
@@ -2585,6 +3261,215 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Hold"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/fs-batch": {
+      "post": {
+        "operationId": "fs-batch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "collector"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinancialBatch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/fs-close": {
+      "post": {
+        "operationId": "fs-close",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinancialReview"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/fs-plan": {
+      "post": {
+        "operationId": "fs-plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinancialPlan"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/fs-revoke": {
+      "post": {
+        "operationId": "fs-revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinancialBinding"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/fs-status": {
+      "get": {
+        "operationId": "fs-status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "analyst",
+          "custodian",
+          "owner",
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        }
+      }
+    },
+    "/v1/{tenant}/fs-verify": {
+      "post": {
+        "operationId": "fs-verify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-allowed-roles": [
+          "reviewer"
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped envelope with tenant, data, audit_tag"
+          },
+          "default": {
+            "description": "Rejected request or unavailable service"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinancialReview"
               }
             }
           }

@@ -1,7 +1,7 @@
 """Private API. Paths, signed claims and trusted subject registry must agree."""
 import json, threading, asyncio
 from contextlib import asynccontextmanager
-from . import agents, assessment as scans, mitre, release_review, stakeholders
+from . import financial as fs, financial_service, agents, assessment as scans, mitre, release_review, stakeholders
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -20,6 +20,12 @@ from legacy.defense import unique_keys
 
 READ = {'analyst', 'owner', 'reviewer', 'custodian'}
 ACCESS={
+ 'fs-plan':({'owner'},fs.FinancialPlan),
+ 'fs-revoke':({'owner'},fs.FinancialBinding),
+ 'fs-status':(READ,None),
+ 'fs-batch':({'collector'},fs.FinancialBatch),
+ 'fs-verify':({'reviewer'},fs.FinancialReview),
+ 'fs-close':({'owner'},fs.FinancialReview),
  'agent-ack':({'reviewer'},agents.AgentAcknowledgment),
  'agent-plan':({'owner'},agents.AgentPlan),
  'agent-revoke':({'owner'},agents.AgentBinding),
@@ -143,6 +149,8 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     scope = cfg['tenants'][t]
     check(not db.execute('SELECT 1 FROM revoked WHERE jti=?', (token['jti'],)).fetchone(), 401)
     cid = q.get('id', '')
+    if op.startswith('fs-'):
+        return financial_service.handle(db,cfg,t,who,source,op,x)
     if op.startswith('agent-'):
         return agents.handle(db,cfg,t,who,source,op,x)
     if op == 'logout':

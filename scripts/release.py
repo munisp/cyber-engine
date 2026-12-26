@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'cyber-engine/agent-observation/v1','staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
+PRIVATE_PURPOSES = {'cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/delivery-backup/v1'}
 
 
@@ -24,7 +24,13 @@ def check_document(doc):
             stack.extend(item)
         elif isinstance(item,dict):
             fields={str(k).lower().replace('-','_') for k in item}
+            financial_fields = {'core_signature','rail_signature','assurance_signature',
+                                'core_key','rail_key','assurance_key'}
             if (fields & PRIVATE_FIELDS or item.get('kind')=='Secret' or
+                    any(str(k).lower().replace('-','_') in financial_fields and isinstance(v,str)
+                        for k,v in item.items()) or
+                    ('amount_minor' in fields and 'channel' in fields and 'ref' in fields
+                     and not isinstance(item.get('channel'),dict)) or
                     any(isinstance(item.get(k),str) for k in ('producer_public','provider_hash')) or
                     'signed_packet' in fields or
                     {'skill_identifier','status'}<=fields or ('safeguards' in fields and isinstance(item.get('identifier_digest'),str)) or
