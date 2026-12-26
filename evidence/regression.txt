@@ -46,6 +46,13 @@ test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_reco
 test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
 test_unknown_before_pass_survives_maintenance_and_restart (tests.test_assessment.ScanSuite.test_unknown_before_pass_survives_maintenance_and_restart) ... ok
 test_verification_rejects_unbound_query_fields (tests.test_assessment.ScanSuite.test_verification_rejects_unbound_query_fields) ... ok
+test_ack_requires_current_evidence_and_reopen_requires_fresh_review (tests.test_case_integrity.AssessmentCaseIntegrity.test_ack_requires_current_evidence_and_reopen_requires_fresh_review) ... ok
+test_binding_case_and_review_edits_fail_closed (tests.test_case_integrity.AssessmentCaseIntegrity.test_binding_case_and_review_edits_fail_closed) ... ok
+test_damaged_case_blocks_renewal_writes_and_snapshot_only_for_its_tenant (tests.test_case_integrity.AssessmentCaseIntegrity.test_damaged_case_blocks_renewal_writes_and_snapshot_only_for_its_tenant) ... ok
+test_failed_case_receipt_rolls_back_worker_and_reviewer (tests.test_case_integrity.AssessmentCaseIntegrity.test_failed_case_receipt_rolls_back_worker_and_reviewer) ... ok
+test_integrity_stop_prevents_approval_and_dispatch_but_preserves_local_rollback (tests.test_case_integrity.AssessmentCaseIntegrity.test_integrity_stop_prevents_approval_and_dispatch_but_preserves_local_rollback) ... ok
+test_legacy_cases_require_review_before_any_new_receipt (tests.test_case_integrity.AssessmentCaseIntegrity.test_legacy_cases_require_review_before_any_new_receipt) ... ok
+test_superseded_closed_case_cannot_be_reopened_or_removed (tests.test_case_integrity.AssessmentCaseIntegrity.test_superseded_closed_case_cannot_be_reopened_or_removed) ... ok
 test_source_and_reports_are_bound (tests.test_checkpoint.CheckpointTests.test_source_and_reports_are_bound) ... ok
 test_absent_or_swapped_index_fixture_invalidates_scope_check (tests.test_cti_search.SearchTests.test_absent_or_swapped_index_fixture_invalidates_scope_check) ... ok
 test_disjoint_roles_and_retirement (tests.test_cti_search.SearchTests.test_disjoint_roles_and_retirement) ... ok
@@ -145,6 +152,7 @@ test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery (t
 test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_search_claims_are_rejected) ... ok
 test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.test_hold.PreflightTests.test_rehashed_service_claims_require_both_routes_and_actual_observations) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
+test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
@@ -326,6 +334,6 @@ test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_su
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
 
 ----------------------------------------------------------------------
-Ran 326 tests in 48.236s
+Ran 334 tests in 47.168s
 
 OK

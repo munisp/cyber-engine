@@ -116,6 +116,31 @@ def record_plans(db,cfg,t,actor):
     audit(db,cfg,t,actor,'plan_state',ref)
 
 
+def assessment_case_digest(db):
+    """Include closed and superseded cases, even after the binding points elsewhere."""
+    cases = [tuple(r) for r in db.execute("""
+        SELECT id,title,asset,owner,p,state,ids,created,due,updated,verifier,ack
+        FROM incident WHERE title GLOB 'Assessment / *' ORDER BY id""")]
+    bindings = [tuple(r) for r in db.execute("""
+        SELECT control,asset,incident,verdict,last_evidence
+        FROM control_case ORDER BY control,asset""")]
+    if not cases and not bindings:
+        return None
+    reviews = [tuple(r) for r in db.execute("""
+        SELECT r.seq,r.incident,r.actor,r.body,r.at FROM review r
+        JOIN incident i ON i.id=r.incident WHERE i.title GLOB 'Assessment / *'
+        ORDER BY r.seq""")]
+    return digest(['assessment-cases-v1',bindings,cases,reviews])
+
+
+def record_case_state(db,cfg,t,actor):
+    # Call only after verify and an authorized change in the same write transaction.
+    ref = assessment_case_digest(db)
+    if ref is None:
+        raise ValueError('missing assessment cases')
+    audit(db,cfg,t,actor,'assessment_cases',ref)
+
+
 def verify(db, cfg, t):
     prev = 'genesis'
     secret = key(cfg, t, 'audit')
@@ -125,6 +150,8 @@ def verify(db, cfg, t):
     retired = 0
     retiring_actor = None
     plan_ref = None
+    case_ref = None
+    case_seen = False
     enrolled = False
     signed_runs = set()
     observation_tags = []
@@ -160,6 +187,8 @@ def verify(db, cfg, t):
                 raise ValueError('retention count or hold mismatch')
             retired = 0
             retiring_actor = None
+        if verb=='assessment_cases':
+            case_ref = ref
         if verb=='plan_state':
             plan_ref = ref
         if verb in ('assessment-plan','desk.assessment-plan'):
@@ -210,6 +239,8 @@ def verify(db, cfg, t):
                 raise ValueError('assessment history integrity')
             signed_runs.remove(receipt)
             for item in json.loads(results):
+                if item.get('incident') is not None:
+                    case_seen = True
                 if 'report_ref' in item:
                     binding = (plan,item['control'],item['asset'])
                     observed = item['observed_at']
@@ -219,6 +250,11 @@ def verify(db, cfg, t):
                     referenced[link] = min(referenced.get(link,seq),seq)
     if signed_runs:
         raise ValueError('missing assessment history')
+    if has_plans:
+        if assessment_case_digest(db)!=case_ref or case_seen!=(case_ref is not None):
+            raise ValueError('assessment case integrity')
+    elif case_ref is not None:
+        raise ValueError('missing assessment cases')
     # Reconstruct the latest accepted report and any failure still awaiting a worker.
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='report_history'").fetchone():
         history = db.execute('SELECT * FROM report_history ORDER BY rowid')

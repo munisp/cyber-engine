@@ -612,6 +612,15 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_resealed_provider_case_fault_requires_recovery_under_active_grant(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'case_fault',key],value)
+            for provider in ('wazuh','misp','opencti','velero')
+            for key,value in [('change','not tested'),('scheduler','ran'),('grant',403),('cases',200),
+                              ('report',404),('overview',200),('command',503.0),('peer','unavailable'),
+                              ('ledger_unchanged',1),('restored_grant',403),('cases_restored',False),
+                              ('replay','accepted')]])
+
     def test_rehashed_scope_fault_requires_isolation_and_normal_denial_after_recovery(self):
         self.assert_evidence_rejected('providers',[
             (['checks',provider,'scope_fault',key],value)

@@ -133,8 +133,11 @@ def check_providers(report):
         row = checks[name]
         require(set(row)=={'provider','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
-                           'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault'})
+                           'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
+        exact(row['case_fault'],dict(change='extra_binding' if verdict=='pass' else 'false_closure',
+              scheduler='blocked',grant=503,report=503,cases=503,overview=503,command=503,
+              peer='disabled',ledger_unchanged=True,restored_grant=200,cases_restored=True,replay='duplicate'))
         exact(row['scope_fault'],dict(scheduler='blocked',grant=503,report=503,command=503,
               overview=503,peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404))
         exact(row['quarantine'],dict(history_rows=1,withdrawals=2,duplicate_linked=True,

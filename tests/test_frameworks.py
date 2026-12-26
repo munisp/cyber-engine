@@ -173,7 +173,13 @@ class FrameworkTests(unittest.TestCase):
             db.execute('UPDATE event SET source=? WHERE uid=?',('identity',good['uid']))
         self.request('reviewer','decision',dict(case=case['id'],action='verify',basis='telemetry',
                                                  evidence=good['uid']),503)
-        self.assertEqual(self.cases()[0]['state'],'acknowledged')
+        self.request('analyst','cases',code=503)
+        # Inspect the disposable store directly because the case API now fails closed.
+        with txn(self.cfg,'harbor',False) as db:
+            row=db.execute('SELECT state,verifier FROM incident WHERE id=?',(case['id'],)).fetchone()
+            self.assertEqual(tuple(row),('acknowledged',None))
+            self.assertEqual(db.execute('SELECT count(*) FROM review WHERE incident=?',
+                                        (case['id'],)).fetchone()[0],1)
 
     def test_reused_signal_denied_across_multiple_techniques(self):
         event = base.ev('model_access','model','model')

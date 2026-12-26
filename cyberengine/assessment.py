@@ -8,7 +8,7 @@ from collections import Counter
 from .engine import check, open_case
 from . import posture
 from .reports import POLICIES
-from .store import audit, canonical, digest, now, rows, txn, verify, record_plans
+from .store import audit, canonical, digest, now, rows, txn, verify, record_plans, record_case_state
 from .types import Event
 
 LOG = logging.getLogger(__name__)
@@ -275,6 +275,8 @@ def cycle(cfg, t, clock=now):
                 due=min(due,at+2)
         db.execute('UPDATE plan SET generation=?,due=? WHERE id=?',(generation,due,plan['id']))
         audit(db,cfg,t,'scheduler','assess',digest([run_id,at,results]))
+        if any(item['incident'] is not None for item in results):
+            record_case_state(db,cfg,t,'scheduler')
         record_plans(db,cfg,t,'scheduler')
         return results
 

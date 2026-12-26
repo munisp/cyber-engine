@@ -474,7 +474,7 @@ class ScanSuite(unittest.TestCase):
         with txn(self.cfg,'harbor') as db:
             db.execute("""UPDATE review SET body=json_set(body,'$.basis','telemetry')
                           WHERE incident=? AND json_extract(body,'$.action')='verify'""",(row['incident'],))
-        decide('owner','close',row,409)
+        decide('owner','close',row,503)
 
     def test_missing_review_cannot_support_closure(self):
         _,_,row,decide=self.verified_report()
@@ -482,7 +482,7 @@ class ScanSuite(unittest.TestCase):
             removed=db.execute("DELETE FROM review WHERE incident=? AND json_extract(body,'$.action')='verify'",
                                (row['incident'],))
             self.assertEqual(removed.rowcount,1)
-        decide('owner','close',row,409)
+        decide('owner','close',row,503)
 
     def test_competing_workers_keep_tenant_gap_cursors_separate(self):
         a=self.enroll()

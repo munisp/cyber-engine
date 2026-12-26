@@ -86,7 +86,7 @@ def recovery_drill(lab,plans,report,tag):
         check(tag)
         rejected=[]
         errors={'receipt':'restored delivery receipt','reactivation':'assessment plan integrity',
-                'case':'restored case projection'}
+                'case':'assessment case integrity'}
         for change,expected in errors.items():
             if change=='case':
                 if report['result']=='pass':
@@ -112,6 +112,64 @@ def recovery_drill(lab,plans,report,tag):
                 evaluated=report['result'],case_checked=True,wrong_tenant='denied',rejected=rejected)
 
 
+def check_peer(lab):
+    peer=issue(lab.path,'summit','analyst')
+    response=lab.client.get(lab.api+'/v1/summit/assessment-status',
+                            headers={'Authorization':'Bearer '+peer})
+    require(response.status_code==200 and response.json()['tenant']=='summit'
+            and response.json()['data']['state']=='disabled','unaffected peer')
+
+
+def interrupted_case(lab,api,actor,report,cases):
+    """Damage only a stopped synthetic tenant while its source is still authorized."""
+    lab.stop('engine')
+    cfg=load(lab.path)
+    plan=report['enrollment']
+    change='false_closure' if cases else 'extra_binding'
+    with txn(cfg,'harbor') as db:
+        head=verify(db,cfg,'harbor')
+        state,due,expiry=db.execute('SELECT state,due,expires FROM plan WHERE id=?',(plan,)).fetchone()
+        require(state=='active' and now()<due<expiry,'expected a scheduled active plan')
+        if cases:
+            case,=cases
+            require(case['state']=='open' and db.execute(
+                "UPDATE incident SET state='closed' WHERE id=? AND state='open'",
+                (case['id'],)).rowcount==1,'missing open case')
+        else:
+            extra=(report['control'],report['asset'],digest('extra'),'fail',digest('wrong evidence'))
+            db.execute('INSERT INTO control_case VALUES(?,?,?,?,?)',extra)
+    try:
+        cycle(cfg,'harbor',lambda:due)
+    except ValueError as exc:
+        require(str(exc)=='assessment case integrity','unrelated scheduler failure')
+    else:
+        raise RuntimeError('worker accepted a changed case')
+    lab.engine()
+    api(actor,'assessment-grant',status=503)
+    api(actor,'assessment-report',report,status=503)
+    api('analyst','cases',status=503)
+    api('analyst','assessment-overview',status=503)
+    api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
+    check_peer(lab)
+    lab.stop('engine')
+    with txn(cfg,'harbor') as db:
+        if cases:
+            restored=db.execute("UPDATE incident SET state='open' WHERE id=? AND state='closed'",
+                                (case['id'],))
+        else:
+            restored=db.execute('DELETE FROM control_case WHERE control=? AND asset=? AND incident=?',
+                                extra[:3])
+        require(restored.rowcount==1 and verify(db,cfg,'harbor')==head,'case fault modified ledger')
+        require(db.execute('SELECT count(*) FROM report_history').fetchone()[0]==1,'report count changed')
+    lab.engine()
+    require(api(actor,'assessment-grant')['enrollment']==plan,'grant not restored')
+    require(api('analyst','cases')==cases,'case list not restored')
+    require(api(actor,'assessment-report',report)==dict(accepted=False,duplicate=True),'unexpected replay')
+    return dict(change=change,scheduler='blocked',grant=503,report=503,cases=503,overview=503,
+                command=503,peer='disabled',ledger_unchanged=True,restored_grant=200,
+                cases_restored=True,replay='duplicate')
+
+
 def interrupted_scope(lab,api,actor,report):
     """Disposable fault drill after both revocations. The restored copy stays offline."""
     lab.stop('engine')
@@ -133,11 +191,7 @@ def interrupted_scope(lab,api,actor,report):
     api(actor,'assessment-report',report,status=503)
     api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
     api('analyst','assessment-overview',status=503)
-    peer=issue(lab.path,'summit','analyst')
-    response=lab.client.get(lab.api+'/v1/summit/assessment-status',
-                            headers={'Authorization':'Bearer '+peer})
-    require(response.status_code==200 and response.json()['tenant']=='summit'
-            and response.json()['data']['state']=='disabled','unaffected peer')
+    check_peer(lab)
     lab.stop('engine')
     with txn(cfg,'harbor') as db:
         # Undo only the two test edits. No replacement receipt can be issued.
@@ -310,6 +364,7 @@ def exercise(lab,home,service,control,asset,expected):
     require(len(cases)==int(expected!='pass'),'expected case count')
     if expected!='pass':
         require(len(cases)==1 and cases[0]['title']=='Assessment / '+control,'review case')
+    case_fault=interrupted_case(lab,api,actor,report,cases)
     api('owner','assessment-command',dict(enrollment=enrollment,command='revoke'))
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
@@ -351,7 +406,7 @@ def exercise(lab,home,service,control,asset,expected):
     require(api('custodian','audit')['head'],'audit integrity')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     scope_fault=interrupted_scope(lab,api,actor,report)
-    return dict(provider=facts,quarantine=recovery,scope_fault=scope_fault,scheduled=True,
+    return dict(provider=facts,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),

@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 import jwt
 from . import types as m
-from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans
+from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans, record_case_state
 from .engine import check, get_case, ingest, decide, metrics, quote, health
 from .workflow import propose, vote, dispatch, gate
 from .assist import suggest
@@ -155,7 +155,9 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
                 for c in scans.POLICIES.values() if c['source'] in scope['sources']]
     # Both the browser and bearer API enter here under the tenant transaction.
     # Never sign over altered scope, queue state or historical observations.
-    if op.startswith('assessment-'):
+    if op.startswith('assessment-') or op in (
+            'cases','case','assist','decision','propose','dispatch','metrics','quote') or (
+            op=='vote' and x.decision!='rollback'):
         verify(db,cfg,t)
     if op == 'assessment-grant':
         plan=scans.current(db)
@@ -218,9 +220,10 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
             check(not q,422)
         if x.action == 'correct':
             check(x.basis in ('identity', 'runtime', 'network', 'storage'))
-        if x.action in ('verify','false_positive','close'):
-            verify(db,cfg,t)
-        return decide(db, scope, who, role, x)
+        result = decide(db, scope, who, role, x)
+        if get_case(db,x.case)['title'].startswith('Assessment / '):
+            record_case_state(db,cfg,t,who)
+        return result
     if op == 'source-health':
         return health(db, scope)
     if op == 'maintenance':

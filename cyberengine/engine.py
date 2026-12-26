@@ -164,6 +164,11 @@ def require_assessment_review(db, enrollment, verifier, decision):
 def decide(db, scope, who, role, x):
     c = get_case(db, x.case)
     check(x.evidence in json.loads(c['ids']) or db.execute('SELECT 1 FROM event WHERE asset=? AND uid=? AND at>=?', (c['asset'], x.evidence, c['created'])).fetchone() or db.execute("SELECT 1 FROM review WHERE incident=? AND json_extract(body,'$.evidence')=?", (x.case, x.evidence)).fetchone())
+    if c['title'].startswith('Assessment / ') and x.action in ('ack','reopen'):
+        # A same-asset event is insufficient. A superseded case has no active binding.
+        check(db.execute('''SELECT 1 FROM control_case
+            WHERE incident=? AND asset=? AND last_evidence=?''',
+            (x.case,c['asset'],x.evidence)).fetchone(),409)
     if c['title'].startswith('Assessment / ') and x.action in ('verify','close'):
         from .assessment import current, invalid, read_signal, targets
         record = db.execute('SELECT * FROM control_case WHERE incident=?',(x.case,)).fetchone()
