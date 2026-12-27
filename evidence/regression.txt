@@ -280,6 +280,7 @@ test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.te
 test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
 test_resealed_provider_checks_require_internal_authorization (tests.test_hold.PreflightTests.test_resealed_provider_checks_require_internal_authorization) ... ok
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
+test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
@@ -329,6 +330,7 @@ test_changed_role_in_queue_is_not_grandfathered (tests.test_metric_reads.MetricR
 test_commit_failure_never_returns_an_unwitnessed_read (tests.test_metric_reads.MetricReadTests.test_commit_failure_never_returns_an_unwitnessed_read) ... ok
 test_event_hash_and_canonical_form_remain_mandatory (tests.test_metric_reads.MetricReadTests.test_event_hash_and_canonical_form_remain_mandatory) ... ok
 test_identical_responses_have_separate_request_receipts (tests.test_metric_reads.MetricReadTests.test_identical_responses_have_separate_request_receipts) ... ok
+test_interrupted_receipt_rebuild_returns_no_partial_success (tests.test_metric_reads.MetricReadTests.test_interrupted_receipt_rebuild_returns_no_partial_success) ... ok
 test_latency_tail_reconstructs_pooled_and_tenant_percentiles (tests.test_metric_reads.MetricReadTests.test_latency_tail_reconstructs_pooled_and_tenant_percentiles) ... ok
 test_logout_expiry_and_wrong_tenant_deny_only_the_affected_callers (tests.test_metric_reads.MetricReadTests.test_logout_expiry_and_wrong_tenant_deny_only_the_affected_callers) ... ok
 test_metrics_compare_the_exact_verified_prefix (tests.test_metric_reads.MetricReadTests.test_metrics_compare_the_exact_verified_prefix) ... ok
@@ -337,6 +339,9 @@ test_nearest_rank_matches_independent_sort_at_boundaries (tests.test_metric_read
 test_new_transaction_detects_interior_audit_edit_without_head_change (tests.test_metric_reads.MetricReadTests.test_new_transaction_detects_interior_audit_edit_without_head_change) ... ok
 test_overlapping_reads_are_bounded_and_individually_witnessed (tests.test_metric_reads.MetricReadTests.test_overlapping_reads_are_bounded_and_individually_witnessed) ... ok
 test_sample_verification_rejects_reuse_gaps_and_extra_reads (tests.test_metric_reads.MetricReadTests.test_sample_verification_rejects_reuse_gaps_and_extra_reads) ... ok
+test_scope_changes_during_receipts_drop_entire_affected_group (tests.test_metric_reads.MetricReadTests.test_scope_changes_during_receipts_drop_entire_affected_group) ... ok
+test_signed_api_read_expiring_after_write_returns_no_data_or_receipt (tests.test_metric_reads.MetricReadTests.test_signed_api_read_expiring_after_write_returns_no_data_or_receipt) ... ok
+test_two_successive_deadlines_rebuild_only_surviving_receipts (tests.test_metric_reads.MetricReadTests.test_two_successive_deadlines_rebuild_only_surviving_receipts) ... ok
 test_expiry_and_generic_errors_cannot_count_as_revocation (tests.test_misp_reader.MispReaderTests.test_expiry_and_generic_errors_cannot_count_as_revocation) ... ok
 test_module_receives_only_import_fields_and_returns_one_matching_result (tests.test_misp_reader.MispReaderTests.test_module_receives_only_import_fields_and_returns_one_matching_result) ... ok
 test_only_the_selected_private_fixture_can_reach_import (tests.test_misp_reader.MispReaderTests.test_only_the_selected_private_fixture_can_reach_import) ... ok
@@ -626,6 +631,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 626 tests in 218.891s
+Ran 631 tests in 105.144s
 
 OK

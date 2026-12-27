@@ -2,6 +2,10 @@
 
 This repository is an isolated engineering exercise. Run as a non-root user on an isolated workstation with invented data. Do not point it at a customer network, trust its demonstration signing keys, share its local files, or expose the test issuer. No remote action or live customer deployment is supported. Keep real credentials and confidential assessments outside this public repository. Use an authorized private reporting channel for any security issue. Do not post real event payloads in issues.
 
+## Grouped metrics access
+
+The API checks logout under the tenant database writer lock. It checks the effective bearer deadline and the current in-process role, source and membership expiry again after writing provisional receipts. If access lapses, the transaction rolls back the provisional group and rebuilds the chain for remaining callers. Failure withholds the whole group. Logout that commits later applies to subsequent transactions. Configuration changes outside the process still require the documented reload or restart. The last check precedes commit and cannot guarantee access through network delivery.
+
 ## Residual risks
 
 - Tenants have independent database files and keys under one operating-system account and one process. A compromised host or privileged administrator could affect all tenants. Active SQLite files contain plaintext normalized metadata. Backups are encrypted. Use managed identity, separate security boundaries and protected storage in a supported deployment.

@@ -130,7 +130,7 @@ def crash_recovery(lab,call,senders,previous):
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
     return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
                 source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
-                cross_tenant_release=403,authorized_release=True)
+                cross_tenant_release=403,authorized_release=True),proofs
 
 
 def loaded_assessment(lab,call,tenant):
@@ -175,9 +175,10 @@ def loaded_assessment(lab,call,tenant):
                     review_case=bool(row['incident']),revoked_grant=403)
 
 
-def loaded_metrics(lab,tokens):
+def loaded_metrics(lab,tokens,previous):
     """Exercise concurrent authenticated reads after distinct tenant assessments."""
     cfg=load(lab.path)
+    started=now()
     jobs=[]
     heads={}
     expected_counts={}
@@ -197,6 +198,7 @@ def loaded_metrics(lab,tokens):
         heads[tenant]=metric_evidence.position(cfg,tenant)
         peer=next(t for t in TENANTS if t!=tenant)
         jobs.extend([(tenant,retired,401),(tenant,tokens[peer,'analyst'],403)])
+    denials=jobs.copy()
     for _ in range(8):
         jobs.extend((tenant,tokens[tenant,'analyst'],200) for tenant in TENANTS)
 
@@ -216,7 +218,26 @@ def loaded_metrics(lab,tokens):
     with ThreadPoolExecutor(max_workers=8) as pool:
         reads=[r for r in pool.map(request,jobs) if r]
     checked=metric_evidence.reconcile(cfg,heads,reads,8)
-    return dict(verified_receipts=checked,revoked_denials=2,cross_tenant_denials=2,
+    # Interrupt only the disposable API after every response was received.
+    proofs,continuity=lab.checkpoints(previous)
+    child=lab.jobs['engine']
+    child.kill()
+    require(child.wait(15)==-signal.SIGKILL,'metrics API not interrupted')
+    lab.stop('engine')
+    stale=lab.reject_restart(previous)
+    checked_tenants=lab.engine(proofs)
+    cfg=load(lab.path)
+    recovered=metric_evidence.reconcile(cfg,heads,reads,8)
+    require(recovered==checked,'lost acknowledged receipts')
+    for job in denials:
+        request(job)
+    require(now()<started+600,'retired token expired during recovery')
+    fresh=[request((t,tokens[t,'analyst'],200)) for t in TENANTS]
+    extended=metric_evidence.reconcile(cfg,heads,reads+fresh,9)
+    restart=dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked_tenants,
+                 stale_exit=stale,verified_receipts=recovered,verified_with_new=extended,
+                 revoked_denials=2,cross_tenant_denials=2)
+    return dict(after_restart=restart,verified_receipts=checked,revoked_denials=2,cross_tenant_denials=2,
                 concurrency=8,max_ms=round(max(r[3] for r in reads),2))
 
 
@@ -281,7 +302,7 @@ def exercise(lab):
                 timings[t].append(future.result())
             time.sleep(max(0,started+(n+1)*INTERVAL_MS/1000-time.monotonic()))
     seconds = time.monotonic()-started
-    recovery = crash_recovery(lab,call,senders,previous)
+    recovery,proofs = crash_recovery(lab,call,senders,previous)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)
@@ -293,7 +314,7 @@ def exercise(lab):
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
-    return dict(loaded_metrics=loaded_metrics(lab,tokens),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**latency_summary(timings),
+    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**latency_summary(timings),
         rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,

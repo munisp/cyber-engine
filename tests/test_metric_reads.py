@@ -44,6 +44,7 @@ class MetricReadTests(unittest.TestCase):
             fields=fields.copy()
             role=fields.pop('role','analyst')
             token=dict(tenant='harbor',exp=now()+60,jti=str(n))|fields
+            token.setdefault('_deadline',token['exp'])
             try:
                 return queued.read('harbor-'+role,role,token,dict(offset=str(n)))
             except HTTPException as exc:
@@ -106,6 +107,79 @@ class MetricReadTests(unittest.TestCase):
         replies,_=self.overlap([{},{}],change)
         self.assertEqual(replies,[403]*3)
         self.assertEqual(self.entries(),[])
+
+    def test_signed_api_read_expiring_after_write_returns_no_data_or_receipt(self):
+        stamp=now()
+        token=base.issue(self.path,'harbor','analyst',exp=stamp+30)
+        self.request('owner','metrics')
+        before=self.entries()
+        with patch('cyberengine.metric_reads.now',return_value=stamp) as clock:
+            def delay(*args):
+                tag=audit(*args)
+                clock.return_value=stamp+30
+                return tag
+            with patch('cyberengine.metric_reads.audit',side_effect=delay) as recorded:
+                denied=self.request('analyst','metrics',code=401,token=token)
+                recorded.assert_called_once()
+        self.assertNotIn('audit_tag',denied)
+        self.assertNotIn('"data"',denied)
+        self.assertEqual(self.entries(),before)
+        self.request('analyst','metrics')
+        self.assertEqual(len(self.entries()),len(before)+1)
+
+    def test_two_successive_deadlines_rebuild_only_surviving_receipts(self):
+        stamp=now()
+        writes=[]
+        with patch('cyberengine.metric_reads.now',return_value=stamp) as clock:
+            def advance(*args):
+                tag=audit(*args)
+                writes.append(tag)
+                # First receipt precedes the group. Expire one caller
+                # after the next three writes, then one during the retry.
+                if len(writes) in (4,6):
+                    clock.return_value+=5
+                return tag
+            with patch('cyberengine.metric_reads.audit',side_effect=advance):
+                replies,sizes=self.overlap([dict(_deadline=stamp+5),
+                                           dict(exp=stamp+10,_deadline=stamp+60),{}])
+        self.assertEqual(sizes,[1,3])
+        self.assertEqual(replies[1:3],[401,401])
+        self.assertEqual(len(writes),7)
+        self.assertEqual([r[2] for r in self.entries()],[writes[0],writes[-1]])
+        self.assertEqual(replies[-1]['audit_tag'],writes[-1])
+        self.assertEqual(self.entries()[-1][1],digest([{'offset':'3'},None,replies[-1]['data']]))
+
+    def test_scope_changes_during_receipts_drop_entire_affected_group(self):
+        def change(*args):
+            tag=audit(*args)
+            if args[3]=='harbor-reviewer':
+                self.scope['access']['harbor-reviewer']['source']='changed'
+                self.scope['access']['harbor-owner']['until']=now()
+                self.scope['access']['harbor-admin']['role']='collector'
+            return tag
+        with patch('cyberengine.metric_reads.audit',side_effect=change):
+            replies,sizes=self.overlap([dict(role=r) for r in ('owner','admin','reviewer')])
+        self.assertEqual(sizes,[1,3])
+        self.assertEqual(replies[1:],[403]*3)
+        self.assertEqual([r[2] for r in self.entries()],[replies[0]['audit_tag']])
+        self.request('analyst','metrics')
+        self.assertEqual(len(self.entries()),2)
+
+    def test_interrupted_receipt_rebuild_returns_no_partial_success(self):
+        writes=[]
+        def interrupt(*args):
+            tag=audit(*args)
+            writes.append(tag)
+            if len(writes)==3:
+                self.scope['access']['harbor-owner']['until']=now()
+            if len(writes)==4:
+                raise RuntimeError('retry interrupted')
+            return tag
+        with patch('cyberengine.metric_reads.audit',side_effect=interrupt):
+            replies,_=self.overlap([dict(role='owner'),{}])
+        self.assertEqual(len(writes),4)
+        self.assertEqual(replies[1:],[503,503])
+        self.assertEqual([r[2] for r in self.entries()],[replies[0]['audit_tag']])
 
     def test_commit_failure_never_returns_an_unwitnessed_read(self):
         count=0

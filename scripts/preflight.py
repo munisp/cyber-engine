@@ -55,7 +55,10 @@ def check_stream(report):
     reads=stream.pop('loaded_metrics').copy()
     slowest=reads.pop('max_ms',None)
     require(type(slowest) is float and math.isfinite(slowest) and slowest>0)
-    exact(reads,dict(verified_receipts=dict(harbor=8,summit=8),revoked_denials=2,
+    restart=dict(termination='after_ack',continuity=dict(harbor='reviewer_signed',summit='reviewer_signed'),
+                 checkpoint_tenants=2,stale_exit=3,verified_receipts=dict(harbor=8,summit=8),
+                 verified_with_new=dict(harbor=9,summit=9),revoked_denials=2,cross_tenant_denials=2)
+    exact(reads,dict(after_restart=restart,verified_receipts=dict(harbor=8,summit=8),revoked_denials=2,
                      cross_tenant_denials=2,concurrency=8))
     assessed=stream.pop('loaded_assessments')
     require(type(assessed) is dict and set(assessed)=={'harbor','summit'})

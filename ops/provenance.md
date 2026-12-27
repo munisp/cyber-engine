@@ -656,3 +656,29 @@ reports using the pinned public references. Synthetic signal links covered
 Effectiveness remains unassessed. General services, cluster audit-file,
 browser, financial, stream, custody and broker recovery reports are
 historical here. Production and customer acceptance remain pending.
+
+### Grouped read authority and recovery after acknowledgement
+
+The staging change builds on [3b61081](https://github.com/munisp/cyber-engine/commit/3b610810e9ee8bb45b73122c02f64cc4c2b82f4c).
+The focused tests use a controlled clock and real SQLite transactions to
+expire permissions during receipt creation. One test advances the clock
+twice during the same group. Another interrupts the rebuild. A signed
+API request that expires after the provisional write returns no data
+and leaves the prior receipt history unchanged.
+
+The new loopback stream delivered 400 batches of 50 synthetic events in
+120 seconds. Batch p95 was 52.84 ms. The two signed assessments produced
+one pass and one unknown with a review case. Both rejected withdrawn
+grants. The slowest of 16 authorized reads took 1926.04 ms. After those
+reads the lab signed both positions and killed the API. The stale pair
+failed startup. The current pair allowed restart. All 16 pre-stop reads
+still matched their original receipts. The API again denied two logged-out
+tokens and two cross-tenant requests. One new read per tenant brought the
+verified total to 18. Both reviewers were simulated by one operator.
+
+The stream, core regression and isolated exercise are the scope of this
+checkpoint. Other service and reference measurements above remain historical.
+The provider runtime was unavailable and dependency and reference downloads
+were blocked. The stream does not measure host loss, independent custody,
+live monitoring, detection effectiveness or a production latency objective.
+Release and customer acceptance remain pending.

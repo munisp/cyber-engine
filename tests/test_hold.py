@@ -921,6 +921,16 @@ class PreflightTests(unittest.TestCase):
             (path+['concurrency'],1),(path+['max_ms'],0.0),(path+['max_ms'],float('nan')),
             (path+['max_ms'],float('inf')),(path+['max_ms'],True)])
 
+    def test_resealed_read_recovery_requires_continuity_and_new_receipts(self):
+        path=['loaded_metrics','after_restart']
+        self.assert_evidence_rejected('stream',[
+            (path+['continuity','harbor'],'initial'),(path+['checkpoint_tenants'],1),
+            (path+['termination'],'clean'),(path+['stale_exit'],0),
+            (path+['verified_receipts','summit'],7),(path+['verified_with_new','harbor'],8),
+            (path+['verified_with_new','summit'],9.0),(path+['revoked_denials'],0),
+            (path+['cross_tenant_denials'],True),(path+['production_accepted'],True),
+            (path,None)])
+
     def test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings(self):
         self.assert_evidence_rejected('stream',[
             (['loaded_assessments',tenant,'signed_delivery_ms'],ms)

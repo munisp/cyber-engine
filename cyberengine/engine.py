@@ -9,6 +9,13 @@ def check(condition, code=422):
     if not condition:
         raise HTTPException(code, 'rejected')
 
+def recheck_authority(scope, who, role, source, token, stamp):
+    """A bearer may have waited for a write lock or a long ledger verification."""
+    check(token['_deadline'] > stamp,401)
+    member = scope['access'].get(who,{})
+    check(member.get('role') == role and member.get('source') == source
+          and member.get('until',0) > stamp,403)
+
 def notice(db, scope, case, recipients):
     for role in recipients:
         dest = scope['contacts'][role]

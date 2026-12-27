@@ -6,7 +6,7 @@ from threading import Condition
 
 from fastapi import HTTPException
 
-from .engine import check, metrics
+from .engine import check, metrics, recheck_authority
 from .store import audit, digest, now, txn, verify
 
 
@@ -20,10 +20,10 @@ class MetricReads:
         self.waiting = deque()
         self.ready = Condition()
 
-    def read(self, who, role, token, params):
+    def read(self, who, role, token, params, *, source=None):
         result = Future()
         with self.ready:
-            self.waiting.append((result, who, role, token, params))
+            self.waiting.append((result, who, role, token, params, source))
             self.ready.wait_for(lambda: result.done() or self.waiting[0][0] is result)
             if result.done():
                 return result.result()
@@ -45,23 +45,51 @@ class MetricReads:
 
     def _read(self, group):
         cfg, t = self.cfg, self.tenant
-        answers = []
+        scope = cfg['tenants'][t]
+        answers = [None] * len(group)
+        active = list(range(len(group)))
+
+        def filter_callers(stamp):
+            keep = []
+            for i in active:
+                _, who, role, token, _, source = group[i]
+                try:
+                    check(token['tenant'] == t and token['exp'] > stamp, 401)
+                    recheck_authority(scope, who, role, source, token, stamp)
+                except HTTPException as exc:
+                    answers[i] = exc
+                else:
+                    keep.append(i)
+            return keep
+
         with txn(cfg, t) as db:
+            # BEGIN IMMEDIATE holds the tenant writer lock through commit.
+            # No logout can interleave with this snapshot.
+            active = filter_callers(now())
+            for i in active.copy():
+                token = group[i][3]
+                if db.execute('SELECT 1 FROM revoked WHERE jti=?', (token['jti'],)).fetchone():
+                    answers[i] = HTTPException(401, 'unauthorized')
+                    active.remove(i)
+            if not active:
+                return answers
             verify(db, cfg, t)
             data = metrics(db)
-            for _, who, role, token, params in group:
-                try:
-                    # Authentication and rate limits apply before queuing. Recheck
-                    # time-sensitive authority and logout in this exact snapshot.
-                    stamp = now()
-                    check(token['tenant'] == t and token['exp'] > stamp, 401)
-                    member = cfg['tenants'][t]['access'].get(who, {})
-                    check(member.get('role') == role and member.get('until', 0) > stamp, 403)
-                    check(not db.execute('SELECT 1 FROM revoked WHERE jti=?',
-                                         (token['jti'],)).fetchone(), 401)
-                except HTTPException as exc:
-                    answers.append(exc)
-                    continue
-                tag = audit(db, cfg, t, who, 'metrics', digest([params, None, data]))
-                answers.append(dict(tenant=t, data=data, audit_tag=tag))
+            active = filter_callers(now())
+            refs = {i: digest([group[i][4], None, data]) for i in active}
+            while active:
+                # Tags form a chain. If one permission lapses, rebuild the
+                # entire provisional suffix without that caller. Every retry
+                # removes at least one request, bounded by the group limit.
+                db.execute('SAVEPOINT metric_receipts')
+                for i in active:
+                    tag = audit(db, cfg, t, group[i][1], 'metrics', refs[i])
+                    answers[i] = dict(tenant=t, data=data, audit_tag=tag)
+                survivors = filter_callers(now())
+                if len(survivors) == len(active):
+                    # The outer commit also releases this savepoint.
+                    break
+                db.execute('ROLLBACK TO metric_receipts')
+                db.execute('RELEASE metric_receipts')
+                active = survivors
         return answers

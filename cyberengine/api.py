@@ -10,7 +10,7 @@ from pydantic import ValidationError
 import jwt
 from . import types as m, response_binding as rb
 from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans, record_case_state, record_workflow, record_sources, verify_sources
-from .engine import check, get_case, ingest, decide, metrics, quote, health
+from .engine import recheck_authority, check, get_case, ingest, decide, metrics, quote, health
 from .workflow import propose, vote, dispatch, gate
 from .assist import suggest
 from .metric_reads import MetricReads
@@ -119,14 +119,6 @@ def authenticate(cfg, t, header):
         return (who, role, profile.get('source'), token)
     except (jwt.PyJWTError,KeyError,TypeError,ValueError):
         raise HTTPException(401, 'invalid credentials') from None
-
-def recheck_authority(scope, who, role, source, token, stamp):
-    """A bearer may have waited for a write lock or a long ledger verification."""
-    check(token['_deadline'] > stamp,401)
-    member = scope['access'].get(who,{})
-    check(member.get('role') == role and member.get('source') == source
-          and member.get('until',0) > stamp,403)
-
 
 def retention_cutoff(scope):
     days = scope['retention_days']
@@ -357,7 +349,7 @@ def create(path, *, checkpoints=None):
             rates[t, who] = (n, minute)
             check(n <= cfg.get('requests_per_minute', 600), 429)
         if op == 'metrics':
-            return metric_reads[t].read(who,role,token,params)
+            return metric_reads[t].read(who,role,token,params,source=source)
         x = None
         if model:
             try:
