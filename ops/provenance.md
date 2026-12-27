@@ -177,3 +177,37 @@ Each guarded restart verified both tenants. The 192 grant checks included
 repeated confirmations around reads. The observations were two expected
 failures, one pass and an unknown restore outcome. The pending Velero
 object was read through the CLI. The Wazuh manager and agents were not run.
+
+### Renewal of signed restart positions
+
+The starting tree came from `64b92a47aa2f018430a8fb58f9c3bb0b2fdeb23f`.
+The stream exercise issued a baseline for both tenants. Both advanced
+at the second clean restart and again before termination. After recovery,
+200 batches and 10,000 events per tenant matched the sender records. The
+paced interval lasted 120 seconds. Batch p95 was 152.03 ms and the slowest
+batch took 333.97 ms. Other processes shared this host. The earlier
+161.52 ms observation is insufficient to establish a performance trend.
+
+The separate queue drill processed eleven of the first fifteen adverse
+reports per tenant before restart. Each journal recovered 64 receipts.
+The financial recovery drill reproduced the synthetic results for Nigeria,
+Ghana and Senegal. The Kubernetes exercise used a Falco audit-file input
+with zero workloads. The standalone detection and framework suites matched
+the retained aggregates. Ten public reference files matched pinned hashes.
+Across the four domains, 60 of 61 mapped techniques had synthetic links.
+The remaining mapping supplies context only. The 55 D3FEND references
+identify candidates. Control effectiveness and acceptance remain open.
+
+The reduced runtime and provider manifests were used for fresh MISP Core
+and Modules, OpenCTI, Wazuh Indexer and Velero CLI exercises. All four
+renewals linked the active tenant to its previous receipt and reused the
+unchanged peer receipt. Each API refused the earlier pair before restart.
+The 192 grant checks included repeated checks around individual reads.
+The exercise produced one pass, two intended failures and one unknown.
+The same local operator controlled the keys and simulated the review.
+The review digest cannot substitute for independent approval or external
+custody of the latest pins.
+
+The general service, resilience and browser reports remain historical.
+Wazuh manager and agent delivery, monitored host workloads and Velero
+controller recovery were outside these tests.

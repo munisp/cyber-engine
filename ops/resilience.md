@@ -99,6 +99,30 @@ python3 -m scripts.anchor confirm "$LAB/config.json" harbor "$PUBLIC_PIN" "$RECE
 
 Retain the digest printed by seal separately from the receipt and database. Use that value as HELD_DIGEST. Confirmation verifies the signature, scope, database chain and the exact tag at the signed sequence. Additional audit entries appear as unanchored until the next checkpoint. Older receipts, a shorter chain and a divergent prefix fail when checked against the latest trusted digest. This relies on custody of the latest digest outside the rollback domain. Local copies alone cannot prove that custody.
 
+### Renewing a signed position
+
+Use `seal` only for the first accepted baseline. Stop writers before planned renewal. Keep the last receipt, its separately held digest and the public key. For each tenant, inspect the proposed continuation using the pinned public key.
+
+```sh
+python3 -m scripts.anchor review "$LAB/config.json" harbor "$PUBLIC_PIN" "$RECEIPT" \
+  --expected "$HELD_DIGEST"
+```
+
+Compare the proposed tenant, scope, previous digest, sequence, new head and additional row count with the retained ledger and independent sender evidence. Investigate gaps or unknown outcomes before relying on the result. Record the returned `review_digest` with the review decision. Treat it as a description of those exact records. It cannot identify a reviewer or prove approval.
+
+After review, use the original signing key and a new output path. The signing command rechecks the prior signature, digest, scope and ledger in one transaction. It refuses a shorter chain, a divergent prefix and any change to the candidate since review.
+
+```sh
+python3 -m scripts.anchor advance "$LAB/config.json" harbor "$PRIVATE_KEY" "$RECEIPT" \
+  --expected "$HELD_DIGEST" --reviewed "$REVIEW_DIGEST" --out "$NEXT_RECEIPT"
+python3 -m scripts.anchor confirm "$LAB/config.json" harbor "$PUBLIC_PIN" "$NEXT_RECEIPT" \
+  --expected "$NEXT_DIGEST"
+```
+
+Set `NEXT_DIGEST` to the value printed by `advance` before running confirmation. Require zero unanchored rows. Keep all predecessors and preserve the latest digest independently before changing the launch inputs. An unchanged ledger retains the identical signed document and digest. A growing ledger produces a version 2 receipt with the predecessor digest and sequence. The receiving service trusts the supplied digest and verifies the current signed position. It does not reconstruct a missing custody archive. A prior valid receipt and its matching old digest cannot reveal that a newer trusted digest was withheld.
+
+Use a private directory on a local filesystem supporting hard links and directory synchronization. Publication refuses existing paths. If interrupted, keep the original trusted inputs and inspect any incomplete output offline. Do not promote a receipt based on file existence. A scope change, key replacement, mismatched sender history or clock regression requires separate reconciliation. This procedure does not authorize enrollment, change policy or release the service.
+
 ## Guarded API restart
 
 Use this mode on an existing disposable store. First stop the API, assessment worker and other writers. Retain an independently verified checkpoint for **each** configured tenant using the procedure above. Compare a new checkpoint to the previously retained position and reconcile outstanding delivery receipts before trusting it. Signing an unexplained recovery copy after a loss cannot establish which writes were acknowledged.

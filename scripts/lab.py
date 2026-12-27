@@ -228,25 +228,48 @@ group.initial.rebalance.delay.ms=0
         with socket.create_connection((host,int(p)),timeout=1):
             return True
 
-    def checkpoints(self):
-        """Simulate a custodian retaining independent inputs outside each store."""
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from cyberengine.checkpoints import seal
+    def checkpoints(self, previous):
+        """Simulate review and signing by one lab operator, with pinned predecessors."""
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,Ed25519PublicKey
+        from cyberengine.checkpoints import advance,review,seal
+        from cyberengine.relay import read_file
         from cyberengine.stage import write_private
         from cyberengine.store import digest,load
+        from legacy.defense import unique_keys
         cfg = load(self.path)
-        if not hasattr(self,'witnesses'):
+        if previous is None:
+            require(not hasattr(self,'witnesses'),'missing prior checkpoint set')
             self.witnesses = {t:Ed25519PrivateKey.generate() for t in cfg['tenants']}
+        else:
+            prior = {t:(pub,path,pin) for t,pub,path,pin in previous}
+            require(len(previous)==len(prior) and prior.keys()==cfg['tenants'].keys()==self.witnesses.keys(),
+                    'changed checkpoint set')
         folder = self.root / uuid.uuid4().hex
         folder.mkdir(mode=0o700)
-        proofs = []
+        proofs,continuity = [],{}
         for t,key in self.witnesses.items():
             public,receipt = folder/(t+'.pub'),folder/(t+'.receipt')
-            doc = seal(cfg,t,key)
+            if previous is None:
+                doc = seal(cfg,t,key)
+                continuity[t] = 'initial'
+            else:
+                pub,path,pin = prior[t]
+                old = json.loads(read_file(path,4096),object_pairs_hook=unique_keys)
+                reader = Ed25519PublicKey.from_public_bytes(read_file(pub,32))
+                checked = review(cfg,t,old,reader,pin)
+                doc = advance(cfg,t,old,key,pin,checked['review_digest'])
+                if checked['additional_rows']:
+                    body = doc['body']
+                    require(body['previous']==pin and body['previous_seq']==old['body']['seq']
+                            and body['seq']>body['previous_seq'],'lost checkpoint predecessor')
+                    continuity[t] = 'advanced'
+                else:
+                    require(digest(doc)==pin,'unchanged tenant was re-signed')
+                    continuity[t] = 'unchanged'
             write_private(public,key.public_key().public_bytes_raw())
             write_private(receipt,canonical(doc).encode())
             proofs.append((t,public,receipt,digest(doc)))
-        return proofs
+        return proofs,continuity
 
     def engine_command(self, endpoint, checkpoints):
         cmd = [sys.executable,'-m','cyberengine.stage','serve',self.path.parent,

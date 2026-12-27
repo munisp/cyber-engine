@@ -90,6 +90,13 @@ test_integrity_stop_prevents_approval_and_dispatch_but_preserves_local_rollback 
 test_legacy_cases_require_review_before_any_new_receipt (tests.test_case_integrity.AssessmentCaseIntegrity.test_legacy_cases_require_review_before_any_new_receipt) ... ok
 test_superseded_closed_case_cannot_be_reopened_or_removed (tests.test_case_integrity.AssessmentCaseIntegrity.test_superseded_closed_case_cannot_be_reopened_or_removed) ... ok
 test_source_and_reports_are_bound (tests.test_checkpoint.CheckpointTests.test_source_and_reports_are_bound) ... ok
+test_intervening_write_or_peer_review_cannot_authorize_current_state (tests.test_checkpoint_advance.Renewal.test_intervening_write_or_peer_review_cannot_authorize_current_state) ... ok
+test_malformed_signed_predecessors_and_clock_regression_rejected (tests.test_checkpoint_advance.Renewal.test_malformed_signed_predecessors_and_clock_regression_rejected) ... ok
+test_offline_commands_require_fresh_review_and_preserve_input (tests.test_checkpoint_advance.Renewal.test_offline_commands_require_fresh_review_and_preserve_input) ... ok
+test_private_publication_is_exclusive_and_sync_failure_leaves_no_partial_file (tests.test_checkpoint_advance.Renewal.test_private_publication_is_exclusive_and_sync_failure_leaves_no_partial_file) ... ok
+test_repeated_growth_binds_each_predecessor_and_remains_read_only (tests.test_checkpoint_advance.Renewal.test_repeated_growth_binds_each_predecessor_and_remains_read_only) ... ok
+test_shortened_or_forked_valid_ledger_cannot_be_renewed (tests.test_checkpoint_advance.Renewal.test_shortened_or_forked_valid_ledger_cannot_be_renewed) ... ok
+test_wrong_pin_signer_changed_scope_and_unsigned_tail_refused (tests.test_checkpoint_advance.Renewal.test_wrong_pin_signer_changed_scope_and_unsigned_tail_refused) ... ok
 test_absent_or_swapped_index_fixture_invalidates_scope_check (tests.test_cti_search.SearchTests.test_absent_or_swapped_index_fixture_invalidates_scope_check) ... ok
 test_disjoint_roles_and_retirement (tests.test_cti_search.SearchTests.test_disjoint_roles_and_retirement) ... ok
 test_graphql_denies_partial_and_ambiguous_results (tests.test_cti_search.SearchTests.test_graphql_denies_partial_and_ambiguous_results) ... ok
@@ -227,6 +234,7 @@ test_rehashed_search_claims_are_rejected (tests.test_hold.PreflightTests.test_re
 test_rehashed_sender_claims_require_exact_counts_and_hold (tests.test_hold.PreflightTests.test_rehashed_sender_claims_require_exact_counts_and_hold) ... ok
 test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.test_hold.PreflightTests.test_rehashed_service_claims_require_both_routes_and_actual_observations) ... ok
 test_rehashed_workflow_restore_and_scope_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_workflow_restore_and_scope_claims_are_rejected) ... ok
+test_renewal_evidence_distinguishes_growth_from_idle_peers (tests.test_hold.PreflightTests.test_renewal_evidence_distinguishes_growth_from_idle_peers) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
@@ -544,6 +552,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 544 tests in 153.291s
+Ran 552 tests in 153.724s
 
 OK

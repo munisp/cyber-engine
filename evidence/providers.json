@@ -121,6 +121,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 73,
+            "continuity": {
+              "harbor": "initial",
+              "summit": "initial"
+            },
             "history_rows": 0,
             "pending_preserved": true,
             "server": "reserved",
@@ -129,6 +133,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 74,
+            "continuity": {
+              "harbor": "advanced",
+              "summit": "unchanged"
+            },
             "history_rows": 1,
             "pending_preserved": true,
             "server": "committed",
@@ -280,6 +288,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 73,
+            "continuity": {
+              "harbor": "initial",
+              "summit": "initial"
+            },
             "history_rows": 0,
             "pending_preserved": true,
             "server": "reserved",
@@ -288,6 +300,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 74,
+            "continuity": {
+              "harbor": "advanced",
+              "summit": "unchanged"
+            },
             "history_rows": 1,
             "pending_preserved": true,
             "server": "committed",
@@ -432,6 +448,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 73,
+            "continuity": {
+              "harbor": "initial",
+              "summit": "initial"
+            },
             "history_rows": 0,
             "pending_preserved": true,
             "server": "reserved",
@@ -440,6 +460,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 74,
+            "continuity": {
+              "harbor": "advanced",
+              "summit": "unchanged"
+            },
             "history_rows": 1,
             "pending_preserved": true,
             "server": "committed",
@@ -586,6 +610,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 73,
+            "continuity": {
+              "harbor": "initial",
+              "summit": "initial"
+            },
             "history_rows": 0,
             "pending_preserved": true,
             "server": "reserved",
@@ -594,6 +622,10 @@
           {
             "checkpoint_tenants": 2,
             "child_exit": 74,
+            "continuity": {
+              "harbor": "advanced",
+              "summit": "unchanged"
+            },
             "history_rows": 1,
             "pending_preserved": true,
             "server": "committed",

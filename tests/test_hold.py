@@ -555,6 +555,17 @@ class PreflightTests(unittest.TestCase):
             (['crash_recovery','checkpoint_tenants'],1),
             (['crash_recovery','stale_exit'],0)])
 
+    def test_renewal_evidence_distinguishes_growth_from_idle_peers(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'signed_queue','interruptions',i,'continuity',tenant],bad)
+            for provider in ('misp','opencti','velero','wazuh')
+            for i,tenant,bad in [(0,'harbor','advanced'),(0,'summit','unchanged'),
+                                 (1,'harbor','initial'),(1,'summit','advanced')]])
+        self.assert_evidence_rejected('stream',[
+            (['guarded_restarts',0,'continuity'],{}),
+            (['guarded_restarts',1,'continuity','summit'],'unchanged'),
+            (['crash_recovery','continuity','harbor'],'initial')])
+
     def test_interruption_evidence_cannot_swap_delivery_states(self):
         from scripts.preflight import inspect
         for kind in ('providers','custody'):

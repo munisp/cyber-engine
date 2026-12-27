@@ -27,25 +27,77 @@ def seal(cfg,tenant,key):
     return dict(body=body,signature=key.sign(canonical(body).encode()).hex())
 
 
-def confirm(cfg,tenant,receipt,key,expected):
-    if set(receipt)!= {'body','signature'} or digest(receipt)!=expected:
+def _validate(cfg,tenant,receipt,key,expected):
+    if type(receipt) is not dict or set(receipt)!= {'body','signature'} or digest(receipt)!=expected:
         raise ValueError('unexpected receipt')
     body=receipt['body']
+    if type(body) is not dict or type(receipt['signature']) is not str:
+        raise ValueError('invalid receipt')
     key.verify(bytes.fromhex(receipt['signature']),canonical(body).encode())
-    if (set(body)!={'version','purpose','tenant','scope','seq','head','at'}
-            or body['purpose']!='staging-audit' or type(body['version']) is not int or body['version']!=1
+    fields={'version','purpose','tenant','scope','seq','head','at'}
+    version=body.get('version')
+    if type(version) is not int or version not in (1,2):
+        raise ValueError('invalid checkpoint version')
+    if version==2:
+        fields.update(('previous','previous_seq'))
+    if (set(body)!=fields or body['purpose']!='staging-audit'
             or body['tenant']!=tenant or body['scope']!=binding(cfg,tenant)
             or type(body['head']) is not str or not re.fullmatch('[a-f0-9]{64}',body['head'])
             or type(body['seq']) is not int or body['seq']<1
             or type(body['at']) is not int or not 0<body['at']<=now()):
         raise ValueError('wrong scope')
+    if version==2 and (type(body['previous']) is not str or
+            not re.fullmatch('[a-f0-9]{64}',body['previous']) or
+            type(body['previous_seq']) is not int or not 0<body['previous_seq']<body['seq']):
+        raise ValueError('invalid checkpoint predecessor')
+    return body
+
+
+def _position(db,cfg,tenant,body):
+    head=verify(db,cfg,tenant)
+    saved=db.execute('SELECT tag FROM audit WHERE seq=?',(body['seq'],)).fetchone()
+    if not saved or saved[0]!=body['head']:
+        raise ValueError('rollback or divergence')
+    return db.execute('SELECT max(seq) FROM audit').fetchone()[0],head
+
+
+def confirm(cfg,tenant,receipt,key,expected):
+    body=_validate(cfg,tenant,receipt,key,expected)
     with txn(cfg,tenant,False) as db:
-        verify(db,cfg,tenant)
-        saved=db.execute('SELECT tag FROM audit WHERE seq=?',(body['seq'],)).fetchone()
-        if not saved or saved[0]!=body['head']:
-            raise ValueError('rollback or divergence')
-        latest=db.execute('SELECT max(seq) FROM audit').fetchone()[0]
+        latest,_=_position(db,cfg,tenant,body)
     return dict(verified_through=body['seq'],unanchored=latest-body['seq'],customer_acceptance='pending')
+
+
+def _candidate(db,cfg,tenant,body,expected):
+    seq,head=_position(db,cfg,tenant,body)
+    return dict(version=2,purpose='staging-audit',tenant=tenant,scope=body['scope'],
+                previous=expected,previous_seq=body['seq'],seq=seq,head=head)
+
+
+def review(cfg,tenant,receipt,key,expected):
+    """Identify the precise continuation for comparison with independent records."""
+    body=_validate(cfg,tenant,receipt,key,expected)
+    with txn(cfg,tenant,False) as db:
+        candidate=_candidate(db,cfg,tenant,body,expected)
+    return dict(candidate=candidate,review_digest=digest(candidate),
+                additional_rows=candidate['seq']-body['seq'],customer_acceptance='pending')
+
+
+def advance(cfg,tenant,receipt,key,expected,reviewed):
+    """Revalidate the prior anchor and sign only the reviewed continuation."""
+    body=_validate(cfg,tenant,receipt,key.public_key(),expected)
+    # Reserve the writer slot until signing completes. No ledger rows are added.
+    with txn(cfg,tenant) as db:
+        candidate=_candidate(db,cfg,tenant,body,expected)
+        if digest(candidate)!=reviewed:
+            raise ValueError('checkpoint review changed')
+        stamp=now()
+        if stamp<body['at']:
+            raise ValueError('checkpoint clock regression')
+        if candidate['seq']==body['seq']:
+            return receipt
+        candidate['at']=stamp
+        return dict(body=candidate,signature=key.sign(canonical(candidate).encode()).hex())
 
 
 class RestartDenied(ValueError):
