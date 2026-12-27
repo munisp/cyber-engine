@@ -404,3 +404,60 @@ class BrokerAccess(unittest.TestCase):
             row['kafka']['reader_withdrawal'][tenant]=True
             with self.assertRaises(ValueError):
                 check_resilience(row)
+
+
+class WithdrawalEvidence(unittest.TestCase):
+    def test_actual_replying_brokers_and_transient_visibility(self):
+        from scripts.quorum import observe_reader
+        replies=[(1,'visible'),(2,'denied'),(2,'denied'),(1,'denied'),(3,'denied')]
+        delays=[]
+        self.assertEqual(observe_reader(iter(replies).__next__,withdrawn=True,pause=delays.append),
+                         [list(pair) for pair in replies])
+        self.assertEqual(delays,[.1])
+        for bad in ([(1,'denied'),(1,'visible')],[(1,'timeout')],[(False,'denied')],
+                    [(4,'denied')],[(2,'denied')]*36,[(1,'visible')]*36):
+            with self.assertRaises(RuntimeError):
+                observe_reader(iter(bad).__next__,withdrawn=True,pause=lambda _:None)
+        with self.assertRaises(RuntimeError):
+            observe_reader(lambda:(1,'denied'),withdrawn=False)
+
+    def test_metadata_origin_topic_and_error(self):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import metadata_decision
+        brokers={i:(f'127.0.0.1:{9000+i}',None) for i in (1,2,3)}
+        name='receipts.harbor'
+        part=Row(id=0,leader=2,replicas=[1,2,3],isrs=[3,2,1],error=None)
+        topic=Row(topic=name,error=None,partitions={0:part})
+        meta=Row(cluster_id='lab',orig_broker_id=2,orig_broker_name='ssl://127.0.0.1:9002/2',
+                 topics={name:topic},brokers={i:Row(id=i,host='127.0.0.1',port=9000+i) for i in brokers})
+        def read():
+            return metadata_decision(meta,'lab',brokers,name,29)
+        self.assertEqual(read(),(2,'visible'))
+        topic.error=Row(code=lambda:29)
+        with self.assertRaises(RuntimeError):
+            read()
+        topic.partitions={}
+        self.assertEqual(read(),(2,'denied'))
+        for obj,key,bad in [(meta,'cluster_id','changed'),(meta,'orig_broker_id',True),
+                            (meta,'orig_broker_id',1),(meta,'topics',{}),(topic,'topic','receipts.summit'),
+                            (topic,'error',Row(code=lambda:7)),(meta.brokers[2],'port',9012)]:
+            previous=getattr(obj,key)
+            setattr(obj,key,bad)
+            with self.assertRaises(RuntimeError):
+                read()
+            setattr(obj,key,previous)
+
+    def test_incomplete_withdrawal_or_reappearing_access_rejected(self):
+        report=json.loads(Path('evidence/resilience.json').read_bytes())
+        observed=report['kafka']['withdrawal_observations']
+        for stage,rows in [('before',[[1,'visible'],[2,'visible'],[3,'denied']]),
+                           ('after',[[1,'denied'],[1,'visible'],[2,'denied'],[3,'denied']]),
+                           ('after',[[True,'denied'],[2,'denied'],[3,'denied']]),
+                           ('after',[[1,'denied'],[2,'denied'],[3,'timeout']]),
+                           ('after',[[1,'denied'],[2,'denied'],[2,'denied']]),
+                           ('after',[[1,'denied'],[2,'denied'],[3,'denied'],[1,'visible']])]:
+            original=observed[stage]
+            observed[stage]=rows
+            with self.assertRaises(ValueError):
+                check_resilience(report)
+            observed[stage]=original

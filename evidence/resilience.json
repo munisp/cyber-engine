@@ -46,6 +46,18 @@
       }
     },
     "brokers": 3,
+    "database_transport": {
+      "access_rules_checked": [
+        "primary",
+        "standby",
+        "promoted"
+      ],
+      "protocol": "TLSv1.3",
+      "replay_barrier": true,
+      "role_bound": true,
+      "server_verification": "verify-full",
+      "synchronous_sessions": 2
+    },
     "inbox": {
       "harbor": {
         "changed_generation_denied": true,
@@ -110,7 +122,61 @@
       "leader_loss",
       "rejoined"
     ],
-    "write_recovery_ms": 12709
+    "withdrawal_observations": {
+      "after": [
+        [
+          3,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          3,
+          "denied"
+        ],
+        [
+          3,
+          "denied"
+        ],
+        [
+          1,
+          "denied"
+        ]
+      ],
+      "before": [
+        [
+          2,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ]
+      ]
+    },
+    "write_recovery_ms": 9601
   },
   "keycloak": {
     "current": 200,
@@ -128,7 +194,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 282,
+    "recovery_ms": 307,
     "standby_promoted": true,
     "tenants": {
       "harbor": {
@@ -147,6 +213,18 @@
         "other_rows": 0,
         "other_write": "denied"
       }
+    },
+    "transport": {
+      "access_rules_checked": [
+        "primary",
+        "standby",
+        "promoted"
+      ],
+      "protocol": "TLSv1.3",
+      "replay_barrier": true,
+      "role_bound": true,
+      "server_verification": "verify-full",
+      "synchronous_sessions": 2
     }
   },
   "production": "held",

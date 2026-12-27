@@ -367,6 +367,11 @@ test_private_paths_and_scope (tests.test_monitor_journal.MonitorJournal.test_pri
 test_resumed_steady_state_preserves_gap_without_duplicate_alerts (tests.test_monitor_journal.MonitorJournal.test_resumed_steady_state_preserves_gap_without_duplicate_alerts) ... ok
 test_two_writers_cannot_advance_the_same_pin (tests.test_monitor_journal.MonitorJournal.test_two_writers_cannot_advance_the_same_pin) ... ok
 test_unpinned_reopen_and_untrusted_pins_refused (tests.test_monitor_journal.MonitorJournal.test_unpinned_reopen_and_untrusted_pins_refused) ... ok
+test_access_rules_must_match_exactly (tests.test_pg_transport.DatabaseRecovery.test_access_rules_must_match_exactly) ... ok
+test_independent_transport_records_required (tests.test_pg_transport.DatabaseRecovery.test_independent_transport_records_required) ... ok
+test_node_names_roles_and_private_files (tests.test_pg_transport.DatabaseRecovery.test_node_names_roles_and_private_files) ... ok
+test_session_identity_and_stream_must_be_unambiguous (tests.test_pg_transport.DatabaseRecovery.test_session_identity_and_stream_must_be_unambiguous) ... ok
+test_unknown_subjects_and_public_directory_rejected (tests.test_pg_transport.DatabaseRecovery.test_unknown_subjects_and_public_directory_rejected) ... ok
 test_all_columns_and_historical_plans_are_protected (tests.test_plan_integrity.PlanIntegrity.test_all_columns_and_historical_plans_are_protected) ... ok
 test_duplicate_does_not_advance_plan_and_expiry_is_recorded (tests.test_plan_integrity.PlanIntegrity.test_duplicate_does_not_advance_plan_and_expiry_is_recorded) ... ok
 test_failed_state_receipt_rolls_back_enrollment_report_and_run (tests.test_plan_integrity.PlanIntegrity.test_failed_state_receipt_rolls_back_enrollment_report_and_run) ... ok
@@ -462,6 +467,9 @@ test_registration_requires_the_original_cluster_and_bound_endpoints (tests.test_
 test_setup_never_adopts_existing_topics_or_retries_permanent_errors (tests.test_resilience.TopologyContracts.test_setup_never_adopts_existing_topics_or_retries_permanent_errors) ... ok
 test_topic_setup_after_ambiguous_ack_uses_only_missing_names (tests.test_resilience.TopologyContracts.test_topic_setup_after_ambiguous_ack_uses_only_missing_names) ... ok
 test_wait_for_same_snapshot_and_keep_partial_identities (tests.test_resilience.TopologyContracts.test_wait_for_same_snapshot_and_keep_partial_identities) ... ok
+test_actual_replying_brokers_and_transient_visibility (tests.test_resilience.WithdrawalEvidence.test_actual_replying_brokers_and_transient_visibility) ... ok
+test_incomplete_withdrawal_or_reappearing_access_rejected (tests.test_resilience.WithdrawalEvidence.test_incomplete_withdrawal_or_reappearing_access_rejected) ... ok
+test_metadata_origin_topic_and_error (tests.test_resilience.WithdrawalEvidence.test_metadata_origin_topic_and_error) ... ok
 test_full_history_is_checked_even_when_signed_tag_survives (tests.test_restart.GuardedRestart.test_full_history_is_checked_even_when_signed_tag_survives) ... ok
 test_missing_database_cannot_trigger_fresh_bootstrap (tests.test_restart.GuardedRestart.test_missing_database_cannot_trigger_fresh_bootstrap) ... ok
 test_receipt_encoding_scope_and_signature_checked_before_start (tests.test_restart.GuardedRestart.test_receipt_encoding_scope_and_signature_checked_before_start) ... ok
@@ -614,6 +622,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 614 tests in 119.758s
+Ran 622 tests in 139.899s
 
 OK

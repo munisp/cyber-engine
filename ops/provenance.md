@@ -591,3 +591,38 @@ Control effectiveness is unassessed. The general services, four providers,
 stream, browser, custody, financial and cluster reports are historical for
 this change. The general single-broker suite does not use this transport
 configuration. Independent review and customer acceptance remain open.
+
+### PostgreSQL recovery transport and Kafka withdrawal convergence
+
+Starting from [7cb7d56](https://github.com/munisp/cyber-engine/commit/7cb7d567fea914af79f3b9213204d21a3d3e7d5f),
+both disposable PostgreSQL 17 recovery pairs used TLS 1.3 with distinct
+server and role certificates. The focused exercise initially stopped on
+the textual network mask in the session address. The verifier now reads
+the address using PostgreSQL's host function. Each pair verified two
+synchronous sender sessions separated by a confirmed disconnect, checked
+the standby replay position, and checked access rules before and after
+promotion. The standalone promotion and reconciliation took 307 ms and
+preserved 64 receipts.
+
+The first combined run stopped when a new Harbor reader still saw topic
+metadata after ACL deletion. A focused local run showed that a bootstrap
+address did not identify the replying broker. The revised drill records the
+actual responding brokers and their decisions. In the retained run, brokers
+three and one each returned a visible reply after deletion. This is a
+measured delay in enforcement. The drill observed explicit denials from
+all three brokers by the eighth reply and then required a separate fresh
+denial. Summit still read its signed receipt. This does not demonstrate
+immediate revocation or termination of existing sessions.
+
+The retained resilience run verified 72 Kafka receipts, 24 tenant and role
+denials and four intentional redeliveries. Degraded writes completed in
+9,601 ms. The consumers resumed at positions 7 and 10 after promotion,
+then at 24. Local Keycloak rollover and the outage journal ran in the same
+suite. These are single-host observations. Independent security, operations,
+availability and customer reviews remain open.
+
+The standalone detection exercise and comparison against pinned references
+reproduced the stored reports. The 61 mapped IDs include 60 synthetic
+signal links. The 55 D3FEND references do not establish operating
+effectiveness. The general service, four-provider, cluster, stream,
+financial, browser and custody measurements remain historical.

@@ -312,8 +312,12 @@ def check_resilience(report):
             and report['scope']=='single-host synthetic loopback')
     pg=report['postgres']
     kafka=report['kafka']
-    require(set(pg)=={'mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'inbox','broker_denials','reader_withdrawal','brokers','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+    require(set(pg)=={'transport','mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
+            set(kafka)=={'withdrawal_observations','database_transport','inbox','broker_denials','reader_withdrawal','brokers','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+    for transport in (pg['transport'],kafka['database_transport']):
+        exact(transport,dict(protocol='TLSv1.3',server_verification='verify-full',role_bound=True,
+                             synchronous_sessions=2,replay_barrier=True,
+                             access_rules_checked=['primary','standby','promoted']))
     require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
     require(type(kafka['initial_metadata_attempts']) is int and kafka['initial_metadata_attempts'] in range(1,5))
     require(type(kafka['topic_setup_attempts']) is int and kafka['topic_setup_attempts'] in (1,2))
@@ -333,6 +337,21 @@ def check_resilience(report):
     exact(kafka['broker_denials'],{
         phase:{t:['reader_peer_metadata','publisher_peer_metadata','publisher_read','reader_write'] for t in ('harbor','summit')}
         for phase in ('initial','leader_loss','rejoined')})
+    observations=kafka['withdrawal_observations']
+    require(type(observations) is dict and set(observations)=={'before','after'})
+    for stage,expected in [('before','visible'),('after','denied')]:
+        rows=observations[stage]
+        require(type(rows) is list and 3<=len(rows)<=36)
+        seen=set()
+        for row in rows:
+            require(type(row) is list and len(row)==2 and len(seen)<3)
+            broker,status=row
+            require(type(broker) is int and broker in (1,2,3))
+            if status==expected:
+                seen.add(broker)
+            else:
+                require(stage=='after' and status=='visible' and broker not in seen)
+        require(seen=={1,2,3})
     exact(kafka['reader_withdrawal'],dict(harbor='metadata_denied',summit='receipt_verified'))
     exact(kafka['inbox'],{
         t:dict(start_positions=[0,first,24],committed=36,redeliveries=2,rollback_verified=True,

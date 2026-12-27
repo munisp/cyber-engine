@@ -13,7 +13,7 @@ from scripts.quorum import initial_descriptions
 
 
 def install(owner):
-    with psycopg.connect(**owner) as db:
+    with standby.session(owner,standby.tls.OWNER) as db:
         db.execute("SET synchronous_commit='remote_apply'")
         db.execute('''CREATE TABLE receipt_positions (
             tenant text NOT NULL, pin text NOT NULL, pos bigint NOT NULL CHECK(pos BETWEEN 0 AND 4095),
@@ -38,7 +38,7 @@ def check_failure(db,owner,stream,manifest,key,msg):
         raise RuntimeError('unapproved checkpoint')
     require(position(db,stream,manifest)==0 and
             db.execute('SELECT count(*) FROM receipts').fetchone()==(0,),'partial database commit')
-    with psycopg.connect(**owner) as admin:
+    with standby.session(owner,standby.tls.OWNER) as admin:
         admin.execute(sql.SQL('GRANT INSERT ON receipt_positions TO {}').format(sql.Identifier(stream.tenant)))
 
 
@@ -72,7 +72,7 @@ def consume(settings,db_options,stream,key,manifest,start,end,owner=None):
                                 'enable.auto.offset.store':False,'auto.offset.reset':'error',
                                 'allow.auto.create.topics':False})
     try:
-        with psycopg.connect(**db_options,autocommit=True) as db:
+        with standby.session(db_options,stream.tenant,autocommit=True) as db:
             cursor=position(db,stream,manifest)
             require(cursor==start,'wrong resume point')
             low,high=consumer.get_watermark_offsets(TopicPartition(topic,0),timeout=15)
@@ -97,7 +97,7 @@ def consume(settings,db_options,stream,key,manifest,start,end,owner=None):
                 if n==0:
                     check_failure(db,owner,stream,manifest,key,msg)
                     def concurrent():
-                        with psycopg.connect(**db_options,autocommit=True) as second:
+                        with standby.session(db_options,stream.tenant,autocommit=True) as second:
                             return apply(second,stream,manifest,key,msg)
                     with ThreadPoolExecutor(2) as pool:
                         first=pool.submit(concurrent)
@@ -158,7 +158,7 @@ class Recovery:
             manifest=tuple(map(digest,expected[t]))
             target=dict(self.roles[t])
             if phase:
-                target['port']=self.replica
+                target=standby.on_standby(target,self.replica)
             cursor,committed,replays=consume(self.readers[t],target,self.streams[t],self.keys[t],manifest,start,
                            limits[phase],self.lab.pg if not phase else None)
             record=self.records[t]
@@ -168,17 +168,17 @@ class Recovery:
             record.update(peer_denied=True,changed_generation_denied=True)
             if phase==0:
                 record.update(rollback_verified=True,concurrent_first_delivery=True,gap_denied=True)
-                with psycopg.connect(**dict(target,port=self.replica)) as db:
+                with standby.session(standby.on_standby(target,self.replica),t) as db:
                     require(db.execute('SELECT pg_is_in_recovery()').fetchone()==(True,) and
                             position(db,self.streams[t],manifest)==limits[phase],'standby position')
             else:
-                with psycopg.connect(**target) as db:
+                with standby.session(target,t) as db:
                     require(db.execute('SELECT pg_is_in_recovery()').fetchone()==(False,),'not promoted')
 
         require(describe(self.admin,self.cluster,self.topics)==self.streams,'topic changed during read')
 
     def promote(self):
-        standby.promote(self.lab)
+        standby.promote(self.lab,self.replica)
 
     def report(self):
         require(all(len(r['start_positions'])==3 for r in self.records.values()),'missing recovery stage')

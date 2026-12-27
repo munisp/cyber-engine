@@ -52,12 +52,43 @@ the publisher must receive a read denial and the reader a write denial.
 Timeouts and connection failures invalidate the run. These checks are
 separate from application signature checks and database row policies.
 
-After all receipts have been matched, remove only the Harbor reader's
-topic permission. A new client using that identity must receive an explicit
-metadata denial. A new Summit reader must still fetch and authenticate
+After matching receipts, verify Harbor reader visibility on each broker.
+Remove only its read permission. The initial ACL readback can complete
+while a different broker still serves metadata. Record each responding
+broker ID and decision before and after the change. Check the actual TLS
+endpoint and cluster identity on every response. The bootstrap address
+alone cannot identify the responder. Each phase has a 36-response limit.
+A visible reply during propagation stays in the report. It never counts
+as a denial. A grant reappearing on a broker that has already denied
+access fails the run. All three brokers must explicitly deny metadata
+before a separate fresh client repeats the denial check. A new Summit reader must still fetch and authenticate
 the first Summit receipt. This measures withdrawal for new clients.
 Existing connections, cross-host identity and certificate rotation remain
 untested. The general single-broker service exercise is separate.
+
+## Verifying both recovery databases
+
+Each pair gets six short-lived leaf certificates. The two server names
+are reserved .invalid labels. libpq connects to the fixed loopback IP
+through hostaddr and verifies the selected name against the certificate.
+The primary and standby use different private keys outside both data
+directories. Backup and streaming use the replication identity. The owner
+and each tenant have separate client keys. The private certificate
+authority is local to one run and its signing key stays in memory.
+
+The drill checks the complete parsed access file for four exact hostssl
+rules on the primary, restarted standby and promoted instance. Each
+requires SCRAM and clientcert=verify-full. It checks negotiated TLS 1.3,
+client identity, serial number, issuer, database role and loopback address
+using pg_stat_ssl. The sender must be streaming synchronously. The drill
+records a flushed WAL position, stops the replica, waits for disconnection
+and verifies a different sender session and replay through that position.
+The restart precedes the receipt workload. Promotion timing excludes it.
+This does not measure write availability while a synchronous replica is down.
+
+See PostgreSQL 17 documentation on [server certificate checks](https://www.postgresql.org/docs/17/ssl-tcp.html),
+[client verification](https://www.postgresql.org/docs/17/libpq-ssl.html)
+and [session observations](https://www.postgresql.org/docs/17/monitoring-stats.html).
 
 ## Resuming Kafka delivery after PostgreSQL promotion
 

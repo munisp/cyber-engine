@@ -25,6 +25,42 @@ def partition_ready(topic,expected,leader):
             (leader is None or p.leader==leader))
 
 
+def observe_reader(read,*,withdrawn,pause=sleep):
+    """Track actual responders. A bootstrap address does not select the replying broker."""
+    confirmed=set()
+    observations=[]
+    for _ in range(36):
+        node,status=read()
+        require(type(node) is int and node in (1,2,3) and status in ('visible','denied'),
+                'unknown broker decision')
+        observations.append([node,status])
+        if withdrawn:
+            require(status=='denied' or node not in confirmed,'withdrawn grant reappeared')
+            if status=='visible':
+                pause(.1)
+                continue
+        else:
+            require(status=='visible','permission absent before withdrawal')
+        confirmed.add(node)
+        if len(confirmed)==3:
+            return observations
+    raise RuntimeError('incomplete reader decisions')
+
+
+def metadata_decision(meta,cluster,brokers,topic,denial_code):
+    node=meta.orig_broker_id
+    require(same_cluster(meta,cluster,brokers,{1,2,3}) and type(node) is int and node in brokers and
+            meta.orig_broker_name==f'ssl://{brokers[node][0]}/{node}' and set(meta.topics)=={topic},
+            'unexpected metadata origin')
+    result=meta.topics[topic]
+    require(result.topic==topic,'unexpected topic response')
+    if result.error is not None:
+        require(result.error.code()==denial_code and not result.partitions,'unexpected topic error')
+        return node,'denied'
+    require(partition_ready(result,{1,2,3},None),'unexpected topic topology')
+    return node,'visible'
+
+
 def initial_descriptions(topics,read,pause=sleep):
     """Allow propagation only before the first write. Pin every observed identity."""
     pinned={}
@@ -63,6 +99,7 @@ def create_streams(names,connect,create):
 
 def exercise(lab):
     from scripts.broker_recovery import Recovery
+    from scripts.standby import transport_report
     from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException,KafkaError
     from confluent_kafka.admin import AdminClient,NewTopic
     nodes,setup,clients=broker_access.credentials(lab.root)
@@ -224,13 +261,22 @@ group.initial.rebalance.delay.ms=0
                            duplicates=0,wrong_binding='denied')
         finally:
             client.close()
+    def reader_decision():
+        client=AdminClient(clients['reader']['harbor']|{'allow.auto.create.topics':False})
+        topic=topics['harbor']
+        return metadata_decision(client.list_topics(topic=topic,timeout=6),cluster,brokers,topic,
+                                 KafkaError.TOPIC_AUTHORIZATION_FAILED)
+
+    before=observe_reader(reader_decision,withdrawn=False)
     broker_access.policy(admin,topics,withdraw=True)
+    after=observe_reader(reader_decision,withdrawn=True)
     broker_access.hidden(clients['reader']['harbor'],topics['harbor'])
     key,value=broker_access.first(clients['reader']['summit'],topics['summit'],'inbox-summit',denied=False)
     original=expected['summit'][0]
     require(key==original['ref'].encode() and unpack(value,keys['summit'],'summit')==original,
             'withdrawal affected retained tenant')
-    return dict(inbox=recovery.report(),broker_denials=denials,
+    return dict(database_transport=transport_report(lab),inbox=recovery.report(),broker_denials=denials,
+                withdrawal_observations=dict(before=before,after=after),
                 reader_withdrawal=dict(harbor='metadata_denied',summit='receipt_verified'),brokers=3,topic_setup_attempts=attempts,
                 initial_metadata_attempts=recovery.metadata_attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
                 tenants=result,write_recovery_ms=elapsed)
