@@ -167,7 +167,7 @@ def check_providers(report):
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
-        require(set(row)=={'provider','bound_grants','chain','control','result','review_cases','audit_verified','scheduled',
+        require(set(row)=={'provider','bound_grants','grant_rejections','chain','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
@@ -180,7 +180,9 @@ def check_providers(report):
               evaluated=verdict,case_checked=True,wrong_tenant='denied',rejected=['receipt','reactivation','case']))
         exact(row['enrollment_check'],dict(signed_replay='duplicate',prior_rejected=['plain','signed'],
                                            new_rows=0,revoked_before_read=True))
-        exact(row['chain'],dict(matched_rows=1,acknowledged_rows=1,pending_sequence=None,
+        exact(row['grant_rejections'],['missing','reordered','deadline'])
+        exact(row['chain'],dict(grant_history=dict(packets=1,matched_grants=row['bound_grants'],
+              ordered=True,release='held'),matched_rows=1,acknowledged_rows=1,pending_sequence=None,
               release='held',customer_acceptance='pending',
               history=dict(reports=1,failures=int(verdict=='fail'),unknowns=int(verdict=='unknown'),
                            outstanding_adverse=0,latest_referenced=True)))

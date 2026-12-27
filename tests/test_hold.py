@@ -356,6 +356,16 @@ class PreflightTests(unittest.TestCase):
             for name in ('misp','opencti','wazuh','velero')
             for v in (True,2,30.0,None,6601)])
 
+    def test_grant_history_must_reconcile_all_provider_checks(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'chain','grant_history',field],bad)
+            for provider in ('misp','opencti','wazuh','velero')
+            for field,bad in [('packets',True),('ordered',1),('matched_grants',0),
+                              ('matched_grants',None),('release','accepted')]])
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'grant_rejections'],['missing','deadline'])
+            for provider in ('misp','opencti','wazuh','velero')])
+
     def test_rehashed_provider_overclaims(self):
         from scripts.preflight import inspect
         name = 'evidence/providers.json'

@@ -23,6 +23,12 @@
       "chain": {
         "acknowledged_rows": 1,
         "customer_acceptance": "pending",
+        "grant_history": {
+          "matched_grants": 113,
+          "ordered": true,
+          "packets": 1,
+          "release": "held"
+        },
         "history": {
           "failures": 1,
           "latest_referenced": true,
@@ -45,6 +51,11 @@
         "revoked_before_read": true,
         "signed_replay": "duplicate"
       },
+      "grant_rejections": [
+        "missing",
+        "reordered",
+        "deadline"
+      ],
       "provider": {
         "attribute_readback": true,
         "core_server": true,
@@ -197,6 +208,12 @@
       "chain": {
         "acknowledged_rows": 1,
         "customer_acceptance": "pending",
+        "grant_history": {
+          "matched_grants": 18,
+          "ordered": true,
+          "packets": 1,
+          "release": "held"
+        },
         "history": {
           "failures": 0,
           "latest_referenced": true,
@@ -219,6 +236,11 @@
         "revoked_before_read": true,
         "signed_replay": "duplicate"
       },
+      "grant_rejections": [
+        "missing",
+        "reordered",
+        "deadline"
+      ],
       "provider": {
         "anonymous_denials": 2,
         "graphql_reads": 2,
@@ -366,6 +388,12 @@
       "chain": {
         "acknowledged_rows": 1,
         "customer_acceptance": "pending",
+        "grant_history": {
+          "matched_grants": 49,
+          "ordered": true,
+          "packets": 1,
+          "release": "held"
+        },
         "history": {
           "failures": 0,
           "latest_referenced": true,
@@ -388,6 +416,11 @@
         "revoked_before_read": true,
         "signed_replay": "duplicate"
       },
+      "grant_rejections": [
+        "missing",
+        "reordered",
+        "deadline"
+      ],
       "provider": {
         "controller": false,
         "crds": 13,
@@ -528,6 +561,12 @@
       "chain": {
         "acknowledged_rows": 1,
         "customer_acceptance": "pending",
+        "grant_history": {
+          "matched_grants": 12,
+          "ordered": true,
+          "packets": 1,
+          "release": "held"
+        },
         "history": {
           "failures": 1,
           "latest_referenced": true,
@@ -550,6 +589,11 @@
         "revoked_before_read": true,
         "signed_replay": "duplicate"
       },
+      "grant_rejections": [
+        "missing",
+        "reordered",
+        "deadline"
+      ],
       "provider": {
         "agent": false,
         "duplicate": 409,

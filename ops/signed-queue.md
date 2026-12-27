@@ -119,6 +119,53 @@ All three public keys must be different. The command rejects partial audit input
 
 Successful review reports the matched and acknowledged counts and a separate `history` object. All deliveries can be acknowledged while `outstanding_adverse` is positive or `latest_referenced` is false. Investigate those gaps before relying on any assessment. A stale report can be referenced yet yield unknown. The command cannot change a grant, clear a case or approve release.
 
+### Verify the provider grant history
+
+The four native provider drills also retain a private signed history for each
+completed report. A local observer keeps the ordered audit tags from the
+confirmed entry, internal and exit grants. Before the packet enters the
+inbox, `scripts.grant_history.attest` verifies the producer signature,
+projects the signed report and checks the grants in a single tenant database
+transaction. It binds the packet and observation digests to the sequence,
+tenant configuration, producer, policy, enrollment and collector deadline.
+Use a fourth, distinct Ed25519 key for this observer.
+
+This option covers one collector and one control and asset pair per plan.
+Serialize capture for that collector. Another grant between recorded checks,
+a changed authorization epoch or a later grant before signing stops capture.
+The tags must cover at least three and at most 6,600 checks per packet. The
+drills use their own higher minimums. A newly collected packet cannot be
+witnessed retroactively after the observation commits.
+
+Keep one ordered JSON array of the signed statements for the drained batch
+using `scripts.queue_custody.save` in a private directory. Retain the array
+digest, observer public key and existing backup and checkpoint pins separately.
+The archive limit is 32 MiB. Avoid including these private records in a support
+bundle. The sample below uses an existing synthetic restore-report binding.
+
+```sh
+python3 -m scripts.review_delivery "$CONFIG" harbor "$PLAN" restore-report backup \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$BACKUP" "$JOURNAL" --expected "$TRUSTED_DIGEST" \
+  --audit-public "$AUDIT_PUB" --audit-receipt "$RECEIPT" --audit-expected "$RECEIPT_DIGEST" \
+  --grant-public "$OBSERVER_PUB" --grant-history "$HISTORY" --grant-expected "$HISTORY_DIGEST"
+```
+
+Require a `grant_history` result to claim this check. Ordinary combined review
+without those three options makes no claim about provider authorization.
+The extra read verifies the same tenant audit head. It compares each signed
+statement with the archived packet and original observation, even if the
+queue receipt was issued on retry. Grants must be in order and distinct
+across packets. The original observation must have committed before the
+recorded deadline with no intervening plan command. Later withdrawal or
+expiry permits historical review only. A mismatch blocks the review.
+Preserve both copies and investigate the ordering, grant lifetime and pins.
+
+The local ledger proves which grant records match the statement. A separate
+reviewer still needs independent evidence for what the upstream service
+returned and whether the observer recorded every read. The synthetic
+operator controls every role. Grant counts do not establish control
+effectiveness, customer authorization or release readiness.
+
 ### Restore boundaries
 
 Restore validates the original tenant ledger and creates a new inactive journal in the printed directory. It never switches a running worker or reads the producer inbox. Preserve the old journal for review. Only after a successful restore, operator review and confirmation of active authorization may a single worker use the new directory. The normal worker repeats the grant check. Metadata review after revocation grants no collection rights.

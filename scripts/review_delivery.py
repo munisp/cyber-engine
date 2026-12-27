@@ -8,6 +8,7 @@ import sqlite3
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from scripts.review_backlog import checked_history
+from scripts import grant_history
 
 from cyberengine.relay import read_file
 from cyberengine.store import load
@@ -28,7 +29,7 @@ def compare(cfg,binding,public,custodian,backup,expected,state,*,pending=False,l
                 pending_sequence=len(rows) if pending else None,release='held')
 
 
-def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,receipt,audit_expected):
+def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,receipt,audit_expected,*,grants=None):
     """Match a drained signed queue and assessment history to one exact audit head."""
     if len({public,custodian,auditor})!=3:
         raise ValueError('distinct producer, custody and audit keys required')
@@ -38,6 +39,12 @@ def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,rece
     result=compare(cfg,binding,public,custodian,backup,expected,state,ledger_head=receipt['body']['head'])
     if result['acknowledged_rows']!=history['reports']:
         raise ValueError('unmatched report history')
+    if grants is not None:
+        observer,documents,pin=grants
+        if observer in (public,custodian,auditor):
+            raise ValueError('distinct grant observer key required')
+        result['grant_history']=grant_history.match(cfg,binding,public,observer,documents,pin,
+            backup['body']['entries'],receipt['body']['head'])
     return dict(**result,history=history,customer_acceptance='pending')
 
 
@@ -52,9 +59,16 @@ def main():
     parser.add_argument('--audit-public',type=Path)
     parser.add_argument('--audit-receipt',type=Path)
     parser.add_argument('--audit-expected')
+    parser.add_argument('--grant-public',type=Path)
+    parser.add_argument('--grant-history',type=Path)
+    parser.add_argument('--grant-expected')
     args=parser.parse_args()
     audit=(args.audit_public,args.audit_receipt,args.audit_expected)
     combined=any(value is not None for value in audit)
+    grant=(args.grant_public,args.grant_history,args.grant_expected)
+    requested=any(value is not None for value in grant)
+    if requested and (not combined or not all(grant)):
+        parser.error('grant review requires combined review and all three grant inputs')
     if combined and (args.pending or not all(audit)):
         parser.error('combined review requires a drained journal and all three audit inputs')
     try:
@@ -63,7 +77,12 @@ def main():
                 read_file(args.custodian_public,32),document,args.expected,args.state)
         if combined:
             receipt=json.loads(read_file(args.audit_receipt,4096),object_pairs_hook=unique_keys)
-            result=review_chain(*inputs,read_file(args.audit_public,32),receipt,args.audit_expected)
+            grants=None
+            if requested:
+                grants=(read_file(args.grant_public,32),
+                        json.loads(read_file(args.grant_history,LIMIT),object_pairs_hook=unique_keys),
+                        args.grant_expected)
+            result=review_chain(*inputs,read_file(args.audit_public,32),receipt,args.audit_expected,grants=grants)
         else:
             result=compare(*inputs,pending=args.pending)
     except (InvalidSignature,sqlite3.Error,OSError,ValueError,KeyError,TypeError,

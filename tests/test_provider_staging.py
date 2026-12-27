@@ -199,7 +199,10 @@ class ProviderScope(unittest.TestCase):
         return observe_bound(self.lab,None,self,**(options|changes))
 
     def test_scoped_checks_bracket_producer_and_each_read(self):
-        self.assertEqual(self.collect(),('synthetic',3))
+        trail=[]
+        self.assertEqual(self.collect(trail=trail),('synthetic',3))
+        self.assertEqual(len(set(trail)),3)
+        self.assertTrue(all(len(tag)==64 for tag in trail))
 
     def test_different_scope_or_deadline_stops_before_producer(self):
         for change in [dict(enrollment='0'*64),dict(control='other'),dict(asset='web'),
@@ -227,8 +230,10 @@ class ProviderScope(unittest.TestCase):
                              json=dict(enrollment=self.plan,command='revoke')).raise_for_status()
             return 'discard'
         self.observe = withdraw
+        trail=[]
         with self.assertRaises(PermissionError):
-            self.collect()
+            self.collect(trail=trail)
+        self.assertEqual(trail,[])
 
     def test_skipping_every_provider_check_blocks_export(self):
         self.observe = lambda *args: 'discard'

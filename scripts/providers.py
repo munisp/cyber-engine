@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged
 from scripts.receipt_review import reconcile
 from scripts.review_delivery import review_chain
-from scripts import anchor
+from scripts import anchor,grant_history
 from scripts.signed_intake import deliver
 from scripts import queue_custody as custody
 from hashlib import sha256
@@ -212,26 +212,27 @@ def interrupted_scope(lab,api,actor,report):
                 peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404)
 
 
-def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end):
+def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end,*,trail=None):
     """Require a new scoped HTTPS grant before and after provider work and at each read fence."""
     expected = dict(enrollment=enrollment,bindings=[[control,asset]],expires=collector_end)
-    checks = 0
+    tags = []
 
     def authorized():
-        nonlocal checks
         nonce = secrets.token_hex(32)
         response = lab.client.get(lab.api+'/v1/harbor/assessment-grant',
                                   headers={'Authorization':'Bearer '+token,rb.REQUEST:nonce})
         data,tag = response_data(response,'harbor')
         confirm(response,'harbor','assessment-grant',nonce,None,data,tag)
         require(data==expected and type(data['expires']) is int and now()<collector_end,'collector grant')
-        checks += 1
+        tags.append(tag)
 
     authorized()
     result = service.observe(lab,home,authorized)
-    require(checks>1,'provider did not recheck scope')
+    require(len(tags)>1,'provider did not recheck scope')
     authorized()
-    return result,checks
+    if trail is not None:
+        trail.extend(tags)
+    return result,len(tags)
 
 
 def exercise(lab,home,service,control,asset,expected):
@@ -256,8 +257,9 @@ def exercise(lab,home,service,control,asset,expected):
                                              interval_seconds=300,expires=expiry))
     enrollment = plan['enrollment']
     require(collector_end<expiry,'collector deadline')
+    trail=[]
     (raw,facts),grant_checks = observe_bound(lab,home,service,tokens[actor],enrollment,
-                                             control,asset,collector_end)
+                                             control,asset,collector_end,trail=trail)
     stamp = now()
     report = project(control,asset,raw,stamp,enrollment)
     token = lab.root/'source.token'
@@ -289,6 +291,12 @@ def exercise(lab,home,service,control,asset,expected):
     packet=canonical(json.loads(export.read_bytes())|dict(sequence=1,previous=GENESIS)).encode()
     signature=signer.sign(packet)
     producer=custody.attest(binding,signer,[(packet,signature)])
+    observer=Ed25519PrivateKey.generate()
+    observer_public=observer.public_key().public_bytes_raw()
+    proof=grant_history.attest(load(lab.path),binding,signer.public_key().public_bytes_raw(),
+        observer,1,GENESIS,packet,signature,collector_end,trail)
+    grant_path=lab.root/'grant-history.json'
+    grant_digest=custody.save(grant_path,[proof])
     (inbox/'00000001.sig').write_bytes(signature)
     (inbox/'00000001.json').write_bytes(packet)
     def pending():
@@ -457,15 +465,34 @@ def exercise(lab,home,service,control,asset,expected):
     cfg=load(lab.path)
     auditor=Ed25519PrivateKey.generate()
     receipt=anchor.seal(cfg,'harbor',auditor)
-    chain=review_chain(cfg,binding,public,custodian.public_key().public_bytes_raw(),
+    # All provider packets have been removed. Verify the private trail against
+    # the signed backup and original observation at the same post-withdrawal head.
+    documents=json.loads(grant_path.read_bytes())
+    inputs=(cfg,binding,public,custodian.public_key().public_bytes_raw(),
                        json.loads(archive.read_bytes()),expected_digest,state,
                        auditor.public_key().public_bytes_raw(),receipt,digest(receipt))
+    chain=review_chain(*inputs,grants=(observer_public,documents,grant_digest))
+    require(chain['grant_history']['matched_grants']==grant_checks,'incomplete grant reconciliation')
+    blocked=[]
+    body=documents[0]['body']
+    for label,change in [('missing',dict(tags=trail[:1]+trail[2:])),
+                         ('reordered',dict(tags=trail[::-1])),
+                         ('deadline',dict(deadline=collector_end-1))]:
+        # Even a newly signed copy with a matching archive pin must agree
+        # with the actual tenant ledger.
+        altered=[custody.sign(observer,body|change)]
+        try:
+            review_chain(*inputs,grants=(observer_public,altered,digest(altered)))
+        except grant_history.GrantMismatch:
+            blocked.append(label)
+        else:
+            raise RuntimeError('accepted a changed provider grant history')
     require(chain['matched_rows']==1 and chain['history']==dict(reports=1,
             failures=int(expected=='fail'),unknowns=int(expected=='unknown'),
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     scope_fault=interrupted_scope(lab,api,actor,report)
-    return dict(provider=facts,bound_grants=grant_checks,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
+    return dict(provider=facts,bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),

@@ -65,22 +65,22 @@
         "above_interval": 0,
         "batches": 66,
         "first_batch": 1,
-        "max_ms": 43.3,
-        "p95_ms": 35.81
+        "max_ms": 63.29,
+        "p95_ms": 46.98
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 67,
-        "max_ms": 64.36,
-        "p95_ms": 57.27
+        "max_ms": 142.83,
+        "p95_ms": 78.43
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 134,
-        "max_ms": 79.01,
-        "p95_ms": 67.41
+        "max_ms": 129.64,
+        "p95_ms": 92.34
       }
     ],
     "summit": [
@@ -88,22 +88,22 @@
         "above_interval": 0,
         "batches": 66,
         "first_batch": 1,
-        "max_ms": 42.46,
-        "p95_ms": 35.62
+        "max_ms": 54.05,
+        "p95_ms": 43.46
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 67,
-        "max_ms": 66.49,
-        "p95_ms": 51.97
+        "max_ms": 135.7,
+        "p95_ms": 78.79
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 134,
-        "max_ms": 75.02,
-        "p95_ms": 68.22
+        "max_ms": 129.23,
+        "p95_ms": 86.82
       }
     ]
   },
@@ -113,20 +113,20 @@
       "result": "pass",
       "review_case": false,
       "revoked_grant": 403,
-      "signed_delivery_ms": 727.83
+      "signed_delivery_ms": 1056.78
     },
     "summit": {
       "replay": "duplicate",
       "result": "unknown",
       "review_case": true,
       "revoked_grant": 403,
-      "signed_delivery_ms": 656.25
+      "signed_delivery_ms": 950.16
     }
   },
   "loaded_metrics": {
     "concurrency": 8,
     "cross_tenant_denials": 2,
-    "max_ms": 1668.97,
+    "max_ms": 2184.39,
     "revoked_denials": 2,
     "verified_receipts": {
       "harbor": 8,
@@ -134,7 +134,7 @@
     }
   },
   "missing_or_extra_rows": 0,
-  "p95_batch_ms": 55.94,
+  "p95_batch_ms": 77.02,
   "rejected_mixed_batches": 4,
   "restart_ledger_checks": 4,
   "restart_rows_per_tenant": [

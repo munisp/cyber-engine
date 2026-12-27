@@ -84,6 +84,8 @@ Each adapter now checks a request-specific grant at entry, during its work and b
 
 The aggregate `bound_grants` counts confirmed checks at the provider boundary. Polling can change this count. It cannot measure coverage or prove that an upstream source is trustworthy. The release check requires the two outer confirmations and a minimum number of internal checks derived from the fixed operations in each drill.
 
+Each adapter now records a [signed grant history](signed-queue.md#verify-the-provider-grant-history) before queue publication. Once both enrollments have been withdrawn, the drill compares every recorded grant to the original committed observation, the recovered journal and a separately signed tenant position. It removes the raw packet before review. Three freshly signed control copies omit an interior grant, reverse the order or change the deadline. Each must fail even with a matching document digest. The release check requires the matched count to equal `bound_grants` and all three rejections for each provider. Public results contain only aggregate outcomes.
+
 ### Wazuh Indexer access checks
 
 A disposable issuer signs short-lived certificates for a node, a setup identity, two readers and an unassigned identity. Setup seeds two indexes with the same document ID but different agent IDs and results. No default user database or password is imported. Before reading any assessment evidence the drill checks the reader's mapped role. An administrator's successful health request alone can precede role initialization.

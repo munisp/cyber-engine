@@ -263,3 +263,46 @@ capability view while evidence hashes were stale. After the inventory was
 rebuilt, the complete browser exercise matched the retained report. The
 browser came from the Debian 13 package index verified against signed
 release metadata. No desktop, customer identity or external tenant was used.
+
+### Provider grant reconciliation after withdrawal
+
+The starting revision was `15c76fa901185b9c94f2f9abb8662e19f65b3131`.
+The separate queue recovery drill consumed nine of fifteen adverse reports
+per tenant before restart. Each queue recovered 64 receipts. The synthetic
+financial recovery checks reproduced the Nigeria, Ghana and Senegal results.
+
+The paced run covered 400 batches over 120 seconds. Both tenants recovered
+10,000 events each with no extra or missing rows. Batch p95 was 77.02 ms
+and the slowest batch took 142.83 ms. The separate concurrent metrics reads
+took up to 2,184.39 ms. These timings reflect one shared machine and do
+not establish an availability objective.
+
+The standalone detection and framework runs reproduced the existing
+aggregates. Ten public reference inputs matched their pinned hashes.
+Signals linked 60 of the 61 mapped IDs across the four domains. One
+mapping supplied context only. The 55 D3FEND references are candidates.
+Effectiveness remains unassessed. Falco ingested a Kubernetes audit file
+with one alert and zero workloads.
+
+In the resilience run, PostgreSQL preserved 32 receipts per tenant
+at promotion with a recovery measurement of 252 ms. Kafka verified 36
+records per tenant and measured 13,019 ms to write recovery. Neither drill
+found missing or duplicate records. Keycloak rollover and monitor
+recovery also ran locally.
+
+The four provider drills matched all 192 grant receipts to four original
+observations after withdrawal and queue recovery. MISP Core and Modules
+accounted for 113, OpenCTI for 18, Wazuh Indexer for 12 and the Velero CLI
+for 49. Each rejected all three signed control copies, for 12 rejections
+in total. MISP and Wazuh reported deliberate failures, OpenCTI reported
+a pass and Velero remained unknown. These outcomes describe synthetic
+inputs. The four signing roles were held by one operator.
+
+The combined general service suite remains historical. The available
+scratch space and memory were below its documented lab requirements.
+No Wazuh manager or agent, host workload monitoring, Velero controller
+restore, cross-host failover or customer acceptance was exercised.
+
+The browser exercise reproduced the retained result for five synthetic
+accounts across 16 capabilities. It used the pinned Keycloak distribution
+and Chromium Headless Shell from the signed Debian 13 package index.

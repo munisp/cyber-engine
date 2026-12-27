@@ -191,6 +191,16 @@ test_program_rechecks_assessment_grant (tests.test_frameworks.FrameworkTests.tes
 test_reused_signal_denied_across_multiple_techniques (tests.test_frameworks.FrameworkTests.test_reused_signal_denied_across_multiple_techniques) ... ok
 test_scope_and_clearance_pairing (tests.test_frameworks.FrameworkTests.test_scope_and_clearance_pairing) ... ok
 test_verification_blocks_tampered_clearance (tests.test_frameworks.FrameworkTests.test_verification_blocks_tampered_clearance) ... ok
+test_block_untrusted_producer_or_expired_authority_before_signing (tests.test_grant_history.GrantReview.test_block_untrusted_producer_or_expired_authority_before_signing) ... ok
+test_capture_blocks_stale_grants_changed_plan_and_retroactive_attestation (tests.test_grant_history.GrantReview.test_capture_blocks_stale_grants_changed_plan_and_retroactive_attestation) ... ok
+test_grants_after_original_acceptance_cannot_replace_capture (tests.test_grant_history.GrantReview.test_grants_after_original_acceptance_cannot_replace_capture) ... ok
+test_observer_signature_archive_pin_and_distinct_roles (tests.test_grant_history.GrantReview.test_observer_signature_archive_pin_and_distinct_roles) ... ok
+test_offline_multiple_packets_after_withdrawal_and_expiry (tests.test_grant_history.GrantReview.test_offline_multiple_packets_after_withdrawal_and_expiry) ... ok
+test_other_tenant_receipts_do_not_establish_coverage (tests.test_grant_history.GrantReview.test_other_tenant_receipts_do_not_establish_coverage) ... ok
+test_pause_before_delivery_invalidates_prior_collection_window (tests.test_grant_history.GrantReview.test_pause_before_delivery_invalidates_prior_collection_window) ... ok
+test_private_cli_requires_all_proofs_and_prints_only_summary (tests.test_grant_history.GrantReview.test_private_cli_requires_all_proofs_and_prints_only_summary) ... ok
+test_review_detects_a_commit_between_archive_and_grant_checks (tests.test_grant_history.GrantReview.test_review_detects_a_commit_between_archive_and_grant_checks) ... ok
+test_signed_claims_must_match_original_scope_order_and_clock (tests.test_grant_history.GrantReview.test_signed_claims_must_match_original_scope_order_and_clock) ... ok
 test_concurrent_decisions (tests.test_hold.HoldTests.test_concurrent_decisions) ... ok
 test_config_cannot_assert_acceptance (tests.test_hold.HoldTests.test_config_cannot_assert_acceptance) ... ok
 test_deleted_reviews_detected_after_restart (tests.test_hold.HoldTests.test_deleted_reviews_detected_after_restart) ... ok
@@ -212,6 +222,7 @@ test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test
 test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
 test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
 test_fixture_verdicts_cannot_be_replaced_by_native_verdicts (tests.test_hold.PreflightTests.test_fixture_verdicts_cannot_be_replaced_by_native_verdicts) ... ok
+test_grant_history_must_reconcile_all_provider_checks (tests.test_hold.PreflightTests.test_grant_history_must_reconcile_all_provider_checks) ... ok
 test_incomplete_loopback_or_recovery_claims_fail_review (tests.test_hold.PreflightTests.test_incomplete_loopback_or_recovery_claims_fail_review) ... ok
 test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_evidence_after_rehash) ... ok
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
@@ -562,6 +573,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 562 tests in 71.694s
+Ran 573 tests in 119.886s
 
 OK
