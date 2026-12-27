@@ -520,6 +520,78 @@ class Intake(unittest.TestCase):
                         db.execute('DELETE FROM delivery')
                         db.executemany('INSERT INTO delivery VALUES(?,?,?,?,?,?,?,?)',saved)
 
+    def test_required_scope_stops_before_packet_read_or_reservation(self):
+        from scripts import signed_queue as queue
+        self.issue()
+        marker=self.inbox/'.scope'
+        paths=[]
+        original=queue.read_file
+        def track(path,limit):
+            paths.append(path)
+            return original(path,limit)
+        with patch.object(queue,'read_file',track),patch.object(self.c,'post') as post:
+            for mode in ('missing','foreign','truncated','public','symlink'):
+                with self.subTest(mode=mode):
+                    marker.unlink(missing_ok=True)
+                    if mode=='symlink':
+                        marker.symlink_to(self.pin)
+                    elif mode!='missing':
+                        self.write(marker,b'0'*(63 if mode=='truncated' else 64))
+                        if mode=='public':
+                            marker.chmod(0o644)
+                    with self.assertRaises(queue.ScopeChanged):
+                        step(self.c,self.binding,self.auth,self.pin,self.inbox,self.state,
+                             require_scope=True)
+                    if mode!='missing':
+                        with self.assertRaises(queue.ScopeChanged):
+                            self.send()
+            post.assert_not_called()
+        self.assertFalse(any(p.suffix in ('.json','.sig') for p in paths))
+        self.assertEqual(self.entries(),[])
+        marker.unlink()
+        self.assertEqual(self.send(),dict(state='accepted',sequence=1))
+
+    def test_direct_inbox_cannot_switch_to_marked_during_final_grant(self):
+        from scripts.signed_queue import EvidenceChanged
+        fingerprint=self.issue()
+        marker=self.inbox/'.scope'
+        original=self.c.get
+        def switch(*args,**kwargs):
+            response=original(*args,**kwargs)
+            if (self.state/'journal.id').exists() and self.entries():
+                self.write(marker,custody.scope_id(self.binding,self.pin.read_bytes()).encode())
+            return response
+        with patch.object(self.c,'get',switch),patch.object(self.c,'post') as post:
+            with self.assertRaises(EvidenceChanged):
+                self.send()
+            post.assert_not_called()
+        self.assertEqual(self.entries(),[(fingerprint,None,None)])
+        self.assertEqual(self.send()['state'],'accepted')
+
+    def test_scope_loss_after_server_commit_needs_rebound_retry(self):
+        from scripts.signed_queue import EvidenceChanged,ScopeChanged
+        fingerprint=self.issue()
+        marker=self.inbox/'.scope'
+        expected=custody.scope_id(self.binding,self.pin.read_bytes()).encode()
+        self.write(marker,expected)
+        def deliver():
+            return step(self.c,self.binding,self.auth,self.pin,self.inbox,self.state,require_scope=True)
+        original=self.c.post
+        def detach(*args,**kwargs):
+            response=original(*args,**kwargs)
+            self.assertTrue(response.json()['data']['accepted'])
+            marker.unlink()
+            return response
+        with patch.object(self.c,'post',detach),self.assertRaises(EvidenceChanged):
+            deliver()
+        with self.assertRaises(ScopeChanged):
+            deliver()
+        self.assertEqual(self.entries(),[(fingerprint,None,None)])
+        self.write(marker,expected)
+        self.assertEqual(deliver(),dict(state='duplicate',sequence=1))
+        self.assertEqual(self.entries()[0][2],1)
+        self.assertEqual(deliver(),dict(state='waiting',sequence=2))
+
     def test_replaced_packet_during_final_grant_stops_before_submit(self):
         from scripts.signed_queue import EvidenceChanged
         fingerprint=self.issue()

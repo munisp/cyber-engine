@@ -16,7 +16,11 @@ The recovery drill uses synthetic provider exports. After two API restarts, it s
 
 ## File continuity during submission
 
-The relay checks the packet, signature and pin across verification, reservation and the HTTPS request. It compares device, inode, size and nanosecond change and modification times. It also checks the journal identity and marker under the local writer lock. A new file with identical bytes still interrupts the current attempt. The check after the response uses metadata for producer files and opens no additional report.
+For an inbox managed by the local publisher, start the relay with `--require-scope` on every invocation, including after recovery. Start the publisher first. A missing marker stops this mode even while the relay waits for the next packet. For a direct producer that never creates a marker, omit the flag. Without the flag the relay cannot distinguish a deleted marker between attempts from an intentionally unmarked inbox.
+
+Under the journal lock, after renewing the grant, the relay compares any `.scope` with the digest derived from the configured tenant, enrollment, control, asset, pinned producer key and current policy before opening the next packet. Neither mode ignores a wrong marker. The relay checks the marker's presence and identity along with the packet, signature and pin across verification, reservation and the HTTPS request. It compares device, inode, size and nanosecond change and modification times. It also checks the journal identity and marker under the local writer lock. A new file with identical bytes still interrupts the current attempt. The check after the response uses metadata for producer files and opens no additional report.
+
+If the marker is lost, stop the relay and retain the journal and remaining files. Verify the original binding with the producer and recover the original marker from trusted storage. When retiring a drained inbox, transfer the verified marker to its replacement before restarting. A marker records a binding and cannot authorize intake. Never remove the flag to resume a stopped publisher queue.
 
 A change before submission stops the request. If a response has already arrived, the server may have committed the observation. Stop the affected relay, retain the journal, verify the original signed pair and compare it with the reservation and tenant ledger. Restore only verified evidence under the original binding. A fresh grant is required to retry. A duplicate receipt can complete reconciliation. After withdrawal, use offline review and keep the pending record. Never copy a receipt from a different attempt or reset the cursor.
 
@@ -32,7 +36,7 @@ These point-in-time checks depend on a trusted local filesystem. They cannot exc
 ```sh
 python3 -m scripts.signed_queue harbor "$PLAN" host-configuration app \
   "$LAB/runtime.token" "$LAB/pin" "$LAB/inbox" "$LAB/journal" \
-  --ca "$LAB/tls.pem" --every 30
+  --ca "$LAB/tls.pem" --require-scope --every 30
 ```
 
 The worker checks the grant before opening input, renews after waiting for the journal lock and checks again before submission. The API enforces authorization at commit. The worker checks only the next filename. A gap waits without skipping. An invalid signature, changed binding, denied grant or missing pending file stops delivery. A stale report rejected by the server needs operator review. Never refresh its timestamp to bypass the rejection.

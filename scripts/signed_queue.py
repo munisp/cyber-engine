@@ -198,19 +198,46 @@ def evidence_version(path):
     return info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns
 
 
+def optional_version(path):
+    try:
+        return evidence_version(path)
+    except FileNotFoundError:
+        return None
+
+
+class ScopeChanged(EvidenceChanged):
+    """The publisher's inbox binding is unavailable or inconsistent."""
+
+
+def bind_inbox(inbox,scope,versions,required):
+    # Sample after waiting for the journal lock. Direct producers may lack a
+    # marker, but switching modes mid-attempt also invalidates the sample.
+    marker=inbox/'.scope'
+    try:
+        versions[marker]=optional_version(marker)
+        if versions[marker] is None:
+            if not required:
+                return
+        elif read_file(marker,64)==scope.encode('ascii'):
+            return
+    except (OSError,ValueError):
+        pass
+    raise ScopeChanged('Invalid publisher inbox binding')
+
+
 def confirm_evidence(inbox,versions):
     # Metadata only. A receipt arriving after the grant expires must never
     # authorize a second read of the producer's report.
     try:
         private(inbox)
-        if all(evidence_version(path)==expected for path,expected in versions.items()):
+        if all(optional_version(path)==expected for path,expected in versions.items()):
             return
     except (OSError,ValueError):
         pass
     raise EvidenceChanged('Signed evidence changed during delivery')
 
 
-def step(client,binding,token,pin,inbox,state):
+def step(client,binding,token,pin,inbox,state,*,require_scope=False):
     """Attempt at most one sequence number. Never read ahead or discard a pending entry."""
     tenant,plan,control,asset=binding
     check(re.fullmatch('[a-z][a-z0-9-]{1,39}',tenant) and re.fullmatch('[0-9a-f]{64}',plan)
@@ -248,6 +275,8 @@ def step(client,binding,token,pin,inbox,state):
             check(1<=seq<=99999999)
             # Renew after a possible wait for the database lock and before opening any source.
             grant(client,binding,token)
+            confirm_local()
+            bind_inbox(inbox,scope,versions,require_scope)
             confirm_local()
             path=inbox/f'{seq:08d}.json'
             signature=path.with_suffix('.sig')
@@ -302,6 +331,8 @@ def main():
     parser.add_argument('--ca',type=Path,required=True)
     parser.add_argument('--port',type=int,default=8443)
     parser.add_argument('--every',type=int)
+    parser.add_argument('--require-scope',action='store_true',
+                        help='Require the local publisher scope marker even on an empty inbox')
     opts=parser.parse_args()
     if not 1<=opts.port<=65535 or (opts.every is not None and not 5<=opts.every<=3600):
         parser.error('Invalid port or interval')
@@ -312,13 +343,15 @@ def main():
         failures=0
         while True:
             try:
-                result=step(client,binding,opts.token,opts.pin,opts.inbox,opts.state)
+                result=step(client,binding,opts.token,opts.pin,opts.inbox,opts.state,require_scope=opts.require_scope)
             except (httpx.TransportError,TimeoutError):
                 failures+=1
                 if not opts.every or failures>=5:
                     sys.exit('Delivery unavailable. Resume with the same binding and journal.')
                 time.sleep(min(3600,opts.every*2**failures))
                 continue
+            except ScopeChanged:
+                sys.exit('Inbox binding unavailable or inconsistent. Check publisher scope before retrying.')
             except JournalChanged:
                 sys.exit('Journal changed or predates continuity checks. Stop and verify signed recovery evidence.')
             except (InvalidSignature,httpx.HTTPError,OSError,ValueError,KeyError,TypeError,

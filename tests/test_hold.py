@@ -514,6 +514,8 @@ class PreflightTests(unittest.TestCase):
         for service in ('wazuh','opencti','misp','velero'):
             for field,value in [('replaced_while_pending',[]),('replaced_while_pending',['packet']),
                                 ('replaced_while_pending',['signature','signature']),
+                                ('replaced_while_pending',['signature']),('scope_denials',['missing']),
+                                ('scope_denials',['missing','missing']),
                                 ('journal_rejections',[]),('journal_rejections',['lost_reservation']),
                                 ('seal_denials',[]),('review_denials',['changed_duplicate','lost_database']),
                                 ('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
@@ -563,6 +565,7 @@ class PreflightTests(unittest.TestCase):
             for tenant in ('harbor','summit')
             for field,bad in [('packets',63),('child_exit',74),('retry','accepted'),
                               ('waiting_checked',1),('revoked_before_read',False),
+                              ('restore_denials',[]),('restore_denials',['missing','missing']),
                               ('existing_files_preserved',False),('submitted',True)]])
 
     def test_resealed_offline_review_must_match_the_entire_archive(self):

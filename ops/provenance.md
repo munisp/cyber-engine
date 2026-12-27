@@ -752,3 +752,39 @@ checks matched the tracked reports. Synthetic signal mappings cover 60 of
 61 mapped IDs. The 55 D3FEND IDs are references. Effectiveness remains
 unassessed. General services, cluster audit files, broker recovery, browser
 and financial reports remain historical. Release remains held.
+
+### Publisher scope through relay recovery
+
+This checkpoint follows [680d705](https://github.com/munisp/cyber-engine/commit/680d7056d81a41c5d38a8ae9c0f8a047c8c163e7).
+The ordered relay can require a local publisher marker even when there
+is no packet at the next sequence. Direct producers retain an unmarked
+mode. Neither mode can ignore an inconsistent marker. Marker checks
+sample a trusted local filesystem and convey no independent authority.
+
+The two-tenant HTTPS custody drill retained each original marker while
+retiring the drained files. Both restored queues stopped on a missing
+marker and on the other tenant's marker. Each resumed at sequence 33
+with its own marker and reconciled 64 reports. A separate command-line
+exercise with the marker required blocked two attempts on one queue,
+accepted the peer's report, accepted the first report after recovery
+and returned waiting at sequence two for both queues.
+
+Four individual provider exercises used the pinned distributions in
+separate disposable directories. Velero and Wazuh Indexer started
+as their respective packages became available. MISP and OpenCTI ran
+after dependency preparation. Each service exported one synthetic report.
+The relay rejected missing and mismatched markers before reservation.
+Replacing a signature and then a marker on separate duplicate replies
+left the receipt pending. The next attempt reconciled one observation.
+Two adverse reports and one unknown restore opened review cases.
+The lab used no endpoint agents, Wazuh manager, workloads, backup
+contents or actual restore. Local keys and custody share one operator.
+
+The paced stream shared the staging host with provider exercises.
+The separate detection environment and pinned reference checks reproduced
+the tracked reports. Of 61 mapped identifiers, 60 had synthetic links and
+one was contextual. The 55 D3FEND references are separate. Effectiveness
+remains unassessed. The general services, Falco audit file, broker
+resilience, browser and financial reports are historical. The complete
+service lab exceeds the available scratch and memory budget. Customer
+acceptance is pending and release remains held.

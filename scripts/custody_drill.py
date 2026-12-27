@@ -22,7 +22,7 @@ from scripts.anchor import seal
 from scripts.publish_report import publish
 from scripts.review_backlog import checked_history
 from scripts.review_delivery import compare
-from scripts.signed_queue import GENESIS,JournalChanged,step
+from scripts.signed_queue import GENESIS,JournalChanged,ScopeChanged,step
 
 TENANTS=('harbor','summit')
 HALF=32
@@ -60,7 +60,7 @@ class Source:
         return r.json()['data']
 
     def send(self):
-        return step(self.lab.client,self.binding,self.token,self.pin,self.inbox,self.state)
+        return step(self.lab.client,self.binding,self.token,self.pin,self.inbox,self.state,require_scope=True)
 
     def stage(self,seq,packet,signature):
         raw,sig=self.folder/f'{seq}.json',self.folder/f'{seq}.sig'
@@ -156,11 +156,24 @@ class Source:
         require(decision['acknowledged_rows']==len(self.packets)-int(pending),'checkpoint mismatch')
         return (restored,expected)
 
-    def restore(self,archive):
+    def restore(self,archive,peer_marker):
         self.state.rename(self.folder/'quarantine')
         self.inbox.rename(self.folder/'prior-inputs')
         self.inbox.mkdir(mode=0o700)
         self.state=custody.recover(load(self.lab.path),self.binding,self.public,self.second,*archive,self.folder)
+        marker=self.inbox/'.scope'
+        denied=[]
+        for label in ('missing','peer'):
+            if label=='peer':
+                write_private(marker,peer_marker)
+            try:
+                self.send()
+            except ScopeChanged:
+                denied.append(label)
+            else:
+                raise RuntimeError('restored relay ignored publisher scope')
+        self.publication['restore_denials']=denied
+        (self.folder/'prior-inputs'/'.scope').replace(marker)
         result=self.send()
         require(result==dict(sequence=HALF+1,state='waiting'),'wrong restored cursor')
         return result['sequence']
@@ -353,7 +366,8 @@ def exercise(lab):
             feed.evaluations(stopped=True)
         lab.engine()
         lab.client.base_url=lab.api
-        cursors=[feed.restore(a) for feed,a in zip(feeds,archives,strict=True)]
+        markers=[(feed.inbox/'.scope').read_bytes() for feed in feeds]
+        cursors=[feed.restore(a,peer) for feed,a,peer in zip(feeds,archives,reversed(markers),strict=True)]
     damage=[]
     feeds[0].batch(lambda:damage.append(isolate_damage(feeds[0],feeds[1],archives[0])))
     incident,=damage

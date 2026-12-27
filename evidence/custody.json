@@ -81,6 +81,10 @@
         "child_exit": 75,
         "existing_files_preserved": true,
         "packets": 64,
+        "restore_denials": [
+          "missing",
+          "peer"
+        ],
         "retry": "staged",
         "revoked_before_read": true,
         "waiting_checked": true
@@ -158,6 +162,10 @@
         "child_exit": 76,
         "existing_files_preserved": true,
         "packets": 64,
+        "restore_denials": [
+          "missing",
+          "peer"
+        ],
         "retry": "unchanged",
         "revoked_before_read": true,
         "waiting_checked": false

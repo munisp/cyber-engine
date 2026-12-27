@@ -206,7 +206,8 @@
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [
-          "signature"
+          "signature",
+          "scope"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,
@@ -217,6 +218,10 @@
           "changed_identity"
         ],
         "revoked_before_read": true,
+        "scope_denials": [
+          "missing",
+          "different"
+        ],
         "seal_denials": [
           "lost_reservation",
           "invented_receipt",
@@ -428,7 +433,8 @@
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [
-          "signature"
+          "signature",
+          "scope"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,
@@ -439,6 +445,10 @@
           "changed_identity"
         ],
         "revoked_before_read": true,
+        "scope_denials": [
+          "missing",
+          "different"
+        ],
         "seal_denials": [
           "lost_reservation",
           "invented_receipt",
@@ -658,7 +668,8 @@
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [
-          "signature"
+          "signature",
+          "scope"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,
@@ -669,6 +680,10 @@
           "changed_identity"
         ],
         "revoked_before_read": true,
+        "scope_denials": [
+          "missing",
+          "different"
+        ],
         "seal_denials": [
           "lost_reservation",
           "invented_receipt",
@@ -883,7 +898,8 @@
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [
-          "signature"
+          "signature",
+          "scope"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,
@@ -894,6 +910,10 @@
           "changed_identity"
         ],
         "revoked_before_read": true,
+        "scope_denials": [
+          "missing",
+          "different"
+        ],
         "seal_denials": [
           "lost_reservation",
           "invented_receipt",

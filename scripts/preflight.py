@@ -195,10 +195,11 @@ def check_providers(report):
         damaged=['lost_reservation','invented_receipt',*drained]
         require(queue.get('journal_rejections')==damaged and queue.get('seal_denials')==damaged
                 and queue.get('review_denials')==drained)
-        exact(queue.get('replaced_while_pending'),['signature'])
+        exact(queue.get('replaced_while_pending'),['signature','scope'])
+        exact(queue.get('scope_denials'),['missing','different'])
         exact(queue.get('publication'),dict(blocked_before_visibility=['signature'],retry='staged',
               repeat='unchanged',preserved_pair=True,reservations=0,observations=0))
-        require(set(queue)=={'publication','replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
+        require(set(queue)=={'scope_denials','publication','replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
         stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True,checkpoint_tenants=2,
                      stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
@@ -285,7 +286,8 @@ def check_custody(report):
         history=dict(reports=64,failures=21,unknowns=10,outstanding_adverse=0,latest_referenced=True),
         revoked=True,promoted=False,pending_operations=0,release='held',customer_acceptance='pending',
         rejected=['before_withdrawal','peer_archive','image_digest'])
-    publication=dict(packets=64,existing_files_preserved=True,revoked_before_read=True)
+    publication=dict(packets=64,existing_files_preserved=True,revoked_before_read=True,
+                     restore_denials=['missing','peer'])
     expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
                   journal_damage=dict(tenant='harbor',missing_sequence=16,server_rows=32,peer_rows=64,
                                       delivery_blocked=True,seal_blocked=True),

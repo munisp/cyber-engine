@@ -38,4 +38,5 @@ if __name__=='__main__':
         if client.tenant not in ('harbor','summit'):
             raise ValueError('synthetic tenant required')
         folder=root/client.tenant if options.get('per_tenant') else root
-        step(client,options['binding'],folder/'source.token',folder/'pin',folder/'inbox',folder/'journal')
+        step(client,options['binding'],folder/'source.token',folder/'pin',folder/'inbox',folder/'journal',
+             require_scope=True)
