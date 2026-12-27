@@ -189,18 +189,51 @@ def verified_packet(binding,key,seq,previous,raw,signature):
     return observation,fingerprint
 
 
+class EvidenceChanged(ValueError):
+    """The named evidence no longer matches the files opened for this attempt."""
+
+
+def evidence_version(path):
+    info=path.lstat()
+    return info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns
+
+
+def confirm_evidence(inbox,versions):
+    # Metadata only. A receipt arriving after the grant expires must never
+    # authorize a second read of the producer's report.
+    try:
+        private(inbox)
+        if all(evidence_version(path)==expected for path,expected in versions.items()):
+            return
+    except (OSError,ValueError):
+        pass
+    raise EvidenceChanged('Signed evidence changed during delivery')
+
+
 def step(client,binding,token,pin,inbox,state):
     """Attempt at most one sequence number. Never read ahead or discard a pending entry."""
     tenant,plan,control,asset=binding
     check(re.fullmatch('[a-z][a-z0-9-]{1,39}',tenant) and re.fullmatch('[0-9a-f]{64}',plan)
           and control in SUPPORTED and asset in POLICIES[control]['assets'])
     grant(client,binding,token)
+    versions={pin:evidence_version(pin)}
     public=read_file(pin,32)
     key=Ed25519PublicKey.from_public_bytes(public)
     scope=digest([binding,public.hex(),POLICIES[control]])
     private(inbox)
     check(inbox.resolve()!=state.resolve())
     with closing(connect(state)) as db:
+        journal=state/'delivery.sqlite'
+        marker=state/'journal.id'
+        location=file_version(journal)[:2],file_version(marker)
+
+        def confirm_local():
+            private(state)
+            if (file_version(journal)[:2],file_version(marker))!=location:
+                raise JournalChanged('Journal replaced during delivery')
+            identity(db,marker)
+            confirm_evidence(inbox,versions)
+
         # Serialize selection and reservation. A process can die after the server commits.
         with db:
             db.execute('BEGIN IMMEDIATE')
@@ -215,15 +248,19 @@ def step(client,binding,token,pin,inbox,state):
             check(1<=seq<=99999999)
             # Renew after a possible wait for the database lock and before opening any source.
             grant(client,binding,token)
+            confirm_local()
             path=inbox/f'{seq:08d}.json'
+            signature=path.with_suffix('.sig')
             try:
-                raw=read_file(path,4194304)
+                versions[path]=evidence_version(path)
             except FileNotFoundError:
                 if pending:
                     raise ValueError('Missing pending input') from None
                 return dict(state='waiting',sequence=seq)
-            observation,fingerprint=verified_packet(binding,key,seq,previous,raw,
-                read_file(path.with_suffix('.sig'),64))
+            versions[signature]=evidence_version(signature)
+            raw=read_file(path,4194304)
+            observation,fingerprint=verified_packet(binding,key,seq,previous,raw,read_file(signature,64))
+            confirm_local()
             stamp=observation['observed_at']
             entry=(seq,scope,previous,fingerprint,digest(observation),stamp)
             if pending:
@@ -239,11 +276,16 @@ def step(client,binding,token,pin,inbox,state):
             cursor(db)
             current=db.execute('SELECT * FROM delivery WHERE seq=?',(seq,)).fetchone()
             check(current and current[:6]==entry)
+            confirm_local()
             if current[6] is not None:
                 return dict(state='reconciled',sequence=seq)
             auth=grant(client,binding,token)
             check(read_file(pin,32)==public)
+            confirm_local()
             ack,tag=submit(client,tenant,auth,observation)
+            # If local custody changed while the POST was in flight, keep
+            # the reservation. The API may already have accepted the report.
+            confirm_local()
             db.execute('UPDATE delivery SET receipt=?,duplicate=? WHERE seq=?',(tag,int(ack['duplicate']),seq))
             checkpoint(db,(*entry,tag,int(ack['duplicate'])))
         return dict(state='duplicate' if ack['duplicate'] else 'accepted',sequence=seq)

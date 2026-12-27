@@ -10,7 +10,7 @@ import sys
 from contextlib import closing
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from scripts.signed_queue import step,GENESIS,JournalChanged
+from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged
 from scripts.receipt_review import reconcile
 from scripts.review_delivery import compare,review_chain
 from scripts import anchor,grant_history
@@ -304,9 +304,9 @@ def exercise(lab,home,service,control,asset,expected):
             rows=db.execute('SELECT seq,observation,receipt,duplicate FROM delivery').fetchall()
         require(len(rows)==1 and rows[0][:2]==(1,digest(report)),'local observation digest')
         return rows[0][2:]
-    def resume(journal=None):
+    def resume(journal=None,*,hooks=None):
         with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
-                          trust_env=False,timeout=10) as client:
+                          trust_env=False,timeout=10,event_hooks=hooks) as client:
             return step(client,binding,token,pin,inbox,journal or state)
 
     rejected=[]
@@ -400,6 +400,26 @@ def exercise(lab,home,service,control,asset,expected):
         else:
             check_damage('invented_receipt',
                          "UPDATE delivery SET receipt=lower(hex(zeroblob(32))),duplicate=0 WHERE seq=1",interrupted=True)
+    # On the first retry, replace the signature with an identical file
+    # after the API replies. A valid duplicate alone cannot prove custody.
+    replacements=[]
+    def replace_signature(response):
+        if response.request.method!='POST':
+            return
+        response.read()
+        require(response.status_code==200 and response.json()['data']==dict(accepted=False,duplicate=True),
+                'expected duplicate before signature change')
+        staged=lab.root/'same-signature'
+        staged.write_bytes(signature)
+        staged.chmod(0o600)
+        staged.replace(inbox/'00000001.sig')
+        replacements.append('signature')
+    try:
+        resume(hooks={'response':[replace_signature]})
+    except EvidenceChanged:
+        require(replacements==['signature'] and pending()==(None,None),'lost pending delivery')
+    else:
+        raise RuntimeError('receipt recorded despite signature replacement')
     require(resume()==dict(state='duplicate',sequence=1),'duplicate not reconciled')
     tag,duplicate=pending()
     require(duplicate==1 and tag,'no durable receipt')
@@ -540,7 +560,7 @@ def exercise(lab,home,service,control,asset,expected):
                 revoked_grant=403,revoked_report=404,audit_verified=True,
                 signed_queue=dict(journal_rejections=rejected,seal_denials=seal_denials,
                     review_denials=review_denials,interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
-                    reconciled='duplicate',history_rows=len(stored),receipt_linked=checked==1,
+                    reconciled='duplicate',replaced_while_pending=replacements,history_rows=len(stored),receipt_linked=checked==1,
                     revoked_before_read=True,restored_sequence=next_item['sequence'],
                     restored_receipt=pending()==(tag,1)))
 

@@ -12,7 +12,15 @@ A stale grant stops the relay before it opens the input. A missing, duplicate or
 
 This comparison detects replies delivered to the wrong request. It depends on the authenticated local TLS channel. The response digest is unkeyed and cannot establish authenticity on its own. It does not replace the producer signature, independently held checkpoint or offline audit verification. The nonce is transient. The durable receipt remains the original tenant audit tag.
 
-The recovery drill uses synthetic provider exports. After two API restarts, it substitutes a previously returned MISP confirmation for the OpenCTI confirmation and removes the Velero confirmation after real local API commits. It requires both reservations to remain pending and both retries to reconcile without additional observations.
+The recovery drill uses synthetic provider exports. After two API restarts, it substitutes a previously returned MISP confirmation for the OpenCTI confirmation and removes the Velero confirmation after real local API commits. The drill also moves the Wazuh signature aside after acceptance. All three reservations must remain pending until a verified retry returns a duplicate. Each observation must occur exactly once in the tenant history.
+
+## File continuity during submission
+
+The relay checks the packet, signature and pin across verification, reservation and the HTTPS request. It compares device, inode, size and nanosecond change and modification times. It also checks the journal identity and marker under the local writer lock. A new file with identical bytes still interrupts the current attempt. The check after the response uses metadata for producer files and opens no additional report.
+
+A change before submission stops the request. If a response has already arrived, the server may have committed the observation. Stop the affected relay, retain the journal, verify the original signed pair and compare it with the reservation and tenant ledger. Restore only verified evidence under the original binding. A fresh grant is required to retry. A duplicate receipt can complete reconciliation. After withdrawal, use offline review and keep the pending record. Never copy a receipt from a different attempt or reset the cursor.
+
+These point-in-time checks depend on a trusted local filesystem. They cannot exclude a transient change between checks or establish independent custody.
 
 ## Operator procedure
 

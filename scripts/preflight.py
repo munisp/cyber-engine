@@ -195,7 +195,8 @@ def check_providers(report):
         damaged=['lost_reservation','invented_receipt',*drained]
         require(queue.get('journal_rejections')==damaged and queue.get('seal_denials')==damaged
                 and queue.get('review_denials')==drained)
-        require(set(queue)=={'journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
+        exact(queue.get('replaced_while_pending'),['signature'])
+        require(set(queue)=={'replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
         stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True,checkpoint_tenants=2,
                      stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
@@ -429,7 +430,8 @@ def inspect(files):
               collector_recovery=dict(scope='synthetic exports over local HTTPS',expired_posts=4,
                   committed_before_renewal=0,reconciled=4,revoked=True,
                   rejected_receipts=['other_queue','missing'],
-                  recovered_duplicates=['indicator-lifetime','restore-report'],
+                  missing_signature_pending=['host-configuration'],
+                  recovered_duplicates=['host-configuration','indicator-lifetime','restore-report'],
                   outcomes={'host-configuration':'fail','indicator-lifetime':'pass',
                             'misp-attribute':'unknown','restore-report':'fail'}),
               passive_review=dict(after_restart=True,same_second=True,pending='unknown',

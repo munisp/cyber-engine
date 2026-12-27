@@ -14,7 +14,7 @@ from cyberengine.stage import issue
 from cyberengine.store import canonical, load, now, txn, verify
 from scripts.lab import require
 from scripts.receipt_review import reconcile
-from scripts.signed_queue import GENESIS, review_journal, step
+from scripts.signed_queue import EvidenceChanged, GENESIS, review_journal, step
 
 
 def examples(at):
@@ -111,17 +111,21 @@ def reserve(lab, tenant):
         matched = 0
         rejected, retries = [], []
         # Faults apply only after the real HTTPS API has accepted the packet.
+        # Move one detached signature aside during response processing.
         # Reuse the other intelligence queue's reply header once and remove
-        # another header once. Never alter the server ledger or the signed files.
+        # another header once. Leave the server ledger and signed bytes intact.
         saved = []
-        faults = {'indicator-lifetime':'other_queue','restore-report':'missing'}
+        losses = []
+        faults = {'host-configuration':'signature_missing','indicator-lifetime':'other_queue','restore-report':'missing'}
         def interrupt(response):
             if response.request.method!='POST':
                 return
             response.read()
             require(response.status_code==200 and response.json()['data']['accepted'] is True,
                     'expected first acceptance')
-            if fault=='other_queue':
+            if fault=='signature_missing':
+                signature.rename(held)
+            elif fault=='other_queue':
                 require(len(saved)==1 and saved[0]!=response.headers[RESPONSE],'prior reply')
                 response.headers[RESPONSE]=saved[0]
             elif fault=='missing':
@@ -131,7 +135,9 @@ def reserve(lab, tenant):
 
         with httpx.Client(base_url=lab.api,verify=tls,trust_env=False,timeout=10) as client:
             for args, public, head, source in pending:
-                binding, token, _, _, state = args
+                binding, token, _, inbox, state = args
+                signature = inbox/'00000001.sig'
+                held = inbox/'held.sig'
                 control = binding[2]
                 fault = faults.get(control)
                 token.write_text(issue(lab.path,tenant,source))
@@ -140,12 +146,18 @@ def reserve(lab, tenant):
                     try:
                         result = step(first,*args)
                     except ValueError as exc:
-                        require(fault and str(exc)=='Invalid collector response binding',
-                                'unexpected receipt failure')
+                        if fault=='signature_missing':
+                            require(isinstance(exc,EvidenceChanged) and not signature.exists(),
+                                    'missing signature went unnoticed')
+                            losses.append(control)
+                            held.rename(signature)
+                        else:
+                            require(fault and str(exc)=='Invalid collector response binding',
+                                    'unexpected receipt failure')
+                            rejected.append(fault)
                         with review_journal(state) as db:
                             require(db.execute('SELECT seq,receipt,duplicate FROM delivery').fetchall()
                                     ==[(1,None,None)],'fault advanced the cursor')
-                        rejected.append(fault)
                     else:
                         require(not fault and result==dict(state='accepted',sequence=1),'resume lost')
                 if fault:
@@ -153,7 +165,8 @@ def reserve(lab, tenant):
                     retries.append(control)
                 require(step(client,*args)==dict(state='waiting',sequence=2),'duplicate delivery')
                 matched += reconcile(cfg,binding,public,state,1,head)
-        require(rejected==['other_queue','missing'] and retries==list(faults),'unverified retries')
+        require(losses==['host-configuration'] and rejected==['other_queue','missing']
+                and retries==list(faults),'unverified retries')
         deadline = time.monotonic()+25
         while True:
             status = call('analyst','assessment-status')
@@ -172,6 +185,6 @@ def reserve(lab, tenant):
         require(matched==4,'receipt mismatch')
         return dict(scope='synthetic exports over local HTTPS',expired_posts=len(pending),
                     committed_before_renewal=0,reconciled=matched,outcomes=outcomes,revoked=True,
-                    rejected_receipts=rejected,recovered_duplicates=retries)
+                    missing_signature_pending=losses,rejected_receipts=rejected,recovered_duplicates=retries)
 
     return finish

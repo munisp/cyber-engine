@@ -520,6 +520,95 @@ class Intake(unittest.TestCase):
                         db.execute('DELETE FROM delivery')
                         db.executemany('INSERT INTO delivery VALUES(?,?,?,?,?,?,?,?)',saved)
 
+    def test_replaced_packet_during_final_grant_stops_before_submit(self):
+        from scripts.signed_queue import EvidenceChanged
+        fingerprint=self.issue()
+        path=self.inbox/'00000001.json'
+        original=self.c.get
+        def replace(*args,**kwargs):
+            reply=original(*args,**kwargs)
+            if (self.state/'journal.id').exists() and self.entries():
+                staged=self.inbox/'replacement'
+                self.write(staged,path.read_bytes())
+                staged.replace(path)
+            return reply
+        with patch.object(self.c,'get',replace),patch.object(self.c,'post') as post:
+            with self.assertRaises(EvidenceChanged):
+                self.send()
+            post.assert_not_called()
+        self.assertEqual(self.entries(),[(fingerprint,None,None)])
+        self.assertEqual(self.send()['state'],'accepted')
+
+    def test_signature_removed_after_acceptance_requires_intact_original(self):
+        from scripts.signed_queue import EvidenceChanged
+        fingerprint=self.issue()
+        signature=self.inbox/'00000001.sig'
+        saved=signature.read_bytes()
+        original=self.c.post
+        def detach(*args,**kwargs):
+            reply=original(*args,**kwargs)
+            self.assertTrue(reply.json()['data']['accepted'])
+            signature.unlink()
+            return reply
+        with patch.object(self.c,'post',detach),self.assertRaises(EvidenceChanged):
+            self.send()
+        self.assertEqual(self.entries(),[(fingerprint,None,None)])
+        self.write(signature,b'x'*64)
+        with self.assertRaises(InvalidSignature):
+            self.send()
+        self.assertEqual(self.entries(),[(fingerprint,None,None)])
+        self.write(signature,saved)
+        self.assertEqual(self.send()['state'],'duplicate')
+        self.assertEqual(self.entries()[0][2],1)
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],1)
+
+    def test_lost_local_continuity_never_confirms_server_acceptance(self):
+        from scripts.signed_queue import EvidenceChanged,JournalChanged
+        original=self.c.post
+        for control,change,reason in [('host-configuration','pin',EvidenceChanged),
+                                      ('misp-attribute','marker',JournalChanged),
+                                      ('indicator-lifetime','packet',EvidenceChanged),
+                                      ('restore-report','folder',EvidenceChanged)]:
+            with self.subTest(control=control):
+                self.select(control)
+                fingerprint=self.issue()
+                def replace(*args,**kwargs):
+                    reply=original(*args,**kwargs)
+                    self.assertTrue(reply.json()['data']['accepted'])
+                    if change=='folder':
+                        self.inbox.chmod(0o755)
+                    else:
+                        path={'marker':self.state/'journal.id','packet':self.inbox/'00000001.json',
+                              'pin':self.pin}[change]
+                        staged=path.with_suffix('.stage')
+                        self.write(staged,path.read_bytes())
+                        staged.replace(path)
+                    return reply
+                with patch.object(self.c,'post',replace),self.assertRaises(reason):
+                    self.send()
+                self.assertEqual(self.entries(),[(fingerprint,None,None)])
+                self.inbox.chmod(0o700)
+                self.assertEqual(self.send()['state'],'duplicate')
+                self.assertEqual(self.entries()[0][2],1)
+
+    def test_changed_evidence_then_withdrawal_leaves_pending_and_never_reopens(self):
+        from scripts.signed_queue import EvidenceChanged
+        fingerprint=self.issue()
+        post=self.c.post
+        def retire(*args,**kwargs):
+            result=post(*args,**kwargs)
+            self.assertTrue(result.json()['data']['accepted'])
+            self.pin.unlink()
+            return result
+        with patch.object(self.c,'post',retire),self.assertRaises(EvidenceChanged):
+            self.send()
+        self.act(self.plan,'revoke')
+        with patch('scripts.signed_queue.read_file') as read, self.assertRaises(PermissionError):
+            self.send()
+        read.assert_not_called()
+        self.assertEqual(self.entries(),[(fingerprint,None,None)])
+
     def test_denial_between_reservation_and_submit(self):
         packet=self.issue()
         original=self.c.get

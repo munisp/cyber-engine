@@ -682,3 +682,40 @@ The provider runtime was unavailable and dependency and reference downloads
 were blocked. The stream does not measure host loss, independent custody,
 live monitoring, detection effectiveness or a production latency objective.
 Release and customer acceptance remain pending.
+
+### Delivery continuity during HTTPS acknowledgement
+
+This checkpoint builds on [cce4091](https://github.com/munisp/cyber-engine/commit/cce4091de94480b1baf4c645395c53c2e83c52f2).
+The relay samples the named input files and checks the journal marker
+across reservation and submission. Focused tests change the packet during
+the final grant, remove the signature after acceptance, replace identical
+files, change inbox permissions and withdraw the enrollment before retry.
+Local file metadata cannot establish independent retention.
+
+The synthetic HTTPS exercise expired four collectors and restarted the
+API twice. After renewal, one signature went missing and two replies
+lost their correct confirmations. The relay held three reservations.
+Verified retries produced three duplicates. All four queues reconciled.
+The separate custody exercise checked 64 ordered receipts per tenant.
+One journal stopped at 32 while its peer reached 64.
+
+The provider runs used the four individual exercise functions from the
+provider suite in separate disposable directories, with pinned packages
+verified before extraction. The Velero and Wazuh runs started as their
+dependencies became available. OpenCTI and MISP ran after full provider
+preparation. The same service checks and release validation apply to the
+combined report. All four replaced a signature with an identical file
+during a duplicate reply. The journal stayed pending. Each retry matched
+one stored observation. The two deliberate failures and the unknown
+restore status opened three review cases. Wazuh used the Indexer only.
+Velero used a node-free local control plane with no backup contents or
+controller. No host workloads or customer sources participated.
+
+The two-minute synthetic stream reconciled 20,000 events. Other drills
+shared the host, so timings cannot establish service targets. Pinned public
+references reproduced the catalog. The standalone detection and framework
+reports matched the tracked files. Of 61 mapped identifiers, 60 have
+synthetic signal links. The 55 D3FEND identifiers are references only.
+Effectiveness remains unassessed. The general service, cluster audit-file,
+broker failover, browser and financial reports are historical here.
+Production release remains held and customer acceptance is pending.

@@ -218,7 +218,7 @@
   "metrics": {
     "events": 35,
     "event_bytes": 12992,
-    "p95_seconds": 22,
+    "p95_seconds": 21,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
@@ -268,7 +268,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000227,
+    "restore_seconds": 0.000243,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -299,7 +299,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "e59fb6f51a86fce9c2cee8e9e97d7ca19bf00de179e899acfb238d04c65b6743",
+    "scope_version": "e3a4ca91abedb20ad71d0a919f3ca9b91db593df5a30a0553b4ca28bca941229",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -313,27 +313,27 @@
       "harbor": {
         "verified_receipts": 40,
         "slowest_ms": [
-          84.15,
-          83.42,
-          68.33,
-          64.93,
-          64.47
+          114.29,
+          113.1,
+          112.47,
+          112.37,
+          108.73
         ],
-        "p95_ms": 68.33
+        "p95_ms": 112.47
       },
       "summit": {
         "verified_receipts": 40,
         "slowest_ms": [
-          40.83,
-          37.91,
-          37.59,
-          32.98,
-          23.8
+          79.85,
+          69.93,
+          31.52,
+          29.89,
+          28.46
         ],
-        "p95_ms": 37.59
+        "p95_ms": 31.52
       }
     },
-    "p95_ms": 64.47
+    "p95_ms": 108.73
   },
   "source_recovery": {
     "collector_recovery": {
@@ -348,11 +348,15 @@
         "restore-report": "fail"
       },
       "revoked": true,
+      "missing_signature_pending": [
+        "host-configuration"
+      ],
       "rejected_receipts": [
         "other_queue",
         "missing"
       ],
       "recovered_duplicates": [
+        "host-configuration",
         "indicator-lifetime",
         "restore-report"
       ]

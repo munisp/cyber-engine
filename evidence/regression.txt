@@ -536,6 +536,7 @@ test_signed_event (tests.test_service.Platform.test_signed_event) ... ok
 test_supplier_identity (tests.test_service.Platform.test_supplier_identity) ... ok
 test_all_profiles_and_data_minimization (tests.test_signed_queue.Intake.test_all_profiles_and_data_minimization) ... ok
 test_bound_response_matches_independently_read_audit_record (tests.test_signed_queue.Intake.test_bound_response_matches_independently_read_audit_record) ... ok
+test_changed_evidence_then_withdrawal_leaves_pending_and_never_reopens (tests.test_signed_queue.Intake.test_changed_evidence_then_withdrawal_leaves_pending_and_never_reopens) ... ok
 test_changed_interior_receipt_stops_before_next_input (tests.test_signed_queue.Intake.test_changed_interior_receipt_stops_before_next_input) ... ok
 test_changed_tag_flags_or_duplicate_header_leave_one_pending_row (tests.test_signed_queue.Intake.test_changed_tag_flags_or_duplicate_header_leave_one_pending_row) ... ok
 test_cli_requires_explicit_pending_mode (tests.test_signed_queue.Intake.test_cli_requires_explicit_pending_mode) ... ok
@@ -557,6 +558,7 @@ test_invalid_grants_stop_before_opening_snapshot (tests.test_signed_queue.Intake
 test_invalid_nonce_cannot_commit_or_emit_receipt (tests.test_signed_queue.Intake.test_invalid_nonce_cannot_commit_or_emit_receipt) ... ok
 test_key_rotation_before_submit_requires_new_verification (tests.test_signed_queue.Intake.test_key_rotation_before_submit_requires_new_verification) ... ok
 test_legacy_journal_requires_signed_recovery (tests.test_signed_queue.Intake.test_legacy_journal_requires_signed_recovery) ... ok
+test_lost_local_continuity_never_confirms_server_acceptance (tests.test_signed_queue.Intake.test_lost_local_continuity_never_confirms_server_acceptance) ... ok
 test_lost_pending_reservation_cannot_be_replaced (tests.test_signed_queue.Intake.test_lost_pending_reservation_cannot_be_replaced) ... ok
 test_marker_replacement_during_validation_prevents_signature (tests.test_signed_queue.Intake.test_marker_replacement_during_validation_prevents_signature) ... ok
 test_misbound_or_ambiguous_snapshot_never_reaches_collector (tests.test_signed_queue.Intake.test_misbound_or_ambiguous_snapshot_never_reaches_collector) ... ok
@@ -579,12 +581,14 @@ test_reauthorization_and_key_change (tests.test_signed_queue.Intake.test_reautho
 test_receipt_cannot_confirm_another_observation_with_same_nonce (tests.test_signed_queue.Intake.test_receipt_cannot_confirm_another_observation_with_same_nonce) ... ok
 test_recovery_requires_receipts_and_preserves_prior_state (tests.test_signed_queue.Intake.test_recovery_requires_receipts_and_preserves_prior_state) ... ok
 test_relinked_interior_packet_cannot_be_sealed (tests.test_signed_queue.Intake.test_relinked_interior_packet_cannot_be_sealed) ... ok
+test_replaced_packet_during_final_grant_stops_before_submit (tests.test_signed_queue.Intake.test_replaced_packet_during_final_grant_stops_before_submit) ... ok
 test_replay_of_same_snapshot_requires_fresh_receipt (tests.test_signed_queue.Intake.test_replay_of_same_snapshot_requires_fresh_receipt) ... ok
 test_reserved_tail_needs_live_grant_and_unchanged_packet (tests.test_signed_queue.Intake.test_reserved_tail_needs_live_grant_and_unchanged_packet) ... ok
 test_review_command_after_revocation_has_no_producer_inputs_or_grant (tests.test_signed_queue.Intake.test_review_command_after_revocation_has_no_producer_inputs_or_grant) ... ok
 test_rollback_preserves_guard_and_trigger_removal_blocks (tests.test_signed_queue.Intake.test_rollback_preserves_guard_and_trigger_removal_blocks) ... ok
 test_same_tenant_response_for_other_queue_keeps_packet_pending (tests.test_signed_queue.Intake.test_same_tenant_response_for_other_queue_keeps_packet_pending) ... ok
 test_signature_and_link_protection (tests.test_signed_queue.Intake.test_signature_and_link_protection) ... ok
+test_signature_removed_after_acceptance_requires_intact_original (tests.test_signed_queue.Intake.test_signature_removed_after_acceptance_requires_intact_original) ... ok
 test_signed_wrong_scope_and_shape (tests.test_signed_queue.Intake.test_signed_wrong_scope_and_shape) ... ok
 test_snapshot_profiles_share_exactly_one_observation (tests.test_signed_queue.Intake.test_snapshot_profiles_share_exactly_one_observation) ... ok
 test_snapshot_receipt_rejects_ambiguous_and_unscoped_responses (tests.test_signed_queue.Intake.test_snapshot_receipt_rejects_ambiguous_and_unscoped_responses) ... ok
@@ -631,6 +635,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 631 tests in 105.144s
+Ran 635 tests in 95.591s
 
 OK

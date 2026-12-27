@@ -504,7 +504,9 @@ class PreflightTests(unittest.TestCase):
         name='evidence/providers.json'
         original=self.data[name]
         for service in ('wazuh','opencti','misp','velero'):
-            for field,value in [('journal_rejections',[]),('journal_rejections',['lost_reservation']),
+            for field,value in [('replaced_while_pending',[]),('replaced_while_pending',['packet']),
+                                ('replaced_while_pending',['signature','signature']),
+                                ('journal_rejections',[]),('journal_rejections',['lost_reservation']),
                                 ('seal_denials',[]),('review_denials',['changed_duplicate','lost_database']),
                                 ('child_exit',0),('committed_before_exit',1),('receipt_linked',False),
                                 ('reconciled','accepted'),('history_rows',True),('history_rows',2),
@@ -870,6 +872,9 @@ class PreflightTests(unittest.TestCase):
     def test_recovery_requires_both_receipt_faults_and_correct_retries(self):
         path=['source_recovery','collector_recovery']
         self.assert_evidence_rejected('loopback',[
+            (path+['missing_signature_pending'],[]),
+            (path+['missing_signature_pending'],['indicator-lifetime']),
+            (path+['recovered_duplicates'],['indicator-lifetime','restore-report']),
             (path+['rejected_receipts'],['missing']),
             (path+['recovered_duplicates'],['indicator-lifetime','indicator-lifetime']),
             (path+['recovered_duplicates'],['misp-attribute','restore-report'])])

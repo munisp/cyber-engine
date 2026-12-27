@@ -76,7 +76,7 @@ The bearer API rechecks the subject, role, source and effective deadline after a
 
 On expiration, stop the relay. Keep the signed packet, public key pin and reservation together. If the enrollment, producer key and approved scope remain unchanged, use a renewed local collector identity for the same binding and resume at the reserved sequence. If the enrollment changed, preserve the original for offline review and obtain newly authorized input. Never copy the old observation into a new enrollment.
 
-Run `python -m scripts.source_recovery` in a disposable stage to exercise this sequence. Four synthetic exports use the Wazuh SCA, OpenCTI indicator, MISP attribute and Velero restore formats. The drill delays each HTTPS submission until the synthetic token expires, verifies the pending journal and empty server history, then resumes after two API restarts. It reconciles each accepted receipt, checks the scheduler outcomes and revokes the plan. No upstream provider runs during this drill.
+Run `python -m scripts.source_recovery` in a disposable stage to exercise this sequence. Four synthetic exports use the Wazuh SCA, OpenCTI indicator, MISP attribute and Velero restore formats. The drill delays each HTTPS submission until the synthetic token expires, verifies the pending journal and empty server history, then resumes after two API restarts. After acceptance the drill temporarily removes a detached signature, substitutes a confirmation from a different queue and removes another confirmation. Three reservations remain pending. The drill restores the original signature, retries under fresh grants, reconciles all four receipts, checks the scheduler outcomes and revokes the plan. No upstream provider runs during this drill.
 
 ## Local CLI demonstration
 

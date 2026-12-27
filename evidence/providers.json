@@ -195,6 +195,9 @@
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
+        "replaced_while_pending": [
+          "signature"
+        ],
         "restored_receipt": true,
         "restored_sequence": 2,
         "review_denials": [
@@ -404,6 +407,9 @@
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
+        "replaced_while_pending": [
+          "signature"
+        ],
         "restored_receipt": true,
         "restored_sequence": 2,
         "review_denials": [
@@ -621,6 +627,9 @@
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
+        "replaced_while_pending": [
+          "signature"
+        ],
         "restored_receipt": true,
         "restored_sequence": 2,
         "review_denials": [
@@ -833,6 +842,9 @@
         ],
         "receipt_linked": true,
         "reconciled": "duplicate",
+        "replaced_while_pending": [
+          "signature"
+        ],
         "restored_receipt": true,
         "restored_sequence": 2,
         "review_denials": [
