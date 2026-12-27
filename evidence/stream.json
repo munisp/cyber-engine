@@ -4,6 +4,7 @@
   "clean_restarts": 2,
   "crash_recovery": {
     "authorized_release": true,
+    "checkpoint_tenants": 2,
     "cross_tenant_release": 403,
     "hold_denials": 2,
     "hold_edits_rejected": 2,
@@ -28,9 +29,20 @@
       }
     },
     "source_edits_rejected": 6,
+    "stale_exit": 3,
     "termination": "after_ack"
   },
-  "duration_seconds": 120.0,
+  "duration_seconds": 120.02,
+  "guarded_restarts": [
+    {
+      "checkpoint_tenants": 2,
+      "stale_exit": null
+    },
+    {
+      "checkpoint_tenants": 2,
+      "stale_exit": 3
+    }
+  ],
   "interval_ms": 600,
   "latency_windows": {
     "harbor": [
@@ -38,22 +50,22 @@
         "above_interval": 0,
         "batches": 66,
         "first_batch": 1,
-        "max_ms": 63.57,
-        "p95_ms": 44.62
+        "max_ms": 133.09,
+        "p95_ms": 81.34
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 67,
-        "max_ms": 78.55,
-        "p95_ms": 53.02
+        "max_ms": 211.85,
+        "p95_ms": 190.47
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 134,
-        "max_ms": 114.35,
-        "p95_ms": 97.63
+        "max_ms": 206.32,
+        "p95_ms": 164.68
       }
     ],
     "summit": [
@@ -61,22 +73,22 @@
         "above_interval": 0,
         "batches": 66,
         "first_batch": 1,
-        "max_ms": 63.36,
-        "p95_ms": 44.82
+        "max_ms": 143.97,
+        "p95_ms": 93.33
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 67,
-        "max_ms": 76.06,
-        "p95_ms": 54.22
+        "max_ms": 217.78,
+        "p95_ms": 178.68
       },
       {
         "above_interval": 0,
         "batches": 67,
         "first_batch": 134,
-        "max_ms": 110.26,
-        "p95_ms": 87.66
+        "max_ms": 169.22,
+        "p95_ms": 163.51
       }
     ]
   },
@@ -86,20 +98,20 @@
       "result": "pass",
       "review_case": false,
       "revoked_grant": 403,
-      "signed_delivery_ms": 802.63
+      "signed_delivery_ms": 2189.4
     },
     "summit": {
       "replay": "duplicate",
       "result": "unknown",
       "review_case": true,
       "revoked_grant": 403,
-      "signed_delivery_ms": 775.73
+      "signed_delivery_ms": 1361.89
     }
   },
   "loaded_metrics": {
     "concurrency": 8,
     "cross_tenant_denials": 2,
-    "max_ms": 2141.33,
+    "max_ms": 3204.29,
     "revoked_denials": 2,
     "verified_receipts": {
       "harbor": 8,
@@ -107,7 +119,7 @@
     }
   },
   "missing_or_extra_rows": 0,
-  "p95_batch_ms": 70.01,
+  "p95_batch_ms": 161.52,
   "rejected_mixed_batches": 4,
   "restart_ledger_checks": 4,
   "restart_rows_per_tenant": [

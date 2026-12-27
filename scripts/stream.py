@@ -65,11 +65,14 @@ def prepare(lab,tenant,batches):
     return path,producer.public_key(),digest(packet)
 
 
-def crash_recovery(lab,call,senders):
+def crash_recovery(lab,call,senders,previous):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
     require(call('harbor','custodian','hold',enabled)==dict(hold=True),'hold not set')
+    # Capture the committed positions before interruption, separately from
+    # the post-stop reconciliation and encrypted recovery checks below.
+    proofs=lab.checkpoints()
     child=lab.jobs['engine']
     child.kill()
     require(child.wait(15)==-signal.SIGKILL,'API not interrupted')
@@ -114,7 +117,8 @@ def crash_recovery(lab,call,senders):
                 finally:
                     db.rollback()
             require(verify(db,cfg,tenant)==head,'quarantine rollback')
-    lab.engine()
+    stale_exit=lab.reject_restart(previous)
+    checked=lab.engine(proofs)
     unchanged=dict(pruned=0,retained_case_evidence=True)
     call('harbor','custodian','expire',enabled,409)
     require(call('summit','custodian','expire',enabled)==unchanged,'hold crossed tenants')
@@ -122,7 +126,7 @@ def crash_recovery(lab,call,senders):
     call('harbor','custodian','expire',enabled,409)
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
-    return dict(termination='after_ack',sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
+    return dict(termination='after_ack',checkpoint_tenants=checked,stale_exit=stale_exit,sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
                 source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True)
 
@@ -250,6 +254,8 @@ def exercise(lab):
 
     timings = {t:[] for t in TENANTS}
     restart_rows=[]
+    guarded=[]
+    previous=None
     rejected=0
     resumed_ledgers=0
     started = time.monotonic()
@@ -257,7 +263,11 @@ def exercise(lab):
         for n in range(ROUNDS):
             if n in RESTARTS:
                 lab.stop('engine')
-                lab.engine()
+                stale_exit=lab.reject_restart(previous) if previous else None
+                previous=lab.checkpoints()
+                lab.cfg['require_restart_checkpoints']=True
+                checked=lab.engine(previous)
+                guarded.append(dict(checkpoint_tenants=checked,stale_exit=stale_exit))
                 for t in TENANTS:
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
                     require(call(t,'custodian','audit')['head'],'audit after restart')
@@ -272,7 +282,7 @@ def exercise(lab):
                 timings[t].append(future.result())
             time.sleep(max(0,started+(n+1)*INTERVAL_MS/1000-time.monotonic()))
     seconds = time.monotonic()-started
-    recovery = crash_recovery(lab,call,senders)
+    recovery = crash_recovery(lab,call,senders,previous)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)
@@ -286,7 +296,7 @@ def exercise(lab):
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
     return dict(loaded_metrics=loaded_metrics(lab,tokens),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**latency_summary(timings),
         rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),
-        clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
+        guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
         restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)
 

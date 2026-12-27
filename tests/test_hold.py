@@ -542,6 +542,19 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_restart_evidence_requires_two_heads_and_observed_denials(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'signed_queue','interruptions',index,field],bad)
+            for provider in ('misp','opencti','wazuh','velero')
+            for index,field,bad in [(0,'checkpoint_tenants',1),(1,'checkpoint_tenants',2.0),
+                                    (0,'stale_exit',3),(1,'stale_exit',None),(1,'stale_exit',0)]])
+        self.assert_evidence_rejected('stream',[
+            (['guarded_restarts',0,'checkpoint_tenants'],True),
+            (['guarded_restarts',1,'stale_exit'],3.0),
+            (['guarded_restarts'],[]),
+            (['crash_recovery','checkpoint_tenants'],1),
+            (['crash_recovery','stale_exit'],0)])
+
     def test_interruption_evidence_cannot_swap_delivery_states(self):
         from scripts.preflight import inspect
         for kind in ('providers','custody'):

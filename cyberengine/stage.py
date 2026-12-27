@@ -82,11 +82,17 @@ def issue(path, t, user, minutes=10, **changes):
     claims.update(changes)
     return jwt.encode(claims, (cfg['_root'] / 'issuer' / 'signing.key').read_bytes(), algorithm='RS256')
 
-def serve(path, port):
+def serve(path, port, *, checkpoints=None):
     from .api import create
     import uvicorn
     root = Path(path).resolve().parent
-    uvicorn.run(create(path),host='127.0.0.1',port=port,access_log=False,proxy_headers=False,server_header=False,
+    from .checkpoints import RestartDenied
+    try:
+        app = create(path, checkpoints=checkpoints)
+    except RestartDenied:
+        print('Restart blocked by audit checkpoint.', file=sys.stderr)
+        raise SystemExit(3) from None
+    uvicorn.run(app,host='127.0.0.1',port=port,access_log=False,proxy_headers=False,server_header=False,
         ssl_certfile=str(root/'tls.pem'),ssl_keyfile=str(root/'tls.key'),limit_concurrency=48,timeout_keep_alive=5)
 if __name__=='__main__':
     import argparse
@@ -97,12 +103,16 @@ if __name__=='__main__':
     p.add_argument('--tenant', default='harbor')
     p.add_argument('--subject', default='analyst')
     p.add_argument('--out', type=Path)
+    p.add_argument('--checkpoint', action='append', nargs=4,
+                   metavar=('TENANT','PUBLIC_KEY','RECEIPT','EXPECTED_DIGEST'))
     a = p.parse_args()
+    if a.checkpoint and a.command != 'serve':
+        p.error('checkpoints apply only to serve')
     os.umask(0o077)
     if a.command == 'init':
         bootstrap(a.directory)
     if a.command == 'serve':
-        serve(a.directory / 'config.json', a.port)
+        serve(a.directory / 'config.json', a.port, checkpoints=a.checkpoint)
     if a.command=='token':
         if not a.out or a.out.suffix != '.token':
             p.error('supply a new .token output path')

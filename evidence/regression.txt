@@ -238,6 +238,7 @@ test_resealed_provider_checks_require_internal_authorization (tests.test_hold.Pr
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
+test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
@@ -391,6 +392,12 @@ test_partition_geometry_survives_leader_change (tests.test_resilience.TopologyCo
 test_registration_requires_the_original_cluster_and_bound_endpoints (tests.test_resilience.TopologyContracts.test_registration_requires_the_original_cluster_and_bound_endpoints) ... ok
 test_setup_never_adopts_existing_topics_or_retries_permanent_errors (tests.test_resilience.TopologyContracts.test_setup_never_adopts_existing_topics_or_retries_permanent_errors) ... ok
 test_topic_setup_after_ambiguous_ack_uses_only_missing_names (tests.test_resilience.TopologyContracts.test_topic_setup_after_ambiguous_ack_uses_only_missing_names) ... ok
+test_full_history_is_checked_even_when_signed_tag_survives (tests.test_restart.GuardedRestart.test_full_history_is_checked_even_when_signed_tag_survives) ... ok
+test_missing_database_cannot_trigger_fresh_bootstrap (tests.test_restart.GuardedRestart.test_missing_database_cannot_trigger_fresh_bootstrap) ... ok
+test_receipt_encoding_scope_and_signature_checked_before_start (tests.test_restart.GuardedRestart.test_receipt_encoding_scope_and_signature_checked_before_start) ... ok
+test_required_set_is_exact_and_pins_cannot_be_substituted (tests.test_restart.GuardedRestart.test_required_set_is_exact_and_pins_cannot_be_substituted) ... ok
+test_rollback_and_divergence_block_only_changed_store_after_start (tests.test_restart.GuardedRestart.test_rollback_and_divergence_block_only_changed_store_after_start) ... ok
+test_unanchored_append_allowed_offline_but_blocks_restart (tests.test_restart.GuardedRestart.test_unanchored_append_allowed_offline_but_blocks_restart) ... ok
 test_active_and_paused_snapshots_block_even_with_matching_signatures (tests.test_restore_delivery.Recovery.test_active_and_paused_snapshots_block_even_with_matching_signatures) ... ok
 test_before_withdrawal_and_incomplete_journal (tests.test_restore_delivery.Recovery.test_before_withdrawal_and_incomplete_journal) ... ok
 test_independent_digests_key_scope_and_private_image (tests.test_restore_delivery.Recovery.test_independent_digests_key_scope_and_private_image) ... ok
@@ -537,6 +544,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 537 tests in 87.601s
+Ran 544 tests in 153.291s
 
 OK

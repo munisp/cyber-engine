@@ -341,6 +341,7 @@ def exercise(lab,home,service,control,asset,expected):
     custodian=Ed25519PrivateKey.generate()
     public=signer.public_key().public_bytes_raw()
     interruptions=[]
+    previous=None
     for code,status in ((73,'reserved'),(74,'committed')):
         crash=subprocess.run([sys.executable,'-m','scripts.queue_interruption'],
             input=json.dumps(dict(root=str(lab.root),binding=binding,port=lab.api.split(':')[-1],
@@ -362,9 +363,11 @@ def exercise(lab,home,service,control,asset,expected):
             json.loads(path.read_bytes()),trusted,lab.root,pending=True)
         restored.rename(state)
         require(pending()==(None,None),'receipt invented during recovery')
+        stale_exit = lab.reject_restart(previous) if previous else None
+        previous = lab.checkpoints()
+        checked = lab.engine(previous)
         interruptions.append(dict(child_exit=crash.returncode,server=mark['status'],history_rows=count,
-                                  pending_preserved=True))
-        lab.engine()
+                                  pending_preserved=True,checkpoint_tenants=checked,stale_exit=stale_exit))
         if status=='reserved':
             check_damage('lost_reservation','DELETE FROM delivery WHERE seq=1',interrupted=True)
         else:

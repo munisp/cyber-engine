@@ -99,6 +99,24 @@ python3 -m scripts.anchor confirm "$LAB/config.json" harbor "$PUBLIC_PIN" "$RECE
 
 Retain the digest printed by seal separately from the receipt and database. Use that value as HELD_DIGEST. Confirmation verifies the signature, scope, database chain and the exact tag at the signed sequence. Additional audit entries appear as unanchored until the next checkpoint. Older receipts, a shorter chain and a divergent prefix fail when checked against the latest trusted digest. This relies on custody of the latest digest outside the rollback domain. Local copies alone cannot prove that custody.
 
+## Guarded API restart
+
+Use this mode on an existing disposable store. First stop the API, assessment worker and other writers. Retain an independently verified checkpoint for **each** configured tenant using the procedure above. Compare a new checkpoint to the previously retained position and reconcile outstanding delivery receipts before trusting it. Signing an unexplained recovery copy after a loss cannot establish which writes were acknowledged.
+
+Set the top-level JSON property `require_restart_checkpoints` to `true` in the existing private staging configuration. Keep the launch policy, public keys and expected digests under separate external control. The two sample tenants need separate receipt files. Keys are raw Ed25519 public keys. Use owner-only files and pass each digest from the custodian's record.
+
+```sh
+python3 -m cyberengine.stage serve "$LAB" --port 8443 \
+  --checkpoint harbor "$HARBOR_PUBLIC" "$HARBOR_RECEIPT" "$HARBOR_DIGEST" \
+  --checkpoint summit "$SUMMIT_PUBLIC" "$SUMMIT_RECEIPT" "$SUMMIT_DIGEST"
+```
+
+The first checkpoint argument also selects guarded mode. It requires exactly one entry per tenant. Only a fully verified ledger with the same scope, sequence and head can start. The offline confirmation command can report an unanchored suffix. The serving command refuses that suffix, including valid newer writes. A checkpoint refusal exits with code 3 before initialization, HTTP service or recurring assessment. Preserve the database and journal together. Reconcile the discrepancy before retrying. Never disable the requirement to clear a refusal.
+
+Once running, every tenant transaction checks that the tag at the startup sequence still matches. The API allows later appends. A missing or changed startup position stops access to that store while its peer can continue. This check covers the signed position only. Existing operation-specific verification still applies. Protect later commits with fresh checkpoints and independent sender records. Checkpoints have no automatic rotation or independent time authority. Rolling back both the trusted inputs and the store together is outside this protection.
+
+The ordinary bootstrap path remains available for new synthetic stages. A lab operator can edit the local configuration and holds all test keys. This exercise cannot establish separation of duties or immutable custody.
+
 ## Review packets
 
 Use the [two-person review procedure](release-hold.md) first. An examined gate can be exported as a minimized staging document. Its canonical bytes include the pending decision, gate, tenant alias, revision, expiry and hashes of the scope and checkpoint. No contact lists, real agreements, reports or signing keys belong in the document.

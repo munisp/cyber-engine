@@ -307,7 +307,7 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         return stakeholders.handle(db,cfg,t,who,role,token,op,x)
     raise HTTPException(404, 'unknown operation')
 
-def create(path):
+def create(path, *, checkpoints=None):
     cfg = load(path)
     check(cfg['mode'] == 'isolated' and all(s.get('acceptance')=='pending' for s in cfg['tenants'].values()))
     cfg['_pub'] = (cfg['_root'] / 'issuer.pub').read_bytes()
@@ -315,14 +315,17 @@ def create(path):
     cfg['_kev'] = set(kev['ids'])
     cfg['_version'] = kev['catalogVersion']
     check(len(cfg['_kev']) == kev['count'])
-    init(cfg)
-    for t in cfg['tenants']:
-        with txn(cfg,t) as db:
-            if not db.execute('SELECT 1 FROM gap LIMIT 1').fetchone():
-                seed_gaps(db)
-                audit(db,cfg,t,'system','task_register',digest([tuple(r) for r in db.execute('SELECT task,body FROM gap ORDER BY task')]))
-        with txn(cfg,t) as db:
-            db.executescript(scans.DDL)
+    from .checkpoints import authorize_restart
+    authorize_restart(cfg, checkpoints)
+    if '_restart_heads' not in cfg:
+        init(cfg)
+        for t in cfg['tenants']:
+            with txn(cfg,t) as db:
+                if not db.execute('SELECT 1 FROM gap LIMIT 1').fetchone():
+                    seed_gaps(db)
+                    audit(db,cfg,t,'system','task_register',digest([tuple(r) for r in db.execute('SELECT task,body FROM gap ORDER BY task')]))
+            with txn(cfg,t) as db:
+                db.executescript(scans.DDL)
     cfg['_scheduler'] = {}
     cfg['_source_prefixes'] = {}
 
@@ -395,7 +398,10 @@ def create(path):
         return r
     @app.get('/healthz')
     def ready():
-        return {'mode': 'isolated', 'status': 'running'}
+        status = {'mode': 'isolated', 'status': 'running'}
+        if '_restart_heads' in cfg:
+            status['checkpoint_tenants'] = len(cfg['_restart_heads'])
+        return status
     @app.api_route('/v1/{tenant}/{op}',methods=['GET','POST'])
     async def route(request: Request, tenant: str, op: str):
         check(op in ACCESS, 404)

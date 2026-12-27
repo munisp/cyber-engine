@@ -67,11 +67,12 @@ def check_stream(report):
         exact(row,dict(replay='duplicate',result=verdict,review_case=verdict=='unknown',revoked_grant=403))
     histories={t:dict(matched_batches=200,matched_events=10000,release='held',
                       customer_acceptance='pending') for t in ('summit','harbor')}
-    recovery=dict(termination='after_ack',sender_history=histories,recovered=dict(harbor=10000,summit=10000),
+    recovery=dict(termination='after_ack',checkpoint_tenants=2,stale_exit=3,sender_history=histories,recovered=dict(harbor=10000,summit=10000),
                   offline_deletions_rejected=2,source_edits_rejected=6,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
+                         guarded_restarts=[dict(checkpoint_tenants=2,stale_exit=x) for x in (None,3)],
                          clean_restarts=2,restart_rows_per_tenant=[3300,6650],restart_ledger_checks=4,
                          rejected_mixed_batches=4,tenant_denials=2)
     require(json.dumps(stream,sort_keys=True)==json.dumps(expected_stream,sort_keys=True))
@@ -187,8 +188,8 @@ def check_providers(report):
                 and queue.get('review_denials')==drained)
         require(set(queue)=={'journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
-        stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True),
-                dict(child_exit=74,server='committed',history_rows=1,pending_preserved=True)]
+        stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True,checkpoint_tenants=2,stale_exit=None),
+                dict(child_exit=74,server='committed',history_rows=1,pending_preserved=True,checkpoint_tenants=2,stale_exit=3)]
         require(json.dumps(queue['interruptions'],sort_keys=True)==json.dumps(stages,sort_keys=True))
         require(queue['restored_receipt'] is True and type(queue['restored_sequence']) is int
                 and queue['restored_sequence']==2)

@@ -119,16 +119,20 @@
         "history_rows": 1,
         "interruptions": [
           {
+            "checkpoint_tenants": 2,
             "child_exit": 73,
             "history_rows": 0,
             "pending_preserved": true,
-            "server": "reserved"
+            "server": "reserved",
+            "stale_exit": null
           },
           {
+            "checkpoint_tenants": 2,
             "child_exit": 74,
             "history_rows": 1,
             "pending_preserved": true,
-            "server": "committed"
+            "server": "committed",
+            "stale_exit": 3
           }
         ],
         "journal_rejections": [
@@ -274,16 +278,20 @@
         "history_rows": 1,
         "interruptions": [
           {
+            "checkpoint_tenants": 2,
             "child_exit": 73,
             "history_rows": 0,
             "pending_preserved": true,
-            "server": "reserved"
+            "server": "reserved",
+            "stale_exit": null
           },
           {
+            "checkpoint_tenants": 2,
             "child_exit": 74,
             "history_rows": 1,
             "pending_preserved": true,
-            "server": "committed"
+            "server": "committed",
+            "stale_exit": 3
           }
         ],
         "journal_rejections": [
@@ -422,16 +430,20 @@
         "history_rows": 1,
         "interruptions": [
           {
+            "checkpoint_tenants": 2,
             "child_exit": 73,
             "history_rows": 0,
             "pending_preserved": true,
-            "server": "reserved"
+            "server": "reserved",
+            "stale_exit": null
           },
           {
+            "checkpoint_tenants": 2,
             "child_exit": 74,
             "history_rows": 1,
             "pending_preserved": true,
-            "server": "committed"
+            "server": "committed",
+            "stale_exit": 3
           }
         ],
         "journal_rejections": [
@@ -572,16 +584,20 @@
         "history_rows": 1,
         "interruptions": [
           {
+            "checkpoint_tenants": 2,
             "child_exit": 73,
             "history_rows": 0,
             "pending_preserved": true,
-            "server": "reserved"
+            "server": "reserved",
+            "stale_exit": null
           },
           {
+            "checkpoint_tenants": 2,
             "child_exit": 74,
             "history_rows": 1,
             "pending_preserved": true,
-            "server": "committed"
+            "server": "committed",
+            "stale_exit": 3
           }
         ],
         "journal_rejections": [

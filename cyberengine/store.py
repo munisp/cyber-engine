@@ -84,6 +84,12 @@ def txn(cfg, t, write=True):
         db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
         if [tuple(r) for r in db.execute('SELECT * FROM meta')] != [(t, 1)]:
             raise PermissionError()
+        # A guarded API must never resume on a store missing its signed position.
+        if '_restart_heads' in cfg:
+            seq, expected = cfg['_restart_heads'][t]
+            row = db.execute('SELECT tag FROM audit WHERE seq=?', (seq,)).fetchone()
+            if not row or row[0] != expected:
+                raise ValueError('restart checkpoint mismatch')
         yield db
         db.commit()
     except BaseException:

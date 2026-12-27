@@ -228,9 +228,48 @@ group.initial.rebalance.delay.ms=0
         with socket.create_connection((host,int(p)),timeout=1):
             return True
 
-    def engine(self):
+    def checkpoints(self):
+        """Simulate a custodian retaining independent inputs outside each store."""
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cyberengine.checkpoints import seal
+        from cyberengine.stage import write_private
+        from cyberengine.store import digest,load
+        cfg = load(self.path)
+        if not hasattr(self,'witnesses'):
+            self.witnesses = {t:Ed25519PrivateKey.generate() for t in cfg['tenants']}
+        folder = self.root / uuid.uuid4().hex
+        folder.mkdir(mode=0o700)
+        proofs = []
+        for t,key in self.witnesses.items():
+            public,receipt = folder/(t+'.pub'),folder/(t+'.receipt')
+            doc = seal(cfg,t,key)
+            write_private(public,key.public_key().public_bytes_raw())
+            write_private(receipt,canonical(doc).encode())
+            proofs.append((t,public,receipt,digest(doc)))
+        return proofs
+
+    def engine_command(self, endpoint, checkpoints):
+        cmd = [sys.executable,'-m','cyberengine.stage','serve',self.path.parent,
+               '--port',endpoint.split(':')[-1]]
+        for proof in checkpoints:
+            cmd.extend(['--checkpoint',*proof])
+        return cmd
+
+    def reject_restart(self, checkpoints):
+        require('engine' not in self.jobs,'API still running')
+        result = subprocess.run(self.engine_command(address(),checkpoints),cwd=BASE,
+                                env=self.env,capture_output=True,timeout=45)
+        require(result.returncode==3 and result.stderr.endswith(b'Restart blocked by audit checkpoint.\n'),
+                'expected a checkpoint refusal before serving')
+        return result.returncode
+
+    def engine(self, checkpoints=()):
         self.path.write_text(canonical(self.cfg))
         self.api = 'https://'+address()
-        self.start('engine',[sys.executable,'-m','cyberengine.stage','serve',self.path.parent,
-                   '--port',self.api.split(':')[-1]],PYTHONPATH=str(BASE)+os.pathsep+self.env.get('PYTHONPATH',''))
+        self.start('engine',self.engine_command(self.api,checkpoints),
+                   PYTHONPATH=str(BASE)+os.pathsep+self.env.get('PYTHONPATH',''))
         self.ready('engine',lambda:self.client.get(self.api+'/healthz').is_success)
+        if checkpoints:
+            count = self.client.get(self.api+'/healthz').json()['checkpoint_tenants']
+            require(count==len(self.cfg['tenants']),'incomplete guarded startup')
+            return count

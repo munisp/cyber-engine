@@ -145,3 +145,35 @@ wheels. Require a successful four-service run and byte comparison with
 The MISP Core and Modules, OpenCTI, Wazuh Indexer and Velero CLI checks
 use synthetic records. The Wazuh manager, endpoint agents, managed feeds
 and a controller-driven Velero restore remain outside this evidence.
+
+### Guarded tenant restart
+
+The baseline is `cf62e893bb004d731d009c25983628139e3de9ab`. The stream drill
+checked two signed positions at each of two clean restarts and once after
+forced termination. The service rejected two earlier checkpoint sets before
+listening. After the hold was acknowledged, the lab captured the signed
+positions before stopping the process. The separate post-stop reconciliation
+matched 200 batches per tenant. The signing keys and simulated custodian
+were under the same operator.
+
+The 400 requests took 120.02 seconds including clean restarts. The pooled
+batch p95 was 161.52 ms, up from the historical 70.01 ms. The slowest batch
+took 217.78 ms. This shared host also ran dependency preparation and other
+local checks. These measurements cannot isolate the cost of the additional
+transaction check or demonstrate sustained production capacity.
+
+Both custody journals recovered 64 receipts. Each had ten adverse reports
+processed and five pending at restart. The synthetic financial recovery,
+Kubernetes audit-file and standalone detection results matched the earlier
+aggregates. The general service, resilience, browser and framework reports
+remain historical. No host workload monitoring or controller-driven restore
+was involved.
+
+The reduced native provider environment used 12 pinned runtime inputs,
+54 provider distributions and two sets of hashed wheels. The local MISP
+Core and Modules, OpenCTI, Wazuh Indexer and Velero CLI drills completed
+eight guarded API restarts and four refusals of the earlier valid set.
+Each guarded restart verified both tenants. The 192 grant checks included
+repeated confirmations around reads. The observations were two expected
+failures, one pass and an unknown restore outcome. The pending Velero
+object was read through the CLI. The Wazuh manager and agents were not run.
