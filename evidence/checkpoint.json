@@ -1,6 +1,6 @@
 {
   "evidence_sha256": {
-    "evidence/acceptance.csv": "50ce0f6e94d385b16561eac73ce29d321df5d6c27ebb5528582e3947c7cfbfc5",
+    "evidence/acceptance.csv": "8ed9db3788bb1df49a8240300fecf1048fd5ebef1d7a10523d5c8a56f5a8b0b7",
     "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
     "evidence/custody.json": "58b817b0f48c83db5b399272bde7b892b871073c8c440f406c77a36b6d8e90ac",
     "evidence/desk.json": "783a46827ca3dc49c2641a3f1577f3578ec0dece206e7e0a15942508a6d3d649",
@@ -8,17 +8,17 @@
     "evidence/financial.json": "9cc598994c80ba3c9911d91c54f824692906121bd922b97684b207d2177cece0",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "cf991388f0fadf8814e04eeb0896977bb0713ec98279587b9a7b9d354b138d84",
+    "evidence/loopback.json": "6761ec833b45bcdab54fd77b16b0dbfbea78ce07cce68b47a63168e8209d6ddf",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
-    "evidence/providers.json": "4ad65a5ac23fcb362f3a5dfa97a2e0076e3b65b97ec1192b5afdc660abb64d80",
-    "evidence/regression.txt": "b78fb9ce0d504013170711d12d1d36e00b949542478612a99fdbb706899a9f5e",
+    "evidence/providers.json": "ba7496c372de89181dbbddab6a0d4d946be01915879ad38c63a48af9aa6bfd89",
+    "evidence/regression.txt": "a3fb5e4026601b6f469ab22fa3267a93412c1c4e6fbef6a1a7403d43eade012c",
     "evidence/resilience.json": "ae6cda9f0990f933ae2e4ccf8801d991719e826472f4efaf362a112ffd12f257",
     "evidence/services.json": "a760e610ecf2cd713bfa5d88b7cd353527af965fc73a81293d4235a4322779fb",
     "evidence/stream.json": "282a312c29ae19d1ddd82d2be5b09afa27c3948e8be117661f30598b3580929b"
   },
   "scope": "isolated staging",
   "source_files": 222,
-  "source_sha256": "a7c48743b5b0b438e3324b5afb66459ca2ef90e880b9a4802c862d6595c7dcb1",
+  "source_sha256": "dffcd5d2f55bdda77d5e4332e8810357003ad8a61efcbde0ae80230d289f6d79",
   "version": 1
 }

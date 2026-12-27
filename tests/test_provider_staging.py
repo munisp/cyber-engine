@@ -79,9 +79,12 @@ class PinnedRestoreTests(unittest.TestCase):
         def read(namespace):
             calls.append(('restore',namespace))
             return self.record
-        result=paired_read('default',self.pin,self.backup,fetch,read,lambda:calls.append('grant'))
+        def confirm(ns):
+            calls.append(('confirmation',ns))
+            return json.dumps(self.document|dict(metadata=self.pin))
+        result=paired_read('default',self.pin,self.backup,fetch,read,lambda:calls.append('grant'),confirm=confirm)
         self.assertEqual(calls,['grant',('backup','default'),'grant','grant',('restore','default'),
-                                'grant','grant',('backup','default'),'grant'])
+                                'grant','grant',('backup','default'),'grant','grant',('confirmation','default'),'grant'])
         self.assertEqual(result,dict(kind='Restore',apiVersion='velero.io/v1',
                                      metadata=dict(creationTimestamp=self.pin['creationTimestamp'])))
 
@@ -121,12 +124,12 @@ class PinnedRestoreTests(unittest.TestCase):
             reads=iter([self.document,self.document|dict(metadata=self.backup|change)])
             with self.subTest(change=change),self.assertRaises(RuntimeError):
                 paired_read('default',self.pin,self.backup,lambda ns:json.dumps(next(reads)),
-                            lambda ns:self.record,lambda:None)
+                            lambda ns:self.record,lambda:None,confirm=self.fail)
 
     def test_authorization_loss_stops_before_next_provider_operation(self):
         from scripts.restore_service import paired_read
         self.prepare_backup()
-        for limit in range(6):
+        for limit in range(8):
             calls=[]
             grants=iter(range(limit))
             def grant():
@@ -138,9 +141,59 @@ class PinnedRestoreTests(unittest.TestCase):
             def read(ns):
                 calls.append('restore')
                 return self.record
+            def confirm(ns):
+                calls.append('confirmation')
+                return json.dumps(self.document|dict(metadata=self.pin))
             with self.subTest(limit=limit),self.assertRaises(PermissionError):
-                paired_read('default',self.pin,self.backup,fetch,read,grant)
-            self.assertEqual(calls,['backup','restore','backup'][:(limit+1)//2])
+                paired_read('default',self.pin,self.backup,fetch,read,grant,confirm=confirm)
+            self.assertEqual(calls,['backup','restore','backup','confirmation'][:(limit+1)//2])
+
+    def test_restore_metadata_must_still_match_after_second_backup_read(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        doc=self.document|dict(metadata=self.pin)
+        for change in [dict(namespace='control'),dict(name='other'),dict(uid=self.backup['uid']),
+                       dict(resourceVersion='124'),dict(deletionTimestamp='now'),dict(creationTimestamp='later')]:
+            events=[]
+            def fetch(ns):
+                events.append('backup')
+                return json.dumps(self.document)
+            def confirm(ns):
+                events.append('confirmation')
+                return json.dumps(doc|dict(metadata=self.pin|change))
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                paired_read('default',self.pin,self.backup,fetch,lambda ns:self.record,lambda:None,confirm=confirm)
+            self.assertEqual(events,['backup','backup','confirmation'])
+
+    def test_closing_read_never_falls_back_to_cached_cli_payload(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        doc=self.document|dict(metadata=self.pin)
+        def check(confirm):
+            paired_read('default',self.pin,self.backup,lambda ns:json.dumps(self.document),
+                        lambda ns:self.record,lambda:None,confirm=confirm)
+        for bad in (self.record,self.document,doc|dict(status={}),doc|dict(spec={}),
+                    doc|dict(kind='PartialObjectMetadataList'),doc|dict(apiVersion='v1')):
+            with self.assertRaises(RuntimeError):
+                check(lambda ns:json.dumps(bad))
+        with self.assertRaises(ValueError):
+            check(lambda ns:json.dumps(doc).replace('"metadata":','"metadata": {}, "metadata":'))
+        for exc in (PermissionError,TimeoutError):
+            def unavailable(ns):
+                raise exc
+            with self.assertRaises(exc):
+                check(unavailable)
+
+    def test_bad_pins_stop_before_either_provider_read(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        for index in (0,1):
+            for change in [dict(namespace='control'),dict(resourceVersion=''),dict(creationTimestamp=1),
+                           dict(name='other'),dict(uid='invalid'),dict(deletionTimestamp='now')]:
+                pins=[self.pin,self.backup]
+                pins[index]=pins[index]|change
+                with self.subTest(index=index,change=change),self.assertRaises((RuntimeError,ValueError)):
+                    paired_read('default',*pins,self.fail,self.fail,lambda:None,confirm=self.fail)
 
     def test_pending_projection_keeps_only_creation_time(self):
         from scripts.restore_service import pending

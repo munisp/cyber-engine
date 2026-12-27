@@ -626,3 +626,33 @@ reproduced the stored reports. The 61 mapped IDs include 60 synthetic
 signal links. The 55 D3FEND references do not establish operating
 effectiveness. The general service, four-provider, cluster, stream,
 financial, browser and custody measurements remain historical.
+
+### Velero confirmation after the final Backup read
+
+Starting from [fa86766](https://github.com/munisp/cyber-engine/commit/fa867660d3d619e1bf77e8ef955e116682ccb452),
+the Velero reader checks both resource pins before contacting its local
+provider. It verifies Restore metadata again after the second Backup read.
+A focused exercise used the actual CLI, Kubernetes API and etcd. The full
+provider run also required a current Cyber Engine grant around each of the
+four operations. Five reads completed across two API and etcd restarts.
+In separate control reads the initializer revised the Restore, recreated
+the name or withdrew access after the second Backup read. The reader
+discarded all three stale observations. The withdrawal test required an
+explicit 403 at the final read after setup confirmed denial. It did not
+measure instantaneous enforcement.
+
+The four-provider run used the provider-only runtime and verified the
+pinned distributions before unpacking. MISP Core, OpenCTI, Wazuh Indexer
+and the Velero CLI each supplied one synthetic observation. Each delivery
+survived interruptions before submission and after acceptance and matched
+one signed receipt. The two adverse fixtures and the unknown restore
+outcome opened three review cases. No controller, workload, backup contents,
+Wazuh manager or endpoint agent participated. The missing restore status
+establishes no recovery outcome.
+
+The standalone detection and framework checks matched the existing
+reports using the pinned public references. Synthetic signal links covered
+60 of 61 mapped IDs and the comparison verified 55 D3FEND identifiers.
+Effectiveness remains unassessed. General services, cluster audit-file,
+browser, financial, stream, custody and broker recovery reports are
+historical here. Production and customer acceptance remain pending.

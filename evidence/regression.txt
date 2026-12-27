@@ -282,6 +282,7 @@ test_resealed_provider_checks_require_internal_authorization (tests.test_hold.Pr
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
+test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
 test_sample_receipts_and_pooled_rank_survive_rehash (tests.test_hold.PreflightTests.test_sample_receipts_and_pooled_rank_survive_rehash) ... ok
 test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightTests.test_signed_review_requires_real_denial_observations) ... ok
@@ -395,12 +396,15 @@ test_eight_sanitized_extracts (tests.test_posture.Projection.test_eight_sanitize
 test_published_header_scope_and_format (tests.test_provider_staging.CollectorContract.test_published_header_scope_and_format) ... ok
 test_authorization_loss_stops_before_next_provider_operation (tests.test_provider_staging.PinnedRestoreTests.test_authorization_loss_stops_before_next_provider_operation) ... ok
 test_backup_identity_scope_and_revision_are_required (tests.test_provider_staging.PinnedRestoreTests.test_backup_identity_scope_and_revision_are_required) ... ok
+test_bad_pins_stop_before_either_provider_read (tests.test_provider_staging.PinnedRestoreTests.test_bad_pins_stop_before_either_provider_read) ... ok
 test_changed_backup_during_cli_read_discards_projection (tests.test_provider_staging.PinnedRestoreTests.test_changed_backup_during_cli_read_discards_projection) ... ok
+test_closing_read_never_falls_back_to_cached_cli_payload (tests.test_provider_staging.PinnedRestoreTests.test_closing_read_never_falls_back_to_cached_cli_payload) ... ok
 test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result (tests.test_provider_staging.PinnedRestoreTests.test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result) ... ok
 test_partial_metadata_rejects_payloads_and_ambiguous_results (tests.test_provider_staging.PinnedRestoreTests.test_partial_metadata_rejects_payloads_and_ambiguous_results) ... ok
 test_pending_projection_keeps_only_creation_time (tests.test_provider_staging.PinnedRestoreTests.test_pending_projection_keeps_only_creation_time) ... ok
 test_reader_namespace_and_pin_must_agree (tests.test_provider_staging.PinnedRestoreTests.test_reader_namespace_and_pin_must_agree) ... ok
 test_rejection_must_match_expected_control_revision_and_reason (tests.test_provider_staging.PinnedRestoreTests.test_rejection_must_match_expected_control_revision_and_reason) ... ok
+test_restore_metadata_must_still_match_after_second_backup_read (tests.test_provider_staging.PinnedRestoreTests.test_restore_metadata_must_still_match_after_second_backup_read) ... ok
 test_restore_name_cannot_authorize_another_object_or_revision (tests.test_provider_staging.PinnedRestoreTests.test_restore_name_cannot_authorize_another_object_or_revision) ... ok
 test_revoked_before_fixture_or_database_access (tests.test_provider_staging.PinnedRestoreTests.test_revoked_before_fixture_or_database_access) ... ok
 test_single_complete_cli_response_required (tests.test_provider_staging.PinnedRestoreTests.test_single_complete_cli_response_required) ... ok
@@ -622,6 +626,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 622 tests in 139.899s
+Ran 626 tests in 218.891s
 
 OK

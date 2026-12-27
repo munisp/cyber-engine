@@ -41,39 +41,51 @@ BACKUP='synthetic-backup'
 METADATA='application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1'
 
 
-def verify_backup(raw,pin,namespace):
-    # Require an explicit metadata projection. Never fall back to a full Backup.
+def validate_pin(pin,namespace,kind):
+    require(kind in ('backup','restore'),'unexpected resource')
+    name=BACKUP if kind=='backup' else 'review'
+    require(namespace in ('default','control') and type(pin) is dict and
+            pin.get('namespace')==namespace and pin.get('name')==name and
+            pin.get('deletionTimestamp') is None,kind+' scope')
+    identifier(pin.get('uid'))
+    require(all(type(pin.get(k)) is str and pin[k] for k in ('resourceVersion','creationTimestamp')),
+            'missing pinned revision')
+
+
+def verify_metadata(raw,pin,namespace,kind):
+    """Neither the backup nor the closing restore check accepts a full object."""
+    validate_pin(pin,namespace,kind)
     obj=json.loads(raw,object_pairs_hook=unique_keys)
     require(type(obj) is dict and set(obj)=={'kind','apiVersion','metadata'} and
             obj['kind']=='PartialObjectMetadata' and obj['apiVersion']=='meta.k8s.io/v1'
-            and type(obj['metadata']) is dict,'backup metadata required')
+            and type(obj['metadata']) is dict,kind+' metadata required')
     meta=obj['metadata']
-    require(namespace in ('default','control') and pin.get('namespace')==namespace and
-            pin.get('name')==BACKUP and meta.get('name')==BACKUP and
-            meta.get('namespace')==namespace and meta.get('deletionTimestamp') is None and
-            pin.get('deletionTimestamp') is None,'backup scope')
-    identifier(pin.get('uid'))
-    require(meta.get('uid')==pin['uid'],'backup UID changed')
+    require(meta.get('name')==pin['name'] and meta.get('namespace')==namespace
+            and meta.get('deletionTimestamp') is None,kind+' scope')
+    require(meta.get('uid')==pin['uid'],kind+' UID changed')
     require(all(type(pin.get(k)) is str and pin[k] and pin[k]==meta.get(k)
-                for k in ('resourceVersion','creationTimestamp')),'backup revision changed')
+                for k in ('resourceVersion','creationTimestamp')),kind+' revision changed')
 
 
-def paired_read(namespace,pin,backup_pin,fetch,read,authorized):
-    """Bracket a named CLI read with independent, authorized metadata checks."""
+def verify_backup(raw,pin,namespace):
+    verify_metadata(raw,pin,namespace,'backup')
+
+
+def paired_read(namespace,pin,backup_pin,fetch,read,authorized,*,confirm):
+    """Require the Restore revision to survive the closing Backup observation."""
+    validate_pin(pin,namespace,'restore')
+    validate_pin(backup_pin,namespace,'backup')
     require(pin['uid']!=backup_pin['uid'],'shared resource identity')
-    def fence():
+    def checked(operation):
         authorized()
-        raw=fetch(namespace)
+        value=operation(namespace)
         authorized()
-        verify_backup(raw,backup_pin,namespace)
-    fence()
-    authorized()
-    record=read(namespace)
-    authorized()
-    result=pending(record,pin,namespace)
-    fence()
+        return value
+    verify_backup(checked(fetch),backup_pin,namespace)
+    result=pending(checked(read),pin,namespace)
+    verify_backup(checked(fetch),backup_pin,namespace)
+    verify_metadata(checked(confirm),pin,namespace,'restore')
     return result
-
 
 
 def cli_record(raw):
@@ -107,11 +119,7 @@ def reject_changed(record,pin,expected,reason):
 def pending(record,pin,namespace='default'):
     """Project only an unchanged, unreported fixture. Never follow a reused name."""
     meta=record['metadata']
-    require(namespace in ('default','control') and pin.get('namespace')==namespace
-            and pin.get('name')=='review','restore scope')
-    identifier(pin['uid'])
-    require(type(pin['resourceVersion']) is str and pin['resourceVersion'] and pin['creationTimestamp'],
-            'missing pinned revision')
+    validate_pin(pin,namespace,'restore')
     require(meta['uid']==pin['uid'],'restore UID changed')
     require(meta['resourceVersion']==pin['resourceVersion'] and
             meta['creationTimestamp']==pin['creationTimestamp'],'restore revision changed')
@@ -205,6 +213,10 @@ def observe(lab,home,authorized):
             response=readers[namespace].get(backups.format(namespace)+'/'+BACKUP,headers={'Accept':METADATA})
             return response.raise_for_status().content
 
+        def confirm(namespace):
+            response=readers[namespace].get(path.format(namespace)+'/review',headers={'Accept':METADATA})
+            return response.raise_for_status().content
+
         def read(namespace):
             authorized()
             raw=lab.run([velero,'restore','get','review','--namespace',namespace,
@@ -231,9 +243,10 @@ def observe(lab,home,authorized):
                 require(owner.get(denied).is_success and client.get(denied,headers={'Accept':METADATA}).status_code==403,
                         'missing backup exclusion '+kind)
                 lineage[kind+'_denials']+=1
-            result=paired_read(namespace,pins[namespace],backup_pins[namespace],fetch,read,authorized)
+            result=paired_read(namespace,pins[namespace],backup_pins[namespace],fetch,read,authorized,confirm=confirm)
             lineage['verified_pairs']+=1
             counts['scoped_reads']+=1
+            counts['closing_metadata_checks']+=1
             return result
 
         def restart():
@@ -284,7 +297,7 @@ def observe(lab,home,authorized):
             require(pending(read('control'),pins['control'],'control')==original['control'],
                     'control restore changed with backup')
             try:
-                paired_read('control',pins['control'],backup_pins['control'],fetch,read,authorized)
+                paired_read('control',pins['control'],backup_pins['control'],fetch,read,authorized,confirm=confirm)
             except RuntimeError as exc:
                 require(str(exc)==reason,'unexpected backup rejection')
             else:
@@ -306,7 +319,7 @@ def observe(lab,home,authorized):
             return record
 
         try:
-            paired_read('control',pins['control'],ref,fetch,change_during_read,authorized)
+            paired_read('control',pins['control'],ref,fetch,change_during_read,authorized,confirm=confirm)
         except RuntimeError as exc:
             require(len(revisions)==1 and str(exc)=='backup revision changed','expected late revision rejection')
         else:
@@ -329,23 +342,53 @@ def observe(lab,home,authorized):
         target=path.format('control')+'/review'
         authorized()
         change=dict(metadata=dict(resourceVersion=pin['resourceVersion'],annotations={'stage':'changed'}))
-        newer=owner.patch(target,json=change,headers={'Content-Type':'application/merge-patch+json'}
-                          ).raise_for_status().json()['metadata']
+        # Reuse only the initializer's control pins for these negative cases.
+        # Never refresh the default assessment pins or return a control result.
+        def interrupted(expected,operation,reason):
+            changes=[]
+            def during_confirmation(namespace):
+                require(namespace=='control','fixture namespace')
+                changes.append(operation())
+                authorized()
+                return confirm(namespace)
+            try:
+                paired_read('control',expected,new_backup,fetch,read,authorized,confirm=during_confirmation)
+            except httpx.HTTPStatusError as exc:
+                require(reason=='withdrawn' and exc.response.status_code==403 and
+                        exc.request.url.path==target and exc.request.method=='GET',
+                        'unexpected withdrawal failure')
+            except RuntimeError as exc:
+                require(str(exc)==reason and reason!='withdrawn','unexpected restore rejection')
+            else:
+                raise RuntimeError('stale restore forwarded')
+            require(len(changes)==1,'missing late change')
+            return changes[0]
+
+        def revise():
+            return owner.patch(target,json=change,headers={'Content-Type':'application/merge-patch+json'}
+                               ).raise_for_status().json()['metadata']
+        newer=interrupted(pin,revise,'restore revision changed')
         require(newer['uid']==pin['uid'] and newer['resourceVersion']!=pin['resourceVersion'],
                 'expected same object with a new revision')
         reject_changed(read('control'),pin,newer,'restore revision changed')
-        options=dict(apiVersion='v1',kind='DeleteOptions',preconditions=dict(
-            uid=pin['uid'],resourceVersion=newer['resourceVersion']))
-        owner.request('DELETE',target,json=options).raise_for_status()
-        wait(lambda:owner.get(target).status_code==404,'removed fixture')
-        replacement=owner.post(path.format('control'),json=restore).raise_for_status().json()['metadata']
+        counts['late_revision_rejected']+=1
+
+        def replace():
+            options=dict(apiVersion='v1',kind='DeleteOptions',preconditions=dict(
+                uid=pin['uid'],resourceVersion=newer['resourceVersion']))
+            owner.request('DELETE',target,json=options).raise_for_status()
+            wait(lambda:owner.get(target).status_code==404,'removed fixture')
+            return owner.post(path.format('control'),json=restore).raise_for_status().json()['metadata']
+        replacement=interrupted(newer,replace,'restore UID changed')
         require(replacement['uid']!=pin['uid'],'distinct replacement')
         reject_changed(read('control'),pin,replacement,'restore UID changed')
+        counts['late_replacement_rejected']+=1
 
-        # A stale result cannot be forwarded after a revision change. Only the original
-        # default namespace is bound to the assessment. The control never leaves the lab.
-        owner.delete(role_path.format('control')+'rolebindings/reader').raise_for_status()
-        withdrawn('control',replacement,new_backup)
+        def retire():
+            owner.delete(role_path.format('control')+'rolebindings/reader').raise_for_status()
+            withdrawn('control',replacement,new_backup)
+        interrupted(replacement,retire,'withdrawn')
+        counts['late_withdrawal_rejected']+=1
         restart()
         empty()
         withdrawn('control',replacement,new_backup,after_restart=True)

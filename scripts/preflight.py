@@ -255,7 +255,8 @@ def check_providers(report):
     exact(restore['backup'],dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
                                  changes_during_read_rejected=1,verified_pairs=5,name_denials=5,namespace_denials=5,list_denials=5,
                                  retired_denials=3))
-    scope=dict(restarts=2,scoped_reads=5,namespace_denials=5,name_denials=5,list_denials=5,nodes=0,
+    scope=dict(closing_metadata_checks=5,late_revision_rejected=1,late_replacement_rejected=1,
+               late_withdrawal_rejected=1,restarts=2,scoped_reads=5,namespace_denials=5,name_denials=5,list_denials=5,nodes=0,
                retired=403,revision_preserved=True,replacement_rejected=True,readers=2,empty_checks=3,
                revision_rejected=True,peer_preserved=True,retired_denials=3)
     require(json.dumps(restore['isolation'],sort_keys=True)==json.dumps(scope,sort_keys=True))

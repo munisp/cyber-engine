@@ -356,6 +356,12 @@ class PreflightTests(unittest.TestCase):
             for name in ('misp','opencti','wazuh','velero')
             for v in (True,2,30.0,None,6601)])
 
+    def test_resealed_velero_evidence_requires_final_restore_observations(self):
+        path=['checks','velero','provider','isolation']
+        self.assert_evidence_rejected('providers',[(path+[key],bad) for key in
+            ('late_revision_rejected','late_replacement_rejected','late_withdrawal_rejected',
+             'closing_metadata_checks') for bad in (None,0,True,1.0,4,6)])
+
     def test_velero_requires_paired_metadata_and_scope_checks(self):
         path=['checks','velero','provider','backup']
         self.assert_evidence_rejected('providers',[(path,None)]+[
