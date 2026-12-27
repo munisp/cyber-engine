@@ -280,6 +280,7 @@ test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightT
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
+test_velero_requires_paired_metadata_and_scope_checks (tests.test_hold.PreflightTests.test_velero_requires_paired_metadata_and_scope_checks) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
 test_damaged_prefix_or_missing_reference_blocks_resume (tests.test_inbox.SignedPositions.test_damaged_prefix_or_missing_reference_blocks_resume) ... ok
 test_known_signature_at_wrong_position_or_key_is_rejected (tests.test_inbox.SignedPositions.test_known_signature_at_wrong_position_or_key_is_rejected) ... ok
@@ -368,6 +369,11 @@ test_absent_coverage_and_incomplete_pages (tests.test_posture.Projection.test_ab
 test_contradictions_and_bad_values (tests.test_posture.Projection.test_contradictions_and_bad_values) ... ok
 test_eight_sanitized_extracts (tests.test_posture.Projection.test_eight_sanitized_extracts) ... ok
 test_published_header_scope_and_format (tests.test_provider_staging.CollectorContract.test_published_header_scope_and_format) ... ok
+test_authorization_loss_stops_before_next_provider_operation (tests.test_provider_staging.PinnedRestoreTests.test_authorization_loss_stops_before_next_provider_operation) ... ok
+test_backup_identity_scope_and_revision_are_required (tests.test_provider_staging.PinnedRestoreTests.test_backup_identity_scope_and_revision_are_required) ... ok
+test_changed_backup_during_cli_read_discards_projection (tests.test_provider_staging.PinnedRestoreTests.test_changed_backup_during_cli_read_discards_projection) ... ok
+test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result (tests.test_provider_staging.PinnedRestoreTests.test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result) ... ok
+test_partial_metadata_rejects_payloads_and_ambiguous_results (tests.test_provider_staging.PinnedRestoreTests.test_partial_metadata_rejects_payloads_and_ambiguous_results) ... ok
 test_pending_projection_keeps_only_creation_time (tests.test_provider_staging.PinnedRestoreTests.test_pending_projection_keeps_only_creation_time) ... ok
 test_reader_namespace_and_pin_must_agree (tests.test_provider_staging.PinnedRestoreTests.test_reader_namespace_and_pin_must_agree) ... ok
 test_rejection_must_match_expected_control_revision_and_reason (tests.test_provider_staging.PinnedRestoreTests.test_rejection_must_match_expected_control_revision_and_reason) ... ok
@@ -582,6 +588,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 582 tests in 121.329s
+Ran 588 tests in 115.776s
 
 OK

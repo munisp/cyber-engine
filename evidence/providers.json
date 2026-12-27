@@ -408,7 +408,7 @@
     "velero": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 49,
+      "bound_grants": 118,
       "case_fault": {
         "cases": 503,
         "cases_restored": true,
@@ -429,7 +429,7 @@
         "acknowledged_rows": 1,
         "customer_acceptance": "pending",
         "grant_history": {
-          "matched_grants": 49,
+          "matched_grants": 118,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -462,6 +462,17 @@
         "deadline"
       ],
       "provider": {
+        "backup": {
+          "changes_during_read_rejected": 1,
+          "list_denials": 5,
+          "metadata_only": true,
+          "name_denials": 5,
+          "namespace_denials": 5,
+          "replacement_rejected": true,
+          "retired_denials": 3,
+          "revision_rejected": true,
+          "verified_pairs": 5
+        },
         "controller": false,
         "crds": 13,
         "isolation": {
@@ -530,7 +541,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 49,
+              "matched_grants": 118,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -553,7 +564,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 49,
+              "matched_grants": 118,
               "ordered": true,
               "packets": 1,
               "release": "held"

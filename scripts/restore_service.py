@@ -37,7 +37,43 @@ def certificates(root):
         (root/(who+'.pem')).write_bytes(c.sign(issuer,hashes.SHA256()).public_bytes(ser.Encoding.PEM))
 
 
-BACKUP='absent-synthetic-backup'
+BACKUP='synthetic-backup'
+METADATA='application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1'
+
+
+def verify_backup(raw,pin,namespace):
+    # Require an explicit metadata projection. Never fall back to a full Backup.
+    obj=json.loads(raw,object_pairs_hook=unique_keys)
+    require(type(obj) is dict and set(obj)=={'kind','apiVersion','metadata'} and
+            obj['kind']=='PartialObjectMetadata' and obj['apiVersion']=='meta.k8s.io/v1'
+            and type(obj['metadata']) is dict,'backup metadata required')
+    meta=obj['metadata']
+    require(namespace in ('default','control') and pin.get('namespace')==namespace and
+            pin.get('name')==BACKUP and meta.get('name')==BACKUP and
+            meta.get('namespace')==namespace and meta.get('deletionTimestamp') is None and
+            pin.get('deletionTimestamp') is None,'backup scope')
+    identifier(pin.get('uid'))
+    require(meta.get('uid')==pin['uid'],'backup UID changed')
+    require(all(type(pin.get(k)) is str and pin[k] and pin[k]==meta.get(k)
+                for k in ('resourceVersion','creationTimestamp')),'backup revision changed')
+
+
+def paired_read(namespace,pin,backup_pin,fetch,read,authorized):
+    """Bracket a named CLI read with independent, authorized metadata checks."""
+    require(pin['uid']!=backup_pin['uid'],'shared resource identity')
+    def fence():
+        authorized()
+        raw=fetch(namespace)
+        authorized()
+        verify_backup(raw,backup_pin,namespace)
+    fence()
+    authorized()
+    record=read(namespace)
+    authorized()
+    result=pending(record,pin,namespace)
+    fence()
+    return result
+
 
 
 def cli_record(raw):
@@ -124,6 +160,10 @@ def observe(lab,home,authorized):
             require(obj['kind']=='CustomResourceDefinition' and obj['spec']['group']=='velero.io','CRD scope')
             owner.post('/apis/apiextensions.k8s.io/v1/customresourcedefinitions',json=obj).raise_for_status()
         path = '/apis/velero.io/v1/namespaces/{}/restores'
+        backups = '/apis/velero.io/v1/namespaces/{}/backups'
+        wait(lambda:owner.get(backups.format('default')).is_success,'backup API')
+        backup=dict(apiVersion='velero.io/v1',kind='Backup',metadata=dict(name=BACKUP),spec={})
+        backup_pins={}
         role_path = '/apis/rbac.authorization.k8s.io/v1/namespaces/{}/'
         rbac = 'rbac.authorization.k8s.io'
         wait(lambda:owner.get(path.format('default')).is_success,'restore API')
@@ -139,6 +179,8 @@ def observe(lab,home,authorized):
             roles=role_path.format(namespace)
             owner.post(roles+'roles',json=dict(apiVersion=rbac+'/v1',kind='Role',metadata=dict(name='one-report'),
                 rules=[dict(apiGroups=['velero.io'],resources=['restores'],resourceNames=['review'],
+                            verbs=['get']),
+                       dict(apiGroups=['velero.io'],resources=['backups'],resourceNames=[BACKUP],
                             verbs=['get'])])).raise_for_status()
             owner.post(roles+'rolebindings',json=dict(apiVersion=rbac+'/v1',kind='RoleBinding',
                 metadata=dict(name='reader'),subjects=[dict(apiGroup=rbac,kind='User',name=who)],
@@ -149,10 +191,19 @@ def observe(lab,home,authorized):
             configs[namespace]=root/(who+'.json')
             configs[namespace].write_text(json.dumps(kube))
             collection=path.format(namespace)
+            base_path=backups.format(namespace)
+            backup_pins[namespace]=owner.post(base_path,json=backup).raise_for_status().json()['metadata']
+            owner.post(base_path,json=backup|dict(metadata=dict(name='other'))).raise_for_status()
             pins[namespace]=owner.post(collection,json=restore).raise_for_status().json()['metadata']
             owner.post(collection,json=restore|dict(metadata=dict(name='other'))).raise_for_status()
         require(pins['default']['uid']!=pins['control']['uid'],'shared restore identity')
+        require(backup_pins['default']['uid']!=backup_pins['control']['uid'],'shared backup identity')
         counts=Counter()
+        lineage=Counter()
+
+        def fetch(namespace):
+            response=readers[namespace].get(backups.format(namespace)+'/'+BACKUP,headers={'Accept':METADATA})
+            return response.raise_for_status().content
 
         def read(namespace):
             authorized()
@@ -173,7 +224,15 @@ def observe(lab,home,authorized):
                 require(owner.get(denied).is_success and client.get(denied).status_code==403,
                         'missing restore exclusion '+kind)
                 counts[kind+'_denials']+=1
-            result=pending(read(namespace),pins[namespace],namespace)
+            base_path=backups.format(namespace)
+            for kind,denied in [('name',base_path+'/other'),('namespace',backups.format(other)+'/'+BACKUP),
+                                ('list',base_path)]:
+                authorized()
+                require(owner.get(denied).is_success and client.get(denied,headers={'Accept':METADATA}).status_code==403,
+                        'missing backup exclusion '+kind)
+                lineage[kind+'_denials']+=1
+            result=paired_read(namespace,pins[namespace],backup_pins[namespace],fetch,read,authorized)
+            lineage['verified_pairs']+=1
             counts['scoped_reads']+=1
             return result
 
@@ -190,7 +249,7 @@ def observe(lab,home,authorized):
                 require(not owner.get('/api/v1/'+kind).raise_for_status().json()['items'],'unexpected '+kind)
             counts['empty_checks']+=1
 
-        def withdrawn(namespace,expected,after_restart=False):
+        def withdrawn(namespace,expected,expected_backup,after_restart=False):
             authorized()
             target=path.format(namespace)+'/review'
             def denied():
@@ -203,6 +262,13 @@ def observe(lab,home,authorized):
             actual=owner.get(target).raise_for_status().json()['metadata']
             require(all(actual[k]==expected[k] for k in ('uid','resourceVersion')),
                     'withdrawal changed fixture')
+            authorized()
+            resource=backups.format(namespace)+'/'+BACKUP
+            require(readers[namespace].get(resource,headers={'Accept':METADATA}).status_code==403,
+                    'backup role survived withdrawal')
+            verify_backup(owner.get(resource,headers={'Accept':METADATA}).raise_for_status().content,
+                          expected_backup,namespace)
+            lineage['retired_denials']+=1
             counts['retired_denials']+=1
 
         empty()
@@ -210,6 +276,53 @@ def observe(lab,home,authorized):
         restart()
         empty()
         require({ns:scoped(ns) for ns in readers}==original,'restart changed projection')
+
+        # Keep Restore unchanged while a same-name Backup changes underneath it.
+        def reject_backup(expected,reason):
+            authorized()
+            verify_backup(fetch('control'),expected,'control')
+            require(pending(read('control'),pins['control'],'control')==original['control'],
+                    'control restore changed with backup')
+            try:
+                paired_read('control',pins['control'],backup_pins['control'],fetch,read,authorized)
+            except RuntimeError as exc:
+                require(str(exc)==reason,'unexpected backup rejection')
+            else:
+                raise RuntimeError('changed backup accepted')
+
+        authorized()
+        resource=backups.format('control')+'/'+BACKUP
+        ref=backup_pins['control']
+        patch=dict(metadata=dict(resourceVersion=ref['resourceVersion'],annotations={'stage':'changed'}))
+        revisions=[]
+        def change_during_read(namespace):
+            # Only the initializer can change the disposable control object.
+            record=read(namespace)
+            require(namespace=='control' and pending(record,pins[namespace],namespace)==original[namespace],
+                    'unexpected control before revision')
+            authorized()
+            response=owner.patch(resource,json=patch,headers={'Content-Type':'application/merge-patch+json'})
+            revisions.append(response.raise_for_status().json()['metadata'])
+            return record
+
+        try:
+            paired_read('control',pins['control'],ref,fetch,change_during_read,authorized)
+        except RuntimeError as exc:
+            require(len(revisions)==1 and str(exc)=='backup revision changed','expected late revision rejection')
+        else:
+            raise RuntimeError('backup changed during CLI read')
+        revised=revisions[0]
+        require(revised['uid']==ref['uid'] and revised['resourceVersion']!=ref['resourceVersion'],
+                'unexpected backup revision')
+        lineage['changes_during_read_rejected']+=1
+        reject_backup(revised,'backup revision changed')
+        options=dict(apiVersion='v1',kind='DeleteOptions',preconditions=dict(
+            uid=ref['uid'],resourceVersion=revised['resourceVersion']))
+        authorized()
+        owner.request('DELETE',resource,json=options).raise_for_status()
+        wait(lambda:owner.get(resource).status_code==404,'removed backup fixture')
+        new_backup=owner.post(backups.format('control'),json=backup).raise_for_status().json()['metadata']
+        reject_backup(new_backup,'backup UID changed')
 
         # Setup changes only disposable metadata. Neither reader has update permission.
         pin=pins['control']
@@ -232,17 +345,19 @@ def observe(lab,home,authorized):
         # A stale result cannot be forwarded after a revision change. Only the original
         # default namespace is bound to the assessment. The control never leaves the lab.
         owner.delete(role_path.format('control')+'rolebindings/reader').raise_for_status()
-        withdrawn('control',replacement)
+        withdrawn('control',replacement,new_backup)
         restart()
         empty()
-        withdrawn('control',replacement,after_restart=True)
+        withdrawn('control',replacement,new_backup,after_restart=True)
         result=scoped('default')
         require(result==original['default'],'peer revision changed after withdrawal')
         owner.delete(role_path.format('default')+'rolebindings/reader').raise_for_status()
-        withdrawn('default',pins['default'])
+        withdrawn('default',pins['default'],backup_pins['default'])
         authorized()
         return result,dict(phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,
+                           backup=dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
+                                       **lineage),
                            isolation=dict(nodes=0,retired=403,revision_preserved=True,readers=len(readers),
                                           replacement_rejected=True,revision_rejected=True,
                                           peer_preserved=True,**counts))

@@ -345,3 +345,53 @@ more scratch space and memory and the specified Go toolchain.
 The browser exercise used local Keycloak and Chromium Headless Shell for
 five synthetic accounts across 16 capabilities. Its output matched the
 retained report. Release remains held and customer acceptance is pending.
+
+### Velero Backup identity and Restore read consistency
+
+This change builds on `0b78cd4a1b06d7e75553f6a934a514b2017ce0f2`.
+The local control plane ran without nodes, pods or a Velero controller.
+The initializer provided the pins and administered the reader certificates.
+Only the fixed namespace and resource names were eligible for each reader.
+The reader requested partial metadata for the Backup, with a grant check
+before and after each read. Kubernetes get permission covers the full named
+object. This application behavior does not enforce field-level access.
+
+The two-minute stream drill recovered 20,000 events across two synthetic
+tenants with no extra or missing rows. The 400 batches of 50 had a p95 of
+99.36 ms. The custody drill verified 64 receipts per tenant. The financial
+drills recovered four synthetic receipts and made no external changes.
+
+Single-host PostgreSQL promotion took 301 ms to recover with 32 receipts
+per tenant. Kafka verified 36 records per tenant and measured 10,444 ms
+to write recovery after leader loss. Neither drill found missing or duplicate
+records. Local Keycloak rollover and monitor recovery also ran.
+
+The Kubernetes and Falco run read an audit file, produced one alert and
+used zero workloads. The detection and framework runs reproduced the
+retained reports. The reference check counted 61 mapped IDs across four
+domains and 55 D3FEND IDs. Synthetic signals linked to 60 mapped IDs.
+Control effectiveness remains unassessed.
+
+The general service report remains historical. The combined lab requires
+more scratch space and memory and a compatible Go toolchain. No host
+monitoring, Wazuh manager or agent, cross-host failover, independent key
+custody or customer acceptance was exercised.
+
+The standalone Velero drill and the four-provider suite matched on all
+Velero results. Five paired reads passed across two API and etcd restarts.
+A Backup revision change between the CLI response and the final metadata
+read blocked the projection. A stale revision and same-name replacement
+were refused. The Backup checks counted 15 name, namespace and list
+denials plus three withdrawal denials. The restore outcome stayed unknown.
+
+MISP and Wazuh Indexer returned the intended synthetic failures. OpenCTI
+reported a pass. The four observations matched 261 grant receipts (113
+MISP, 18 OpenCTI, 12 Wazuh, 118 Velero). Both interruption points per
+provider preserved the empty local receipt. Sixteen recovery attempts
+with missing or incorrect proof were refused. The grant counts measure
+authorization checks, not distinct observations or additional coverage.
+
+The local browser drill reproduced the retained results for five synthetic
+accounts and 16 capabilities using the pinned Keycloak release and Chromium
+Headless Shell verified against the signed Debian package index.
+Release remains held.

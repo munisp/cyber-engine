@@ -62,7 +62,85 @@ class PinnedRestoreTests(unittest.TestCase):
         self.record=dict(kind='Restore',apiVersion='velero.io/v1',
                          metadata=self.pin|dict(name='review',namespace='default',
                                                 annotations={'note':'excluded'}),
-                         spec=dict(backupName='absent-synthetic-backup'))
+                         spec=dict(backupName='synthetic-backup'))
+
+    def prepare_backup(self):
+        self.backup=self.pin|dict(name='synthetic-backup',uid='00000000-0000-4000-8000-000000000003')
+        self.document=dict(apiVersion='meta.k8s.io/v1',kind='PartialObjectMetadata',
+                           metadata=self.backup|dict(annotations={'private':'excluded'}))
+
+    def test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        calls=[]
+        def fetch(namespace):
+            calls.append(('backup',namespace))
+            return json.dumps(self.document)
+        def read(namespace):
+            calls.append(('restore',namespace))
+            return self.record
+        result=paired_read('default',self.pin,self.backup,fetch,read,lambda:calls.append('grant'))
+        self.assertEqual(calls,['grant',('backup','default'),'grant','grant',('restore','default'),
+                                'grant','grant',('backup','default'),'grant'])
+        self.assertEqual(result,dict(kind='Restore',apiVersion='velero.io/v1',
+                                     metadata=dict(creationTimestamp=self.pin['creationTimestamp'])))
+
+    def test_backup_identity_scope_and_revision_are_required(self):
+        from scripts.restore_service import verify_backup
+        self.prepare_backup()
+        raw=json.dumps(self.document)
+        for field,value in [('uid',self.pin['uid']),('name','other'),('namespace','control'),
+                            ('resourceVersion','different'),('creationTimestamp','later'),
+                            ('deletionTimestamp','2026-12-01T00:00:30Z')]:
+            changed=self.backup|{field:value}
+            with self.subTest(field=field),self.assertRaises(RuntimeError):
+                verify_backup(raw,changed,'default')
+            with self.subTest(field=field),self.assertRaises(RuntimeError):
+                verify_backup(json.dumps(self.document|dict(metadata=changed)),self.backup,'default')
+        for field in self.backup:
+            incomplete=self.backup.copy()
+            del incomplete[field]
+            with self.subTest(field=field),self.assertRaises((ValueError,RuntimeError)):
+                verify_backup(raw,incomplete,'default')
+
+    def test_partial_metadata_rejects_payloads_and_ambiguous_results(self):
+        from scripts.restore_service import verify_backup
+        self.prepare_backup()
+        for change in [dict(spec={}),dict(status={}),dict(kind='Backup'),dict(apiVersion='v1'),
+                       dict(metadata=[]),dict(kind='PartialObjectMetadataList',items=[])]:
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                verify_backup(json.dumps(self.document|change),self.backup,'default')
+        raw=json.dumps(self.document).replace('"metadata":','"metadata": {}, "metadata":')
+        with self.assertRaises(ValueError):
+            verify_backup(raw,self.backup,'default')
+
+    def test_changed_backup_during_cli_read_discards_projection(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        for change in [dict(resourceVersion='124'),dict(uid=self.pin['uid']),dict(deletionTimestamp='now')]:
+            reads=iter([self.document,self.document|dict(metadata=self.backup|change)])
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                paired_read('default',self.pin,self.backup,lambda ns:json.dumps(next(reads)),
+                            lambda ns:self.record,lambda:None)
+
+    def test_authorization_loss_stops_before_next_provider_operation(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        for limit in range(6):
+            calls=[]
+            grants=iter(range(limit))
+            def grant():
+                if next(grants,None) is None:
+                    raise PermissionError
+            def fetch(ns):
+                calls.append('backup')
+                return json.dumps(self.document)
+            def read(ns):
+                calls.append('restore')
+                return self.record
+            with self.subTest(limit=limit),self.assertRaises(PermissionError):
+                paired_read('default',self.pin,self.backup,fetch,read,grant)
+            self.assertEqual(calls,['backup','restore','backup'][:(limit+1)//2])
 
     def test_pending_projection_keeps_only_creation_time(self):
         from scripts.restore_service import pending

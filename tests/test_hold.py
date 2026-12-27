@@ -356,6 +356,14 @@ class PreflightTests(unittest.TestCase):
             for name in ('misp','opencti','wazuh','velero')
             for v in (True,2,30.0,None,6601)])
 
+    def test_velero_requires_paired_metadata_and_scope_checks(self):
+        path=['checks','velero','provider','backup']
+        self.assert_evidence_rejected('providers',[(path,None)]+[
+            (path+[key],value) for key,value in [
+                ('verified_pairs',4),('changes_during_read_rejected',True),('metadata_only',1),('revision_rejected',False),
+                ('replacement_rejected',False),('name_denials',0),('namespace_denials',4),
+                ('list_denials',5.0),('retired_denials',2),('restored_data',True)]])
+
     def test_interrupted_grant_checks_require_evidence_at_both_stages(self):
         self.assert_evidence_rejected('providers',[
             (['checks',provider,'signed_queue','interruptions',index,*fields],value)
