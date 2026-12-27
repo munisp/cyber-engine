@@ -766,6 +766,16 @@ class PreflightTests(unittest.TestCase):
                 ('prior_closure',200),('prior_verification',200),('unreviewed_closure',200),
                 ('unchanged_reused',False),('reviewed_case','verified'),('revoked',False)]])
 
+    def test_collector_recovery_requires_exact_counts_and_unknown_preservation(self):
+        path=['source_recovery','collector_recovery']
+        self.assert_evidence_rejected('loopback',[
+            (path+[field],bad) for field,bad in [
+                ('expired_posts',3),('reconciled',4.0),('committed_before_renewal',False),
+                ('scope','native services'),('revoked',False)]]+[
+            (path+['outcomes',key],bad) for key,bad in [
+                ('misp-attribute','pass'),('restore-report','pass'),
+                ('indicator-lifetime','unknown'),('host-configuration','unknown')]])
+
     def test_source_recovery_requires_both_denials_and_exact_monitor_transitions(self):
         self.assert_evidence_rejected('loopback',[
             (['source_recovery','monitor',field],bad) for field,bad in [

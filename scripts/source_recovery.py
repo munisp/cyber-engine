@@ -9,7 +9,7 @@ import time
 
 from cyberengine.stage import issue
 from cyberengine.store import load, now, txn, verify
-from scripts import passive_review, watchdog
+from scripts import collector_recovery, passive_review, watchdog
 from scripts.lab import Lab, require
 
 
@@ -91,6 +91,7 @@ def exercise(lab):
     window = dict(source=source,expires=end)
     send(tenant,'admin','maintenance',window)
     sample('maintenance')
+    finish_delivery = collector_recovery.reserve(lab,tenant)
     finish_review = passive_review.begin(lab,peer)
     lab.stop('engine')
     # Change only this fixture while the API is stopped. Preserve the signed
@@ -123,7 +124,8 @@ def exercise(lab):
         require(dropped==2 and until==end,'lost source history')
     send(peer,source,'events',heartbeat)
     monitor = restart_monitor(lab,peer,source,tokens[peer,'analyst'])
-    return dict(passive_review=review,monitor=monitor,transitions=transitions,denied_writes=denied,peer=peer_state,
+    delivery = finish_delivery()
+    return dict(collector_recovery=delivery,passive_review=review,monitor=monitor,transitions=transitions,denied_writes=denied,peer=peer_state,
                 dropped=dropped,head_preserved=True,api_restarts=2)
 
 

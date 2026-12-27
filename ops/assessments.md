@@ -68,6 +68,16 @@ Stop the old writer and relay, preserve existing reports under the retention pol
 
 The relay checks the grant again after projecting the report. It requires an unexpired grant and a matching tenant receipt with an audit reference and exactly one true flag (`accepted` or `duplicate`). If the response is lost or malformed, retry the same unchanged file while authorized. Use the [ordered queue](signed-queue.md) when delivery must survive a restart or a producer publishes multiple reports between polls.
 
+## Collector authorization deadlines
+
+The `expires` field from `assessment-grant` is the earliest of the enrollment deadline, the collector account deadline, the token expiry and the end of any previous issuer key overlap. This can be earlier than the owner's enrollment expiry. The server derives the limit from verified credentials and its local configuration. A grant describes the current binding only. Recheck it before reading an authorized export and before forwarding the projection.
+
+The bearer API rechecks the subject, role, source and effective deadline after acquiring the tenant write lock and again before committing the receipt. Report delivery also requires a current enrollment at the final check. A denial rolls back the report, its provisional receipt and any scheduling change together. A valid owner may still revoke an expired plan before the worker retires it.
+
+On expiration, stop the relay. Keep the signed packet, public key pin and reservation together. If the enrollment, producer key and approved scope remain unchanged, use a renewed local collector identity for the same binding and resume at the reserved sequence. If the enrollment changed, preserve the original for offline review and obtain newly authorized input. Never copy the old observation into a new enrollment.
+
+Run `python -m scripts.source_recovery` in a disposable stage to exercise this sequence. Four synthetic exports use the Wazuh SCA, OpenCTI indicator, MISP attribute and Velero restore formats. The drill delays each HTTPS submission until the synthetic token expires, verifies the pending journal and empty server history, then resumes after two API restarts. It reconciles each accepted receipt, checks the scheduler outcomes and revokes the plan. No upstream provider runs during this drill.
+
 ## Local CLI demonstration
 
 Use a fresh LAB and running loopback service from README, before stopping the server. Replace example report files atomically. Use only synthetic data. Never commit a LAB directory.

@@ -1,0 +1,115 @@
+"""Exercise request deadlines at lock acquisition, verification and commit."""
+from contextlib import contextmanager
+from unittest import TestCase
+from unittest.mock import patch
+
+from cyberengine import api
+from cyberengine.store import now, txn, verify
+from cyberengine.stage import issue
+from tests import test_service as base
+
+
+class Deadlines(TestCase):
+    setUpClass = classmethod(base.Platform.setUpClass.__func__)
+    tearDownClass = classmethod(base.Platform.tearDownClass.__func__)
+    setUp = base.Platform.setUp
+    token = base.Platform.token
+    request = base.Platform.request
+
+    def enroll(self, seconds=800):
+        self.end = now()+seconds
+        self.plan = self.request('owner','assessment-plan',dict(
+            bindings=[dict(control='access-policy',asset='app')],
+            interval_seconds=60,expires=self.end))['enrollment']
+        self.report = dict(control='access-policy',asset='app',observed_at=now(),
+                           enrollment=self.plan,result='unknown')
+
+    def head(self):
+        with txn(self.cfg,'harbor',False) as db:
+            return verify(db,self.cfg,'harbor')
+
+    def test_grant_ends_with_collector_token(self):
+        self.enroll()
+        end = now()+90
+        token = issue(self.path,'harbor','identity',exp=end)
+        result = self.request('identity','assessment-grant',token=token)
+        self.assertEqual(result,dict(enrollment=self.plan,bindings=[['access-policy','app']],expires=end))
+
+    def test_grant_ends_with_subject(self):
+        end = now()+120
+        self.scope['access']['harbor-identity']['until'] = end
+        self.enroll()
+        self.assertEqual(self.request('identity','assessment-grant')['expires'],end)
+
+    def test_grant_ends_with_shorter_plan(self):
+        self.enroll(90)
+        self.assertEqual(self.request('identity','assessment-grant')['expires'],self.end)
+
+    def test_collector_expires_during_ledger_check(self):
+        self.enroll()
+        before = self.head()
+        start = now()
+        token = issue(self.path,'harbor','identity',exp=start+30)
+        with patch('cyberengine.api.now',return_value=start) as clock:
+            def advance(*args):
+                verify(*args)
+                clock.return_value = start+30
+            with patch('cyberengine.api.verify',side_effect=advance):
+                self.request('identity','assessment-report',self.report,401,token=token)
+        self.assertEqual(self.head(),before)
+        self.assertTrue(self.request('identity','assessment-report',self.report)['accepted'])
+
+    def test_subject_expires_while_waiting_for_tenant_lock(self):
+        start = now()
+        self.scope['access']['harbor-identity']['until'] = start+30
+        self.enroll()
+        before = self.head()
+        with patch('cyberengine.api.now',return_value=start) as clock:
+            @contextmanager
+            def delayed(*args):
+                with txn(*args) as db:
+                    clock.return_value = start+30
+                    yield db
+            with patch('cyberengine.api.txn',delayed):
+                self.request('identity','assessment-grant',code=403)
+        self.assertEqual(self.head(),before)
+
+    def test_expired_plan_rolls_back_after_report_receipt(self):
+        self.enroll(90)
+        before = self.head()
+        with patch('cyberengine.api.now',return_value=now()) as clock:
+            original = api.audit
+            def delay(*args):
+                tag = original(*args)
+                clock.return_value = self.end
+                return tag
+            with patch('cyberengine.api.audit',side_effect=delay):
+                self.request('identity','assessment-report',self.report,409)
+        self.assertEqual(self.head(),before)
+        with txn(self.cfg,'harbor',False) as db:
+            for table in ('report','report_history'):
+                self.assertEqual(db.execute('SELECT count(*) FROM '+table).fetchone()[0],0)
+        self.assertTrue(self.request('identity','assessment-report',self.report)['accepted'])
+
+    def test_expiry_after_receipt_rolls_back_owner_approval(self):
+        self.enroll()
+        start = now()
+        token = issue(self.path,'harbor','owner',exp=start+30)
+        before = self.head()
+        with patch('cyberengine.api.now',return_value=start) as clock:
+            original = api.audit
+            def delay(*args):
+                tag = original(*args)
+                clock.return_value = start+30
+                return tag
+            with patch('cyberengine.api.audit',side_effect=delay):
+                self.request('owner','assessment-command',dict(command='pause',enrollment=self.plan),
+                             401,token=token)
+        self.assertEqual(self.head(),before)
+        self.assertEqual(self.request('analyst','assessment-status')['state'],'active')
+
+    def test_revocation_remains_available_for_expired_enrollment(self):
+        self.enroll(90)
+        with patch('cyberengine.api.now',return_value=self.end):
+            self.assertEqual(self.request('owner','assessment-command',
+                dict(command='revoke',enrollment=self.plan)),dict(state='revoked'))

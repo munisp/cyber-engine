@@ -191,6 +191,7 @@ test_all_gate_replays_must_be_rejected (tests.test_hold.PreflightTests.test_all_
 test_assessment_summary_cannot_add_assurance_or_hide_review_state (tests.test_hold.PreflightTests.test_assessment_summary_cannot_add_assurance_or_hide_review_state) ... ok
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
+test_collector_recovery_requires_exact_counts_and_unknown_preservation (tests.test_hold.PreflightTests.test_collector_recovery_requires_exact_counts_and_unknown_preservation) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
 test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
 test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
@@ -351,6 +352,14 @@ test_provider_authentication_documents_are_private (tests.test_release.SignedRel
 test_renamed_report_files_stay_out_of_releases (tests.test_release.SignedRelease.test_renamed_report_files_stay_out_of_releases) ... ok
 test_rollback (tests.test_release.SignedRelease.test_rollback) ... ok
 test_source_directory_link_cannot_redirect_review (tests.test_release.SignedRelease.test_source_directory_link_cannot_redirect_review) ... ok
+test_collector_expires_during_ledger_check (tests.test_request_deadlines.Deadlines.test_collector_expires_during_ledger_check) ... ok
+test_expired_plan_rolls_back_after_report_receipt (tests.test_request_deadlines.Deadlines.test_expired_plan_rolls_back_after_report_receipt) ... ok
+test_expiry_after_receipt_rolls_back_owner_approval (tests.test_request_deadlines.Deadlines.test_expiry_after_receipt_rolls_back_owner_approval) ... ok
+test_grant_ends_with_collector_token (tests.test_request_deadlines.Deadlines.test_grant_ends_with_collector_token) ... ok
+test_grant_ends_with_shorter_plan (tests.test_request_deadlines.Deadlines.test_grant_ends_with_shorter_plan) ... ok
+test_grant_ends_with_subject (tests.test_request_deadlines.Deadlines.test_grant_ends_with_subject) ... ok
+test_revocation_remains_available_for_expired_enrollment (tests.test_request_deadlines.Deadlines.test_revocation_remains_available_for_expired_enrollment) ... ok
+test_subject_expires_while_waiting_for_tenant_lock (tests.test_request_deadlines.Deadlines.test_subject_expires_while_waiting_for_tenant_lock) ... ok
 test_append_and_whole_chain_rollback (tests.test_resilience.Anchors.test_append_and_whole_chain_rollback) ... ok
 test_wrong_scope_signer_and_changed_payload (tests.test_resilience.Anchors.test_wrong_scope_signer_and_changed_payload) ... ok
 test_durable_monitored_scope (tests.test_resilience.Operations.test_durable_monitored_scope) ... ok
@@ -497,6 +506,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 497 tests in 79.977s
+Ran 506 tests in 89.407s
 
 OK

@@ -218,7 +218,7 @@
   "metrics": {
     "events": 35,
     "event_bytes": 12992,
-    "p95_seconds": 21,
+    "p95_seconds": 22,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
@@ -268,7 +268,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000214,
+    "restore_seconds": 0.000403,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -299,7 +299,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "2fe6e50de131ca157ab0130462ce015128c03da4fcc11c0340e3809ab10c832f",
+    "scope_version": "b74f667411ab158142c51a7c3d847357b4016fe5144f96ce2db7c869a3c9de5c",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -308,10 +308,23 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 85.73,
+    "p95_ms": 86.99,
     "errors": 0
   },
   "source_recovery": {
+    "collector_recovery": {
+      "scope": "synthetic exports over local HTTPS",
+      "expired_posts": 4,
+      "committed_before_renewal": 0,
+      "reconciled": 4,
+      "outcomes": {
+        "host-configuration": "fail",
+        "indicator-lifetime": "pass",
+        "misp-attribute": "unknown",
+        "restore-report": "fail"
+      },
+      "revoked": true
+    },
     "passive_review": {
       "same_second": true,
       "after_restart": true,

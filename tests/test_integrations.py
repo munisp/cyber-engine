@@ -124,6 +124,9 @@ class Issuer(unittest.TestCase):
         prior=dict(key=self.public,start=stamp,until=stamp+180)
         binding['previous']=prior
         self.assertEqual(self.auth(iat=stamp-1,exp=stamp+100)[1],'collector')
+        self.assertEqual(self.auth(iat=stamp-1,exp=stamp+240,_deadline=stamp+300)[3]['_deadline'],
+                         prior['until'])
+        self.assertEqual(self.auth(iat=stamp-1,exp=stamp+100)[3]['_deadline'],stamp+100)
         for bad in [dict(until=stamp),dict(start=stamp+20),dict(until=stamp+301),dict(until=True),
                     dict(key=self.public|dict(use='enc')),dict(key=binding['key']|dict(kid='local')),
                     dict(key=self.public|dict(kid='next')),dict(key=self.public|dict(alg='RS512'))]:

@@ -98,9 +98,12 @@ def authenticate(cfg, t, header):
                                               'strict_aud': True})
         check(all(type(token.get(k, 0)) is int for k in ('exp','iat','nbf')) and
               0 < token['exp'] - token['iat'] <= (300 if external else 900), 401)
+        # Derive the effective deadline locally. Never take it from a claim.
+        token['_deadline'] = token['exp']
         if external:
             if kid!=binding['key']['kid']:
                 check(token['iat']<=previous['start'],401)
+                token['_deadline'] = min(token['exp'],previous['until'])
             check(token['sub'] == binding['subject'] and token['azp'] == binding['client']
                   and t == binding['tenant'] and token.get('typ') == 'Bearer', 403)
         check(token['tenant'] == t, 403)
@@ -116,6 +119,14 @@ def authenticate(cfg, t, header):
         return (who, role, profile.get('source'), token)
     except (jwt.PyJWTError,KeyError,TypeError,ValueError):
         raise HTTPException(401, 'invalid credentials') from None
+
+def recheck_authority(scope, who, role, source, token, stamp):
+    """A bearer may have waited for a write lock or a long ledger verification."""
+    check(token['_deadline'] > stamp,401)
+    member = scope['access'].get(who,{})
+    check(member.get('role') == role and member.get('source') == source
+          and member.get('until',0) > stamp,403)
+
 
 def retention_cutoff(scope):
     days = scope['retention_days']
@@ -192,7 +203,8 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
                if scans.POLICIES[pair[0]]['source']==source and
                scans.POLICIES[pair[0]]['profile']!='heartbeat']
         check(pairs,403)
-        return dict(enrollment=plan['id'],bindings=pairs,expires=plan['expires'])
+        deadline = min(plan['expires'],scope['access'][who]['until'],token['_deadline'])
+        return dict(enrollment=plan['id'],bindings=pairs,expires=deadline)
     if op in ('assessment-plan','assessment-command','assessment-report'):
         if op=='assessment-plan':
             result=scans.enroll(db,scope,who,x,now())
@@ -350,10 +362,22 @@ def create(path):
             except (ValidationError,ValueError,RecursionError,OverflowError):
                 raise HTTPException(422, 'invalid record') from None
         with txn(cfg,t) as db:
+            scope = cfg['tenants'][t]
+            recheck_authority(scope,who,role,source,token,now())
             data = handle(db, cfg, t, who, role, source, token, op, x, params)
             tag = audit(db, cfg, t, who, op, digest([params, x.model_dump() if x else None, data]))
             if op in ('hold','expire'):
                 verify(db,cfg,t)
+            # Refuse the entire transaction, including the provisional receipt,
+            # when authority lapses during verification, projection or recording.
+            stamp = now()
+            recheck_authority(scope,who,role,source,token,stamp)
+            if op=='assessment-grant':
+                check(data['expires'] > stamp,403)
+            if op in ('assessment-report','assessment-plan') or (
+                    op=='assessment-command' and x.command!='revoke'):
+                plan = scans.current(db)
+                check(plan and not scans.invalid(plan,scope,stamp),409)
             return {'tenant': t, 'data': data, 'audit_tag': tag}
     @app.middleware('http')
     async def headers(request, next_handler):

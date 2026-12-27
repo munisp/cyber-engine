@@ -213,16 +213,19 @@ def interrupted_scope(lab,api,actor,report):
 def exercise(lab,home,service,control,asset,expected):
     lab.engine()
     tokens = {}
+    collector = POLICIES[control]['source']
+    collector_end = now()+600
     def api(actor,op,body=None,tenant='harbor',status=200):
         if actor not in tokens:
-            tokens[actor] = issue(lab.path,'harbor',actor)
+            deadlines = {'exp':collector_end} if actor==collector else {}
+            tokens[actor] = issue(lab.path,'harbor',actor,**deadlines)
         r = lab.client.request('GET' if body is None else 'POST',lab.api+'/v1/'+tenant+'/'+op,
             json=body,headers={'Authorization':'Bearer '+tokens[actor]})
         require(r.status_code==status,f'{actor} {op} returned {r.status_code}, expected {status}')
         if status==200:
             return r.json()['data']
 
-    actor = POLICIES[control]['source']
+    actor = collector
     api(actor,'assessment-grant',status=403)
     expiry = now()+900
     plan = api('owner','assessment-plan',dict(bindings=[dict(control=control,asset=asset)],
@@ -230,8 +233,8 @@ def exercise(lab,home,service,control,asset,expected):
     enrollment = plan['enrollment']
     def authorized():
         grant = api(actor,'assessment-grant')
-        require(grant==dict(enrollment=enrollment,bindings=[[control,asset]],expires=expiry)
-                and now()<expiry,'collector grant')
+        require(grant==dict(enrollment=enrollment,bindings=[[control,asset]],expires=collector_end)
+                and now()<collector_end<expiry,'collector grant')
     authorized()
     raw,facts = service.observe(lab,home,authorized)
     authorized()
