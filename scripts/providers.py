@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import ssl
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -21,7 +22,8 @@ import tempfile
 
 import httpx
 
-from cyberengine.relay import relay
+from cyberengine import response_binding as rb
+from cyberengine.relay import relay,confirm,response_data
 from cyberengine.reports import POLICIES,project
 from cyberengine.stage import issue
 from cyberengine.store import now,recover,snapshot,verify
@@ -210,6 +212,28 @@ def interrupted_scope(lab,api,actor,report):
                 peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404)
 
 
+def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end):
+    """Require a new scoped HTTPS grant before and after provider work and at each read fence."""
+    expected = dict(enrollment=enrollment,bindings=[[control,asset]],expires=collector_end)
+    checks = 0
+
+    def authorized():
+        nonlocal checks
+        nonce = secrets.token_hex(32)
+        response = lab.client.get(lab.api+'/v1/harbor/assessment-grant',
+                                  headers={'Authorization':'Bearer '+token,rb.REQUEST:nonce})
+        data,tag = response_data(response,'harbor')
+        confirm(response,'harbor','assessment-grant',nonce,None,data,tag)
+        require(data==expected and type(data['expires']) is int and now()<collector_end,'collector grant')
+        checks += 1
+
+    authorized()
+    result = service.observe(lab,home,authorized)
+    require(checks>1,'provider did not recheck scope')
+    authorized()
+    return result,checks
+
+
 def exercise(lab,home,service,control,asset,expected):
     lab.engine()
     tokens = {}
@@ -231,13 +255,9 @@ def exercise(lab,home,service,control,asset,expected):
     plan = api('owner','assessment-plan',dict(bindings=[dict(control=control,asset=asset)],
                                              interval_seconds=300,expires=expiry))
     enrollment = plan['enrollment']
-    def authorized():
-        grant = api(actor,'assessment-grant')
-        require(grant==dict(enrollment=enrollment,bindings=[[control,asset]],expires=collector_end)
-                and now()<collector_end<expiry,'collector grant')
-    authorized()
-    raw,facts = service.observe(lab,home,authorized)
-    authorized()
+    require(collector_end<expiry,'collector deadline')
+    (raw,facts),grant_checks = observe_bound(lab,home,service,tokens[actor],enrollment,
+                                             control,asset,collector_end)
     stamp = now()
     report = project(control,asset,raw,stamp,enrollment)
     token = lab.root/'source.token'
@@ -440,7 +460,7 @@ def exercise(lab,home,service,control,asset,expected):
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     scope_fault=interrupted_scope(lab,api,actor,report)
-    return dict(provider=facts,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
+    return dict(provider=facts,bound_grants=grant_checks,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),

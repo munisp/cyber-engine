@@ -33,6 +33,26 @@ make -s providers > "$LAB_PARENT/providers.json"
 
 The [detection suite](mitre.md) uses a separate environment. Configure DETECTION_PYTHON as described there before using `make full` to run all five suites. OpenSearch must answer the local HTTP check and the Kafka and Temporal listeners must be available both before NetBox migration and at identity handoff. The subsequent delivery drill checks actual data flow. A missing binary or failed assertion stops the affected suite. Only accept the final JSON after a zero exit. Each tenant has its own Kafka topic, group, signing secret, Temporal queues and PostgreSQL role. One disposable consumer exits after the database commit and one worker exits during the first activity. The activity executor may print the expected exception to stderr. A second attempt and one replay must complete. No failed service is replaced with a fixture. The test processes terminate and disposable data directories are removed on normal completion and handled failures. Destroy the VM after an interrupted process or after reviewing the results.
 
+## Running the four providers separately
+
+For a provider regression alone, use the same private Debian host, non-root account, Java 21, Node 24, Python 3.12 and system tools described above. Prepare two new private directories outside the checkout. The shortened setup omits the unrelated general service distributions, Go build and NetBox environment. It uses the same provider packages and exercises all four services sequentially.
+
+```sh
+umask 077
+export LAB_PARENT="$(mktemp -d)"
+export SVC="$LAB_PARENT/runtime"
+export PROVIDERS="$LAB_PARENT/providers"
+python3 -m venv "$LAB_PARENT/env"
+. "$LAB_PARENT/env/bin/activate"
+python3 -m pip install -r requirements.txt
+python3 -m scripts.provision_providers --runtime "$SVC"
+python3 -m scripts.provision_providers "$PROVIDERS"
+```
+
+The runtime selects exactly 12 entries from the general manifest. It checks for missing or duplicate entries before creating the directory and verifies each download before extraction. The `providers-only` marker indicates a partial runtime. Keep it separate from a full service lab. No full lab completion marker is created there.
+
+Once preparation succeeds, isolate the service processes to loopback and run `make -s providers > "$LAB_PARENT/providers.json"`. Inspect only a complete zero-exit result. A failure in one service blocks the combined report. Discard the private staging directories after review. Keep the larger setup for the general service, cluster, browser and resilience drills.
+
 ## Evidence boundaries
 
 | Components | Live exercise | Limit |
@@ -59,6 +79,10 @@ The provider drill creates a separate, expiring plan per integration. Each owner
 | MISP Core 3.0.2, MariaDB, Redis and MISP Modules 3.1.10 | Seed two private events in separate synthetic organizations. Check each reader's access and the other organization's exclusion across a PHP restart, then retire each key and check the result across a database restart with an empty cache. The isolated mispjson module repeats both its positive and empty import after restart. | Only the JSON importer is loaded. The test uses the PHP development server, no sharing, jobs or feed synchronization. |
 | OpenCTI 7.261224.0, RabbitMQ, Redis, Wazuh Indexer and VersityGW | Create two synthetic indicators through GraphQL. Verify one lifecycle across separate application and Indexer restarts. Exclude the other indicator from reader access. Require TLS, field filtering and reader withdrawal. | An administrator seeds and checks fixtures. The assessment reader uses a dedicated Indexer role. No claim of GraphQL marking or sharing-policy enforcement. The Node startup guard restricts TCP listeners and destinations. No enrichment, detection or threat attribution. |
 | Velero CLI 1.19.0, Kubernetes API server and etcd | Install 13 Velero CRDs. Check two named readers across API and etcd restarts. Deny other names, other namespaces and lists. Reject a revised record and a same-name replacement. Check that withdrawal persists and the other reader keeps access. | No nodes or workloads. No controller was launched in this check. The status cannot demonstrate recovery. |
+
+Each adapter now checks a request-specific grant at entry, during its work and before handing the export to the relay. The API must confirm the new nonce, tenant, operation, audit reference and tag over authenticated local HTTPS. The harness requires exactly the enrolled pair and the original collector deadline. Losing authorization before the final confirmation discards the export. Scope changes between checks may still interrupt ongoing local work. The relay independently obtains its own grant before opening the file and before delivery.
+
+The aggregate `bound_grants` counts confirmed checks at the provider boundary. Polling can change this count. It cannot measure coverage or prove that an upstream source is trustworthy. The release check requires the two outer confirmations and a minimum number of internal checks derived from the fixed operations in each drill.
 
 ### Wazuh Indexer access checks
 

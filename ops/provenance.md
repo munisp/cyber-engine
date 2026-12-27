@@ -67,3 +67,27 @@ table are refreshed here. The service, provider, cluster, resilience, stream,
 financial, console and reference results are historical. The 19 synthetic file
 formats exercise the handoff without connecting to upstream provider servers.
 The same operator controls the producer keys, expected digests and local API.
+
+### Request-specific provider grants
+
+The change from `c5ca43de9920a07762bf12bb5d405fc30bbbcfe3` uses a provider-only
+runtime to rerun MISP, OpenCTI, Wazuh Indexer and the Velero CLI. The provider
+inputs were fetched in groups with the repository's digest checks, extracted
+with the existing unpackers and installed with the two hashed wheel lists.
+The 12 general runtime inputs were also staged in a separate directory and
+compared to the reduced provisioner's output before the drill. Their files
+matched. The reduced directory carries its own marker. It cannot stand in for
+the full general lab.
+
+The local provider report counts request-specific grant checks, including
+the checks bracketing each export. Its results concern the synthetic records
+only. A failed policy is an expected test observation. An unreported restore
+remains unknown. See the [service limits](services.md#provider-assessment-drill)
+for each connection. All fixture keys, processes and evidence checks share
+one lab operator.
+
+The regression record, HTTPS exercise, provider results and acceptance
+register were refreshed. The separate Kubernetes audit-file, detection and
+framework checks reproduced their existing aggregates. The other service,
+resilience, stream, custody, financial and browser measurements are historical.
+No exercise measures customer acceptance or independent control effectiveness.

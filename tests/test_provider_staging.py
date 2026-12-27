@@ -130,3 +130,135 @@ class PinnedRestoreTests(unittest.TestCase):
         for service in (misp_service,restore_service):
             with self.assertRaises(PermissionError):
                 service.observe(None,None,revoked)
+
+
+class RuntimeSelection(unittest.TestCase):
+    def setUp(self):
+        self.rows = json.loads(Path('ops/services.lock.json').read_text())
+
+    def test_fixed_provider_subset_includes_no_general_services(self):
+        from scripts.provision_providers import runtime_items
+        selected = runtime_items(self.rows)
+        self.assertEqual(len(selected),12)
+        self.assertEqual({r['tool'] for r in selected if r['tool']},{'etcd','kube-apiserver'})
+        self.assertEqual({Path(r['url']).name.split('_')[0] for r in selected if not r['tool']},
+                         {'redis-server','redis-tools','libcurl4t64','libhiredis1.1.0',
+                          'libicu76','libjemalloc2','liblzf1','libxml2','libxslt1.1','liblua5.1-0'})
+        self.assertEqual(selected,[r for r in self.rows if r in selected])
+
+    def test_partial_or_ambiguous_runtime_stops_before_installation(self):
+        from scripts.provision_providers import runtime_items
+        for item in runtime_items(self.rows):
+            with self.subTest(tool=Path(item['url']).name):
+                with self.assertRaisesRegex(ValueError,'duplicate'):
+                    runtime_items(self.rows+[item])
+                with self.assertRaisesRegex(ValueError,'incomplete'):
+                    runtime_items([r for r in self.rows if r!=item])
+
+    def test_runtime_refuses_repository_or_existing_directory(self):
+        from scripts.provision_providers import runtime
+        with self.assertRaises(ValueError):
+            runtime(Path.cwd()/'invalid')
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises((FileExistsError,ValueError)):
+                runtime(Path(root))
+            self.assertFalse(list(Path(root).iterdir()))
+
+
+class ProviderScope(unittest.TestCase):
+    """Use the actual staging API with a test callback at the provider boundary."""
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from cyberengine.api import create
+        from cyberengine.stage import bootstrap,issue
+        from cyberengine.store import now
+        from cyberengine.reports import POLICIES
+        from types import SimpleNamespace
+        path = bootstrap(Path(self.enterContext(tempfile.TemporaryDirectory()))/'api')
+        self.client = self.enterContext(TestClient(create(path)))
+        self.lab = SimpleNamespace(client=self.client,api='')
+        self.end = now()+300
+        self.owner = {'Authorization':'Bearer '+issue(path,'harbor','owner')}
+        self.pair = ('restore-report','backup')
+        self.token = issue(path,'harbor',POLICIES[self.pair[0]]['source'],exp=self.end)
+        plan = dict(bindings=[dict(zip(('control','asset'),self.pair))],interval_seconds=300,
+                    expires=self.end+100)
+        self.plan = self.client.post('/v1/harbor/assessment-plan',headers=self.owner,
+                                     json=plan).raise_for_status().json()['data']['enrollment']
+        self.entered = False
+
+    def observe(self,lab,home,authorized):
+        self.entered = True
+        authorized()
+        return 'synthetic'
+
+    def collect(self,**changes):
+        from scripts.providers import observe_bound
+        options = dict(token=self.token,enrollment=self.plan,control=self.pair[0],
+                       asset=self.pair[1],collector_end=self.end)
+        return observe_bound(self.lab,None,self,**(options|changes))
+
+    def test_scoped_checks_bracket_producer_and_each_read(self):
+        self.assertEqual(self.collect(),('synthetic',3))
+
+    def test_different_scope_or_deadline_stops_before_producer(self):
+        for change in [dict(enrollment='0'*64),dict(control='other'),dict(asset='web'),
+                       dict(collector_end=self.end+1)]:
+            with self.subTest(change=change),self.assertRaisesRegex(RuntimeError,'collector grant'):
+                self.collect(**change)
+            self.assertFalse(self.entered)
+
+    def test_previous_authorization_cannot_be_reused_during_read(self):
+        from unittest.mock import patch
+        get = self.client.get
+        prior = []
+        def repeat(*args,**kwargs):
+            if not prior:
+                prior.append(get(*args,**kwargs))
+            return prior[0]
+        with patch.object(self.client,'get',repeat),self.assertRaisesRegex(ValueError,'response binding'):
+            self.collect()
+        self.assertTrue(self.entered)
+
+    def test_revocation_after_last_read_discards_export(self):
+        def withdraw(lab,home,authorized):
+            authorized()
+            self.client.post('/v1/harbor/assessment-command',headers=self.owner,
+                             json=dict(enrollment=self.plan,command='revoke')).raise_for_status()
+            return 'discard'
+        self.observe = withdraw
+        with self.assertRaises(PermissionError):
+            self.collect()
+
+    def test_skipping_every_provider_check_blocks_export(self):
+        self.observe = lambda *args: 'discard'
+        with self.assertRaisesRegex(RuntimeError,'did not recheck'):
+            self.collect()
+
+
+class CollectorContract(unittest.TestCase):
+    def test_published_header_scope_and_format(self):
+        import re
+        from scripts.contracts import contract
+        index = json.loads(Path('ops/openapi.json').read_bytes())
+        self.assertEqual(index,contract())
+        bound = set()
+        for path,methods in index['paths'].items():
+            for method,action in methods.items():
+                params = [v for v in action['parameters'] if v['in']=='header'
+                          and v['name']=='X-Collector-Nonce']
+                headers = action['responses']['200'].get('headers',{})
+                self.assertEqual(bool(params),'X-Collector-Receipt' in headers)
+                if not params:
+                    continue
+                request, = params
+                self.assertFalse(request['required'])
+                reply = headers['X-Collector-Receipt']
+                self.assertEqual(request['schema'],reply['schema'])
+                pattern = request['schema']['pattern']
+                self.assertTrue(re.fullmatch(pattern,'a1'*32))
+                for invalid in ('A'*64,'a'*63,'a'*65,' '*64):
+                    self.assertIsNone(re.fullmatch(pattern,invalid))
+                bound.add((method,path))
+        self.assertEqual(bound,{('get','/v1/{tenant}/assessment-grant'),
+                                ('post','/v1/{tenant}/assessment-report')})

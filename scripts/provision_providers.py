@@ -1,4 +1,5 @@
 """Connected preparation only. Stage public distributions without installing system services."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -77,6 +78,47 @@ def python_deps(root):
             shutil.copyfile(original/path,modules/path)
 
 
+# The four provider checks need only this subset of the general lab.
+# Keep the partial runtime separate from the complete services marker.
+PACKAGES = frozenset(('libcurl4t64','libhiredis1.1.0','libicu76','libjemalloc2','liblzf1',
+                      'libxml2','libxslt1.1','liblua5.1-0','redis-server','redis-tools'))
+TOOLS = frozenset(('kube-apiserver','etcd'))
+
+
+def runtime_items(rows):
+    selected = {}
+    for row in rows:
+        tool = row['tool']
+        name = Path(row['url']).name
+        package = name.split('_',1)[0]
+        if tool in TOOLS:
+            key = tool
+        elif not tool and name.endswith('.deb') and package in PACKAGES:
+            key = package
+        else:
+            continue
+        if key in selected:
+            raise ValueError('duplicate provider runtime input')
+        selected[key] = row
+    if selected.keys()!=PACKAGES | TOOLS:
+        raise ValueError('incomplete provider runtime')
+    return list(selected.values())
+
+
+def runtime(root):
+    if root==BASE or BASE in root.parents or os.geteuid()==0:
+        raise ValueError('use non-root and a new directory outside the repository')
+    items = runtime_items(json.loads((BASE/'ops/services.lock.json').read_text()))
+    root.mkdir(mode=0o700)
+    (root/'bin').mkdir()
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        for item in items:
+            archive = fetch(item,Path(tmp))
+            extract(root,item,archive)
+            archive.unlink()
+    (root/'providers-only').touch()
+
+
 def provision(root):
     if root==BASE or BASE in root.parents or os.geteuid()==0 or sys.version_info[:2]!=(3,12):
         raise ValueError('use non-root Python 3.12 and a new directory outside the repository')
@@ -93,4 +135,8 @@ def provision(root):
 
 if __name__=='__main__':
     os.umask(0o077)
-    provision(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--runtime',action='store_true',help='prepare the provider-only SVC directory')
+    parser.add_argument('directory',type=Path)
+    args = parser.parse_args()
+    (runtime if args.runtime else provision)(args.directory.resolve())

@@ -136,9 +136,14 @@ def check_providers(report):
     expected = {'misp':('misp-attribute','fail'), 'opencti':('indicator-lifetime','pass'),
                 'wazuh':('host-configuration','fail'), 'velero':('restore-report','unknown')}
     require(set(checks)==set(expected))
+    # Two outer confirmations plus mandatory checks inside each adapter.
+    # Polling can add checks. The 600-second grant intersects at most 11
+    # minute windows, each limited to 600 requests by the staging API.
+    minimum = {'misp':13,'opencti':8,'wazuh':8,'velero':17}
     for name,(control,verdict) in expected.items():
         row = checks[name]
-        require(set(row)=={'provider','chain','control','result','review_cases','audit_verified','scheduled',
+        require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
+        require(set(row)=={'provider','bound_grants','chain','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))

@@ -1,5 +1,6 @@
 """Publish a machine-readable index of the real API request models and role gates."""
 from cyberengine.api import ACCESS
+from cyberengine import response_binding as rb
 import json
 from pathlib import Path
 
@@ -20,6 +21,16 @@ def contract():
         action={'operationId':name,'parameters':parameters,'x-allowed-roles':sorted(roles),
                 'responses':{'200':{'description':'Scoped envelope with tenant, data, audit_tag'},
                              'default':{'description':'Rejected request or unavailable service'}}}
+        if name in rb.OPERATIONS:
+            hex_digest={'type':'string','minLength':64,'maxLength':64,'pattern':'^[0-9a-f]{64}$'}
+            parameters.append({'in':'header','name':rb.REQUEST,'required':False,'schema':hex_digest,
+                               'description':'Use one fresh random nonce per collector request. '
+                                             'Relays require it. Omit query parameters.'})
+            action['responses']['200']['headers']={rb.RESPONSE:{
+                'schema':hex_digest,
+                'description':'Returned after commit when the request includes X-Collector-Nonce. '
+                              'Check before accepting the grant or advancing a delivery. '
+                              'Requires authenticated TLS. See ops/signed-queue.md.'}}
         if name=='assessment-metrics':
             action['responses']['200']['content']={'text/plain':{'schema':{'type':'string'}},
                                                    'application/json':{'schema':{'type':'object'}}}

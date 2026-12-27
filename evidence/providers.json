@@ -3,6 +3,7 @@
     "misp": {
       "audit_verified": true,
       "before_opt_in": 403,
+      "bound_grants": 113,
       "case_fault": {
         "cases": 503,
         "cases_restored": true,
@@ -162,6 +163,7 @@
     "opencti": {
       "audit_verified": true,
       "before_opt_in": 403,
+      "bound_grants": 18,
       "case_fault": {
         "cases": 503,
         "cases_restored": true,
@@ -316,6 +318,7 @@
     "velero": {
       "audit_verified": true,
       "before_opt_in": 403,
+      "bound_grants": 49,
       "case_fault": {
         "cases": 503,
         "cases_restored": true,
@@ -463,6 +466,7 @@
     "wazuh": {
       "audit_verified": true,
       "before_opt_in": 403,
+      "bound_grants": 12,
       "case_fault": {
         "cases": 503,
         "cases_restored": true,

@@ -350,6 +350,12 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(self.data)
 
+    def test_resealed_provider_checks_require_internal_authorization(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'bound_grants'],v)
+            for name in ('misp','opencti','wazuh','velero')
+            for v in (True,2,30.0,None,6601)])
+
     def test_rehashed_provider_overclaims(self):
         from scripts.preflight import inspect
         name = 'evidence/providers.json'

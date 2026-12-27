@@ -234,6 +234,7 @@ test_resealed_misp_module_restart_needs_both_imports (tests.test_hold.PreflightT
 test_resealed_offline_review_must_match_the_entire_archive (tests.test_hold.PreflightTests.test_resealed_offline_review_must_match_the_entire_archive) ... ok
 test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
 test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
+test_resealed_provider_checks_require_internal_authorization (tests.test_hold.PreflightTests.test_resealed_provider_checks_require_internal_authorization) ... ok
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
@@ -318,6 +319,7 @@ test_snapshot_escapes_and_omits_contact_details (tests.test_posture.AuditAndWork
 test_absent_coverage_and_incomplete_pages (tests.test_posture.Projection.test_absent_coverage_and_incomplete_pages) ... ok
 test_contradictions_and_bad_values (tests.test_posture.Projection.test_contradictions_and_bad_values) ... ok
 test_eight_sanitized_extracts (tests.test_posture.Projection.test_eight_sanitized_extracts) ... ok
+test_published_header_scope_and_format (tests.test_provider_staging.CollectorContract.test_published_header_scope_and_format) ... ok
 test_pending_projection_keeps_only_creation_time (tests.test_provider_staging.PinnedRestoreTests.test_pending_projection_keeps_only_creation_time) ... ok
 test_reader_namespace_and_pin_must_agree (tests.test_provider_staging.PinnedRestoreTests.test_reader_namespace_and_pin_must_agree) ... ok
 test_rejection_must_match_expected_control_revision_and_reason (tests.test_provider_staging.PinnedRestoreTests.test_rejection_must_match_expected_control_revision_and_reason) ... ok
@@ -327,6 +329,14 @@ test_single_complete_cli_response_required (tests.test_provider_staging.PinnedRe
 test_local_node_bind_and_non_network_rejection (tests.test_provider_staging.PreparationTests.test_local_node_bind_and_non_network_rejection) ... ok
 test_reject_unbound_distribution (tests.test_provider_staging.PreparationTests.test_reject_unbound_distribution) ... ok
 test_sources_and_python_locks (tests.test_provider_staging.PreparationTests.test_sources_and_python_locks) ... ok
+test_different_scope_or_deadline_stops_before_producer (tests.test_provider_staging.ProviderScope.test_different_scope_or_deadline_stops_before_producer) ... ok
+test_previous_authorization_cannot_be_reused_during_read (tests.test_provider_staging.ProviderScope.test_previous_authorization_cannot_be_reused_during_read) ... ok
+test_revocation_after_last_read_discards_export (tests.test_provider_staging.ProviderScope.test_revocation_after_last_read_discards_export) ... ok
+test_scoped_checks_bracket_producer_and_each_read (tests.test_provider_staging.ProviderScope.test_scoped_checks_bracket_producer_and_each_read) ... ok
+test_skipping_every_provider_check_blocks_export (tests.test_provider_staging.ProviderScope.test_skipping_every_provider_check_blocks_export) ... ok
+test_fixed_provider_subset_includes_no_general_services (tests.test_provider_staging.RuntimeSelection.test_fixed_provider_subset_includes_no_general_services) ... ok
+test_partial_or_ambiguous_runtime_stops_before_installation (tests.test_provider_staging.RuntimeSelection.test_partial_or_ambiguous_runtime_stops_before_installation) ... ok
+test_runtime_refuses_repository_or_existing_directory (tests.test_provider_staging.RuntimeSelection.test_runtime_refuses_repository_or_existing_directory) ... ok
 test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
@@ -515,6 +525,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 515 tests in 88.726s
+Ran 525 tests in 92.824s
 
 OK
