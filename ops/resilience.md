@@ -27,7 +27,27 @@ mkdir -m 700 "$LAB/inventory-health"
 python3 -m scripts.watchdog "$LAB/inventory-health" harbor inventory "$LAB/view.token" --ca "$LAB/tls.pem" --every 30
 ```
 
-Omit the interval for a single read. Exit codes are 0 for healthy, 1 for maintenance, 2 for alarm and 3 for unavailable. The journal records state transitions. It cannot prove continued operation during a gap in polling. Treat an unavailable monitor as unknown coverage. Rotate its private token separately. The monitor has no alert transport or customer connection.
+Omit the interval for a single read. Exit codes are 0 for healthy, 1 for maintenance, 2 for alarm and 3 for unavailable or unverified. Each committed poll emits a new `pin` even if the state did not change. Keep the latest pin separately for each tenant and source, outside the journal and the checkout. Protect the output channel. Do not put receipts or tokens in public evidence.
+
+A separate local process can check freshness without the API, a token or write access. Supply the latest trusted pin as `PIN`. The example allows up to 60 seconds between observations. Choose a budget that covers polling, request timeout and local processing.
+
+```sh
+python3 -m scripts.monitor_journal "$LAB/inventory-health" harbor inventory --pin "$PIN" --max-age 60
+```
+
+The check uses local whole seconds. A current monitor can observe an unavailable source. A stopped monitor returns stale and unknown once the age exceeds the budget. Invalid history or a mismatched pin returns unverified and unknown. The exit code reflects the last observation only while current. Inspect `previous_gap` separately. The largest gap between committed polls survives restart, including gaps between identical states. A first poll cannot describe earlier coverage. These observations cannot prove uninterrupted service or the cause of a delay.
+
+To resume after stopping the original writer, pass the latest separately held pin.
+
+```sh
+python3 -m scripts.watchdog "$LAB/inventory-health" harbor inventory "$LAB/view.token" --ca "$LAB/tls.pem" --every 30 --resume "$PIN"
+```
+
+The writer verifies the prior pin inside the same transaction that updates the poll count, last commit time, maximum gap and transition history. Only state changes add journal rows. Each digest binds the scope, transition history, journal identity, poll summary and previous pin. Verification reads the complete transition history. Rotation of the analyst token is independent.
+
+If another writer advanced the journal, obtain its last trusted receipt before restarting. A lost pin, a crash after commit before receipt capture, a clock rollback, an older journal without a poll summary or a history mismatch requires offline review. Preserve the directory and its SQLite side files. Never derive a replacement pin from the suspect database. If continuity cannot be established, record the gap as unknown and start a fresh private directory under the existing authorized scope.
+
+Run `python3 -m scripts.resilience --monitor-only` to exercise API loss and recovery without the vendor stack. Run `python3 -m scripts.source_recovery` to check a stopped poller, a stale receipt and a monitored tenant restart. Neither command sends alerts. Independent pin custody, reliable clocks, paging and multi-host monitoring remain pending.
 
 ## Audit custody
 

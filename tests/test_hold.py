@@ -760,6 +760,10 @@ class PreflightTests(unittest.TestCase):
                               ('rejected',['receipt','reactivation'])]])
 
     def test_source_recovery_requires_both_denials_and_exact_monitor_transitions(self):
+        self.assert_evidence_rejected('loopback',[
+            (['source_recovery','monitor',field],bad) for field,bad in [
+                ('stopped','current'),('coverage','healthy'),('resumed','stale'),
+                ('gap_over_one_second',1),('polls',1),('transitions',2),('old_pin','current')]])
         self.assert_evidence_rejected('loopback', [(['recovery','audit'],45), (['recovery','audit'],62)])
         self.assert_evidence_rejected('loopback',[
             (['source_recovery',field],bad) for field,bad in [

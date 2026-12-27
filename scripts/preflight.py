@@ -351,6 +351,8 @@ def inspect(files):
                         'readiness','release_review','assessments','custody','source_recovery'})
     exact(loop['source_recovery'],dict(api_restarts=2,denied_writes=[503,503],dropped=2,
               head_preserved=True,peer='healthy',
+              monitor=dict(stopped='stale',coverage='unknown',resumed='current',
+                           gap_over_one_second=True,polls=2,transitions=1,old_pin='unverified'),
               transitions=['alarm','maintenance','unavailable','maintenance']))
     exact([loop['capabilities'],loop['tenants'],loop['paired_rules'],loop['live_vendor_services']],
           [16,2,4,[]])

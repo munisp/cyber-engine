@@ -1,11 +1,12 @@
 """Local failover and outage tests. No remote destinations, credentials or data."""
+import argparse
 import json
 import os
 from pathlib import Path
 import tempfile
 
 from cyberengine.stage import issue
-from scripts import quorum,standby,rotation,watchdog
+from scripts import watchdog,monitor_journal
 from scripts.lab import Lab,require
 
 
@@ -18,9 +19,15 @@ def monitor(lab):
     def heartbeat():
         lab.client.post(lab.api+'/v1/harbor/events',headers={'Authorization':'Bearer '+feed},
                         json={'events':[]}).raise_for_status()
+    pin=None
     def poll(expected,changed):
+        nonlocal pin
         state=watchdog.observe(lab.client,lab.api,'harbor','inventory',view)
-        result=watchdog.record(folder,'harbor','inventory',state)
+        result=watchdog.record(folder,'harbor','inventory',state,expected=pin)
+        pin=result['pin']
+        checked=monitor_journal.review(folder,'harbor','inventory',pin,60)
+        require(checked['monitor']=='current' and checked['last_observation']==expected,
+                'monitor liveness and source status diverged')
         require(state==expected and result['changed']==changed,'unexpected monitor transition')
         return result['sequence']
     poll('alarm',True)
@@ -34,7 +41,7 @@ def monitor(lab):
     count=poll('healthy',True)
     require(count==4,'transition count')
     try:
-        watchdog.record(folder,'summit','inventory','healthy')
+        watchdog.record(folder,'summit','inventory','healthy',expected=pin)
     except PermissionError:
         pass
     else:
@@ -44,6 +51,7 @@ def monitor(lab):
 
 
 def run():
+    from scripts import quorum,standby,rotation
     if os.geteuid()==0:
         raise PermissionError('use a disposable unprivileged account')
     result=dict(scope='single-host synthetic loopback',production='held',customer_acceptance='pending')
@@ -60,4 +68,17 @@ def run():
 
 if __name__=='__main__':
     os.umask(0o077)
-    print(json.dumps(run(),sort_keys=True,indent=2))
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--monitor-only',action='store_true',help='Use the local HTTPS API without vendor services')
+    if parser.parse_args().monitor_only:
+        require(os.geteuid()!=0,'unprivileged account required')
+        with tempfile.TemporaryDirectory() as directory:
+            os.environ.setdefault('SVC',directory)
+            lab=Lab(Path(directory))
+            try:
+                result=dict(scope='local API monitor only',watchdog=monitor(lab))
+            finally:
+                lab.close()
+    else:
+        result=run()
+    print(json.dumps(result,sort_keys=True,indent=2))

@@ -218,7 +218,7 @@
   "metrics": {
     "events": 35,
     "event_bytes": 12992,
-    "p95_seconds": 23,
+    "p95_seconds": 22,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
@@ -268,7 +268,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000251,
+    "restore_seconds": 0.000381,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -299,7 +299,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "32f67c00768a3782e30008aa53646672ca744de6b72f044c0044fc0ade1144ad",
+    "scope_version": "d34c181cda5ca00fa0c2d10577c1a1d19529c5b448f7035e11799a239eb88890",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -308,10 +308,19 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 172.13,
+    "p95_ms": 82.36,
     "errors": 0
   },
   "source_recovery": {
+    "monitor": {
+      "stopped": "stale",
+      "coverage": "unknown",
+      "resumed": "current",
+      "gap_over_one_second": true,
+      "polls": 2,
+      "transitions": 1,
+      "old_pin": "unverified"
+    },
     "transitions": [
       "alarm",
       "maintenance",

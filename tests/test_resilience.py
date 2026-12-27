@@ -82,13 +82,15 @@ class Operations(unittest.TestCase):
     def test_durable_monitored_scope(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
+            pin=None
             for state,changed,n in [('alarm',True,1),('alarm',False,1),('maintenance',True,2),
                                     ('unavailable',True,3),('healthy',True,4)]:
-                self.assertEqual(watchdog.record(folder,'harbor','gateway',state),
-                                 dict(state=state,changed=changed,sequence=n))
+                result=watchdog.record(folder,'harbor','gateway',state,expected=pin)
+                pin=result['pin']
+                self.assertEqual((result['state'],result['changed'],result['sequence']), (state,changed,n))
             for t,s in [('summit','gateway'),('harbor','inventory')]:
                 with self.assertRaises(PermissionError):
-                    watchdog.record(folder,t,s,'healthy')
+                    watchdog.record(folder,t,s,'healthy',expected=pin)
             folder.chmod(0o755)
             with self.assertRaises(PermissionError):
                 watchdog.record(folder,'harbor','gateway','healthy')

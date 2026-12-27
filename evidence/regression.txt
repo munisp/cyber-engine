@@ -278,6 +278,16 @@ test_private_policy_and_subrecords_stay_out_of_archives (tests.test_model_assura
 test_route_coverage_agreement_and_stop_precedence (tests.test_model_assurance.IndependentReview.test_route_coverage_agreement_and_stop_precedence) ... ok
 test_signature_binds_scope_routes_claim_trace_and_record (tests.test_model_assurance.IndependentReview.test_signature_binds_scope_routes_claim_trace_and_record) ... ok
 test_unapproved_route_opens_case_even_without_witness (tests.test_model_assurance.IndependentReview.test_unapproved_route_opens_case_even_without_witness) ... ok
+test_active_monitor_and_unavailable_service_are_distinct (tests.test_monitor_journal.MonitorJournal.test_active_monitor_and_unavailable_service_are_distinct) ... ok
+test_clock_rollback_and_invalid_budget_fail_closed (tests.test_monitor_journal.MonitorJournal.test_clock_rollback_and_invalid_budget_fail_closed) ... ok
+test_freshness_boundary_and_stopped_poller (tests.test_monitor_journal.MonitorJournal.test_freshness_boundary_and_stopped_poller) ... ok
+test_history_and_summary_edits_block_review_and_append (tests.test_monitor_journal.MonitorJournal.test_history_and_summary_edits_block_review_and_append) ... ok
+test_missing_database_cannot_be_recreated_by_resume_or_review (tests.test_monitor_journal.MonitorJournal.test_missing_database_cannot_be_recreated_by_resume_or_review) ... ok
+test_old_snapshot_rejected_with_latest_pin (tests.test_monitor_journal.MonitorJournal.test_old_snapshot_rejected_with_latest_pin) ... ok
+test_private_paths_and_scope (tests.test_monitor_journal.MonitorJournal.test_private_paths_and_scope) ... ok
+test_resumed_steady_state_preserves_gap_without_duplicate_alerts (tests.test_monitor_journal.MonitorJournal.test_resumed_steady_state_preserves_gap_without_duplicate_alerts) ... ok
+test_two_writers_cannot_advance_the_same_pin (tests.test_monitor_journal.MonitorJournal.test_two_writers_cannot_advance_the_same_pin) ... ok
+test_unpinned_reopen_and_untrusted_pins_refused (tests.test_monitor_journal.MonitorJournal.test_unpinned_reopen_and_untrusted_pins_refused) ... ok
 test_all_columns_and_historical_plans_are_protected (tests.test_plan_integrity.PlanIntegrity.test_all_columns_and_historical_plans_are_protected) ... ok
 test_duplicate_does_not_advance_plan_and_expiry_is_recorded (tests.test_plan_integrity.PlanIntegrity.test_duplicate_does_not_advance_plan_and_expiry_is_recorded) ... ok
 test_failed_state_receipt_rolls_back_enrollment_report_and_run (tests.test_plan_integrity.PlanIntegrity.test_failed_state_receipt_rolls_back_enrollment_report_and_run) ... ok
@@ -479,6 +489,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 479 tests in 127.108s
+Ran 489 tests in 81.539s
 
 OK
