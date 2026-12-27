@@ -399,6 +399,7 @@ test_snapshot_escapes_and_omits_contact_details (tests.test_posture.AuditAndWork
 test_absent_coverage_and_incomplete_pages (tests.test_posture.Projection.test_absent_coverage_and_incomplete_pages) ... ok
 test_contradictions_and_bad_values (tests.test_posture.Projection.test_contradictions_and_bad_values) ... ok
 test_eight_sanitized_extracts (tests.test_posture.Projection.test_eight_sanitized_extracts) ... ok
+test_audit_lab_requires_exactly_four_pinned_inputs (tests.test_provider_staging.AuditPreparationTests.test_audit_lab_requires_exactly_four_pinned_inputs) ... ok
 test_published_header_scope_and_format (tests.test_provider_staging.CollectorContract.test_published_header_scope_and_format) ... ok
 test_authorization_loss_stops_before_next_provider_operation (tests.test_provider_staging.PinnedRestoreTests.test_authorization_loss_stops_before_next_provider_operation) ... ok
 test_backup_identity_scope_and_revision_are_required (tests.test_provider_staging.PinnedRestoreTests.test_backup_identity_scope_and_revision_are_required) ... ok
@@ -428,6 +429,13 @@ test_runtime_refuses_repository_or_existing_directory (tests.test_provider_stagi
 test_expired_intel (tests.test_providers.Formats.test_expired_intel) ... ok
 test_profiles (tests.test_providers.Formats.test_profiles) ... ok
 test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
+test_ambiguous_status_cannot_be_clearance (tests.test_providers.KubernetesEvidence.test_ambiguous_status_cannot_be_clearance) ... ok
+test_bind_receipt_to_exact_observer_and_operation (tests.test_providers.KubernetesEvidence.test_bind_receipt_to_exact_observer_and_operation) ... ok
+test_context_is_required_even_for_a_denial (tests.test_providers.KubernetesEvidence.test_context_is_required_even_for_a_denial) ... ok
+test_falco_audit_is_never_a_process_signal (tests.test_providers.KubernetesEvidence.test_falco_audit_is_never_a_process_signal) ... ok
+test_reject_conflicting_keys_in_pages_and_individual_rows (tests.test_providers.KubernetesEvidence.test_reject_conflicting_keys_in_pages_and_individual_rows) ... ok
+test_reject_partial_duplicate_and_oversize_audit_exports (tests.test_providers.KubernetesEvidence.test_reject_partial_duplicate_and_oversize_audit_exports) ... ok
+test_terminal_results_and_redaction (tests.test_providers.KubernetesEvidence.test_terminal_results_and_redaction) ... ok
 test_all_formats_preserve_input_and_leave_acceptance_to_relay (tests.test_publish_report.Publication.test_all_formats_preserve_input_and_leave_acceptance_to_relay) ... ok
 test_changed_producer_pin_before_final_link_keeps_json_invisible (tests.test_publish_report.Publication.test_changed_producer_pin_before_final_link_keeps_json_invisible) ... ok
 test_concurrent_publish_and_conflicting_signed_replacement (tests.test_publish_report.Publication.test_concurrent_publish_and_conflicting_signed_replacement) ... ok
@@ -643,6 +651,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 643 tests in 91.916s
+Ran 651 tests in 111.482s
 
 OK

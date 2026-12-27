@@ -1,14 +1,46 @@
 {
   "audit": "metadata",
-  "cases": 1,
+  "cases": 2,
+  "checkpoint_tenants": 2,
   "components": [
     "etcd",
     "kube-apiserver",
     "Falco k8saudit"
   ],
   "cross_tenant": 403,
+  "customer_acceptance": "pending",
   "duplicate": 409,
-  "falco_alerts": 1,
+  "falco_alerts": 2,
+  "interruption": "after_ack",
+  "peer_receipts_rejected": 2,
   "rbac_denial": 403,
+  "release": "held",
+  "runtime_monitoring": false,
+  "tenants": {
+    "harbor": {
+      "cross_tenant": 403,
+      "duplicate": 409,
+      "history": {
+        "customer_acceptance": "pending",
+        "matched_batches": 1,
+        "matched_events": 1,
+        "release": "held"
+      },
+      "peer_manifest_rejected": true,
+      "stored_events": 1
+    },
+    "summit": {
+      "cross_tenant": 403,
+      "duplicate": 409,
+      "history": {
+        "customer_acceptance": "pending",
+        "matched_batches": 1,
+        "matched_events": 1,
+        "release": "held"
+      },
+      "peer_manifest_rejected": true,
+      "stored_events": 1
+    }
+  },
   "workloads": 0
 }

@@ -33,6 +33,38 @@ make -s providers > "$LAB_PARENT/providers.json"
 
 The [detection suite](mitre.md) uses a separate environment. Configure DETECTION_PYTHON as described there before using `make full` to run all five suites. OpenSearch must answer the local HTTP check and the Kafka and Temporal listeners must be available both before NetBox migration and at identity handoff. The subsequent delivery drill checks actual data flow. A missing binary or failed assertion stops the affected suite. Only accept the final JSON after a zero exit. Each tenant has its own Kafka topic, group, signing secret, Temporal queues and PostgreSQL role. One disposable consumer exits after the database commit and one worker exits during the first activity. The activity executor may print the expected exception to stderr. A second attempt and one replay must complete. No failed service is replaced with a fixture. The test processes terminate and disposable data directories are removed on normal completion and handled failures. Destroy the VM after an interrupted process or after reviewing the results.
 
+## Kubernetes audit exercise on a smaller host
+
+Use a new private directory outside the checkout and the core Python dependencies.
+The connected preparation step downloads only the pinned etcd, Kubernetes API server,
+Falco binary and k8saudit plugin. It requires all four entries exactly once. The
+partial directory has a `cluster-only` marker and cannot serve as the full lab.
+
+```sh
+umask 077
+export LAB_PARENT="$(mktemp -d)"
+export SVC="$LAB_PARENT/audit"
+python3 -m scripts.provision --cluster-only "$SVC"
+```
+
+After preparation, leave only loopback available. Run
+`make -s cluster > "$LAB_PARENT/cluster.json"` and use the report only after exit zero.
+Dispose of the private staging directory after review.
+
+Two synthetic observers have separate client certificates on the same disposable
+API server. Each makes a local read of the same synthetic namespace. The lab
+stops the writer and reads a closed metadata log of at most 4 MiB. It requires
+one completed denial per response ID and checks the configured observer, verb and
+path before passing that single record to the Falco audit plugin. A peer receipt
+must fail selection. Only the normalized Kubernetes event reaches Cyber Engine.
+
+Each source signs a batch manifest before sending. After both acknowledgements,
+the exercise stops the Cyber Engine API abruptly, reconciles each signed history
+against a tenant ledger and rejects the peer manifest. Restart requires both
+tenant checkpoints. Duplicate and cross-tenant submissions must leave one original
+event and one case per tenant. All keys remain under one lab operator. The
+exercise covers local process recovery and has no independent key custody.
+
 ## Running the four providers separately
 
 For a provider regression alone, use the same private Debian host, non-root account, Java 21, Node 24, Python 3.12 and system tools described above. Prepare two new private directories outside the checkout. The shortened setup omits the unrelated general service distributions, Go build and NetBox environment. It uses the same provider packages and exercises all four services sequentially.
@@ -65,7 +97,7 @@ Once preparation succeeds, isolate the service processes to loopback and run `ma
 | Suricata 7.0.10, Zeek 8.0.12 | Parse the same generated single-datagram file. Check EVE and connection log artifacts and send normalized records to the API. | No packets transmitted or captured, no production sensor or packet-loss test. |
 | osquery 5.24.1, Kyverno 1.20.0, Gitleaks 8.30.1, Syft 1.58.0 | Check permissions on a generated file, evaluate one pod manifest, flag an inert marker, and produce a CycloneDX inventory from local version pins. | CLI execution only. No device agent, live admission webhook, real secret or remote repository. |
 | restic 0.18.0, Prometheus 3.7.3 | Read all backup data, restore the PostgreSQL table into another database, verify exact rows and row security. Scrape the authenticated HTTPS metrics endpoint and query freshness and failure counts. | Disposable repository on the same host. The short-lived metrics token uses the synthetic reviewer profile. |
-| Kubernetes 1.34.3, etcd 3.6.6, Falco 0.45.2 | Start a standalone API server, authenticate a restricted observer, read a single metadata event with the Falco k8saudit 0.18.0 plugin, normalize the audit event from an RBAC denial and open a case. Reject replay and cross-tenant delivery. | No kubelet, running workloads, runtime monitor, controller manager or cluster backup. |
+| Kubernetes 1.34.3, etcd 3.6.6, Falco 0.45.2 | Match two observer denials with the Falco k8saudit 0.18.0 plugin. Reconcile one signed batch per tenant and reject replay and cross-tenant delivery after API recovery. | No kubelet, running workloads, runtime monitor, controller manager or cluster backup. |
 
 The assessment run expects two failed control observations. A self-approved decision is denied and the synthetic build marker is detected. Both must open cases. The fixture regression exercises the broader catalog separately. A missing result never counts as passing evidence.
 

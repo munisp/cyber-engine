@@ -1,6 +1,7 @@
 """Fetch verified staging dependencies into a new, private directory outside the repository."""
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import file_digest
+import argparse
 import bz2
 import json
 import os
@@ -63,18 +64,31 @@ def extract(root,item,path):
         subprocess.run(['tar','xf',path,'--no-same-owner','-C',root],check=True)
 
 
-def provision(root):
+def cluster_items(rows):
+    tools={'etcd','kube-apiserver','falco','libk8saudit.so'}
+    selected=[row for row in rows if row['tool'] in tools]
+    if len(selected)!=len(tools) or {r['tool'] for r in selected}!=tools:
+        raise ValueError('missing or duplicate audit lab distribution')
+    return selected
+
+
+def provision(root,*,cluster_only=False):
     if root==BASE or BASE in root.parents or os.geteuid()==0:
         raise ValueError('use a non-root account and a new directory outside the repository')
+    items = json.loads((BASE/'ops/services.lock.json').read_text())
+    if cluster_only:
+        items=cluster_items(items)
     root.mkdir(mode=0o700)
     (root/'bin').mkdir()
-    items = json.loads((BASE/'ops/services.lock.json').read_text())
     with tempfile.TemporaryDirectory(dir=root) as tmp, ThreadPoolExecutor(4) as pool:
         tasks = [pool.submit(fetch,item,Path(tmp)) for item in items]
         for item,task in zip(items,tasks):
             path = task.result()
             extract(root,item,path)
             path.unlink()
+    if cluster_only:
+        (root/'cluster-only').touch()
+        return
     (root/'bin/osqueryi').symlink_to(root/'debs/opt/osquery/bin/osqueryd')
     subprocess.run([sys.executable,'-m','pip','install','--no-cache-dir','--target',root/'netlibs',
                     '-r',BASE/'ops/netbox.txt'],check=True)
@@ -85,4 +99,8 @@ def provision(root):
 
 if __name__=='__main__':
     os.umask(0o077)
-    provision(Path(sys.argv[1]).resolve())
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cluster-only',action='store_true')
+    parser.add_argument('root',type=Path)
+    options=parser.parse_args()
+    provision(options.root.resolve(),cluster_only=options.cluster_only)

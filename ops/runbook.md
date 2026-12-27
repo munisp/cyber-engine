@@ -16,6 +16,16 @@ Fields admitted for every record are schema_version 1.0, uid (64 lowercase hex c
 
 The one-shot collector reads NDJSON from stdin or one bounded HTTPS page. Its --target must be the full local event endpoint, --ca the local TLS certificate, --token a private collector token file, --profile the format and --asset the local alias. Use --principal or --peer for an independently approved binding. For HTTPS input supply --source, --source-ca and --source-token. It does not persist raw failures. Record suspected lost events in the dropped field on the next batch. No real vendor service credentials belong in this lab.
 
+The page and line readers reject duplicate JSON keys and nonstandard numeric constants before sending a batch. The Kubernetes input now requires an `audit.k8s.io/v1` Event at Metadata level
+and ResponseComplete stage, a canonical nonzero UUID and ordered, timezone-aware
+request and stage timestamps. Older compact rows must be re-exported from the
+original completed audit record. Do not fill missing fields with guesses.
+Codes 401 and 403 produce an alert. Only integer 200, 201 and 204 outcomes
+without a contrary status can produce a positive observation. Ambiguous or
+incomplete input stops normalization. Keep the earlier evidence and investigate
+the gap. No successful clearance or new verdict is inferred from rejected data.
+A Falco record labeled as Kubernetes audit cannot enter the process profile.
+
 The supported test contracts are implemented in cyberengine/collect.py and illustrated in tests/test_providers.py. Each row is a limited field subset. Coraza uses a normalized timestamp. The ingress-review, pgaudit, restic and stix-match formats require upstream decision or result envelopes. Other provider versions may require adaptation. A network event must bind to the correct peer. The trusted-path decision is separate from an IDS verdict. The test Zeek or Suricata record alone does not establish compromise.
 
 ## Decision and recovery

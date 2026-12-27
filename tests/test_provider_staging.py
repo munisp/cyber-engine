@@ -398,3 +398,17 @@ class CollectorContract(unittest.TestCase):
                 bound.add((method,path))
         self.assertEqual(bound,{('get','/v1/{tenant}/assessment-grant'),
                                 ('post','/v1/{tenant}/assessment-report')})
+
+
+class AuditPreparationTests(unittest.TestCase):
+    def test_audit_lab_requires_exactly_four_pinned_inputs(self):
+        from scripts.provision import cluster_items
+        rows=json.loads(Path('ops/services.lock.json').read_text())
+        items=cluster_items(rows)
+        self.assertEqual({i['tool'] for i in items},{'falco','kube-apiserver','etcd','libk8saudit.so'})
+        self.assertEqual(len({i['sha256'] for i in items}),4)
+        for item in items:
+            with self.assertRaises(ValueError):
+                cluster_items(rows+[item])
+            with self.assertRaises(ValueError):
+                cluster_items([i for i in rows if i!=item])

@@ -1,6 +1,6 @@
 - rule: Staging API denied
   desc: Verify the synthetic read denial
-  condition: ka.response.code = 403 and ka.user.name = observer
-  output: Staging access denied (status=%ka.response.code)
+  condition: ka.response.code = 403 and ka.user.name in (observer, counterpart)
+  output: Staging access denied (status=%ka.response.code actor=%ka.user.name)
   priority: NOTICE
   source: k8s_audit

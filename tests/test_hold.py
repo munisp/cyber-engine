@@ -714,7 +714,12 @@ class PreflightTests(unittest.TestCase):
             (['delivery','harbor','redis'],'permanent')])
         self.assert_evidence_rejected('cluster',[
             (['workloads'],False),(['cases'],True),(['falco_alerts'],0),
-            (['components'],['Falco runtime']),(['runtime_monitoring'],True)])
+            (['components'],['Falco runtime']),(['runtime_monitoring'],True),
+            (['checkpoint_tenants'],1),(['peer_receipts_rejected'],0),
+            (['interruption'],'graceful'),(['customer_acceptance'],'accepted'),
+            (['release'],'approved'),(['tenants','harbor','history','matched_events'],True),
+            (['tenants','summit','peer_manifest_rejected'],False),
+            (['tenants','summit','stored_events'],2),(['tenants','harbor','duplicate'],200)])
 
     def test_resealed_reference_and_acceptance_substitutions_are_rejected(self):
         from scripts.preflight import inspect

@@ -1,9 +1,11 @@
 """Read-only local collectors. Only scoped normalized attributes cross the boundary."""
 import hashlib, json, os, platform, sys, importlib.metadata, ssl
 from datetime import datetime
+from uuid import UUID
 from pathlib import Path
 from urllib.parse import urlsplit
 import httpx
+from legacy.defense import unique_keys
 from .store import digest, now, canonical
 from .types import Event
 from .catalog import RULES
@@ -16,6 +18,43 @@ def stamp(raw):
         raise ValueError('timezone required')
     return int(d.timestamp())
 
+def decode_record(raw):
+    """Reject ambiguous keys and non-standard numeric constants before projection."""
+    def invalid_number(_):
+        raise ValueError('invalid numeric constant')
+    return json.loads(raw.decode('utf8'),object_pairs_hook=unique_keys,parse_constant=invalid_number)
+
+
+def kubernetes_outcome(raw):
+    """Only completed metadata receipts can support a Kubernetes verdict."""
+    if (type(raw) is not dict or raw.get('apiVersion')!='audit.k8s.io/v1'
+            or raw.get('kind')!='Event' or raw.get('level')!='Metadata'
+            or raw.get('stage')!='ResponseComplete'
+            or any(k in raw for k in ('requestObject','responseObject','impersonatedUser'))):
+        raise ValueError('expected completed Kubernetes metadata')
+    identifier=raw.get('auditID')
+    if type(identifier) is not str or len(identifier)!=36:
+        raise ValueError('invalid audit identifier')
+    parsed=UUID(identifier)
+    if not parsed.int or str(parsed)!=identifier:
+        raise ValueError('invalid audit identifier')
+    start,end=raw.get('requestReceivedTimestamp'),raw.get('stageTimestamp')
+    if not isinstance(start,str) or not isinstance(end,str):
+        raise ValueError('missing audit times')
+    received,completed=map(datetime.fromisoformat,(start,end))
+    if received.tzinfo is None or completed.tzinfo is None or completed<received:
+        raise ValueError('invalid audit interval')
+    status=raw.get('responseStatus')
+    if type(status) is not dict or type(status.get('code')) is not int:
+        raise ValueError('invalid audit status')
+    code=status['code']
+    if code in (401,403):
+        return 'container_alert'
+    if code in (200,201,204) and status.get('status','Success')=='Success':
+        return 'container_ok'
+    raise ValueError('inconclusive Kubernetes response')
+
+
 def normalize(provider, raw, asset, *, principal=None, peer=None):
     """Profile per connector and approved asset, never infer scope from an untrusted payload."""
     extra = {}
@@ -26,6 +65,8 @@ def normalize(provider, raw, asset, *, principal=None, peer=None):
         at = raw['timestamp']
         identifier = raw['id']
     elif provider=='falco':
+        if raw.get('source','syscall')!='syscall':
+            raise ValueError('unexpected Falco source for process profile')
         k = 'process_alert'
         at = raw['time']
         identifier = [at, raw['rule'], raw.get('output_fields', {}).get('evt.num')]
@@ -64,7 +105,7 @@ def normalize(provider, raw, asset, *, principal=None, peer=None):
         at = raw['last_updated']
         identifier = [raw['id'], at]
     elif provider=='kubernetes':
-        k = 'container_alert' if int(raw['responseStatus']['code']) in (401, 403) else 'container_ok'
+        k = kubernetes_outcome(raw)
         at = raw['requestReceivedTimestamp']
         identifier = raw['auditID']
     elif provider=='restic':
@@ -133,7 +174,7 @@ def poll(url, ca, token, profile, asset, **bindings):
                 if len(body) + len(chunk) > 1048576:
                     raise ValueError('source page too large')
                 body.extend(chunk)
-    data = json.loads(body)
+    data = decode_record(body)
     if isinstance(data, dict):
         data = data.get('results', [data])
     if type(data) != list or len(data) > 200:
@@ -171,7 +212,7 @@ if __name__=='__main__':
             for line in sys.stdin.buffer:
                 if len(line) > 1048576 or len(events) >= 200:
                     raise ValueError()
-                events.append(normalize(a.profile, json.loads(line), a.asset, **bindings))
+                events.append(normalize(a.profile, decode_record(line), a.asset, **bindings))
         print(canonical(deliver(a.target, a.ca, secret(a.token), events)))
     except Exception:
         sys.exit('Collector failed. Check source format, permissions and batch receipt locally.')

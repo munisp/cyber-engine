@@ -7,7 +7,7 @@ Web and API protection|Coraza HTTPS marker rule, OPA decision, temporary local r
 Identity and access|Keycloak collector key overlap and retirement, disabled collector denial, time-limited collector grants and explicit enrollment checks for all 19 report profiles and scoped browser approval with local password and TOTP verification|Managed identity federation, real human MFA, controlled key rotation and custody
 Credential protection|OpenBao versioned secret, scoped token revocation and inert Gitleaks marker|Managed key custody and downstream credential turnover
 Supply chain|Syft CycloneDX inventory, signed Dependency-Track and Grype samples, scoped replacements|Trusted build provenance and actual deployment inventory
-Container defense|Kubernetes API server with etcd, Falco audit processing, Kyverno CLI policy and a Trivy report extract|Live workload runtime and admission enforcement
+Container defense|Kubernetes API server with etcd, two-tenant Falco audit-file processing and signed batch recovery, Kyverno CLI policy and a Trivy report extract|Live workload runtime and admission enforcement
 Database controls|PostgreSQL row security, pgAudit, export checks and synchronous standby restart and promotion with role-bound mutual TLS and per-tenant Kafka position and receipt reconciliation|Managed database failover, change control and verified audit coverage
 Behavior analytics|Four time-bounded cross-source rules, late event handling|Workload baselines and measured detection quality
 Analyst assistance|Synthetic naïve Bayes queue suggestion, human correction and advisory nearest-neighbor risk explanations, optional model route checks and independent outcome evidence|Validated recommendations with operational performance criteria

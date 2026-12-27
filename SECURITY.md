@@ -2,6 +2,15 @@
 
 This repository is an isolated engineering exercise. Run as a non-root user on an isolated workstation with invented data. Do not point it at a customer network, trust its demonstration signing keys, share its local files, or expose the test issuer. No remote action or live customer deployment is supported. Keep real credentials and confidential assessments outside this public repository. Use an authorized private reporting channel for any security issue. Do not post real event payloads in issues.
 
+## Kubernetes evidence
+
+Use only the isolated metadata export. The native drill selects one completed
+receipt per configured observer and discards request and response payloads by
+rejecting rows containing either. A successful API operation describes only
+that operation. It cannot establish workload health or authorize a change.
+Falco audit-file replay is separate from syscall monitoring. No host sensor,
+node or workload runs in this drill.
+
 ## Grouped metrics access
 
 The API checks logout under the tenant database writer lock. It checks the effective bearer deadline and the current in-process role, source and membership expiry again after writing provisional receipts. If access lapses, the transaction rolls back the provisional group and rebuilds the chain for remaining callers. Failure withholds the whole group. Logout that commits later applies to subsequent transactions. Configuration changes outside the process still require the documented reload or restart. The last check precedes commit and cannot guarantee access through network delivery.

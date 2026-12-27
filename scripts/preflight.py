@@ -110,8 +110,13 @@ def check_services(report,cluster):
         openbao=['version rotation','stale write denial','cross-tenant denial','revocation'],
         prometheus=dict(current=1,failed_controls=list(assessments.values()).count('fail')),
         recovery='verified dump, rows and RLS'))
-    exact(cluster,dict(audit='metadata',cases=1,components=['etcd','kube-apiserver','Falco k8saudit'],
-                       cross_tenant=403,duplicate=409,falco_alerts=1,rbac_denial=403,workloads=0))
+    history=dict(matched_batches=1,matched_events=1,release='held',customer_acceptance='pending')
+    tenant=dict(history=history,peer_manifest_rejected=True,cross_tenant=403,duplicate=409,stored_events=1)
+    exact(cluster,dict(audit='metadata',cases=2,components=['etcd','kube-apiserver','Falco k8saudit'],
+                       cross_tenant=403,duplicate=409,falco_alerts=2,rbac_denial=403,workloads=0,
+                       runtime_monitoring=False,tenants=dict(harbor=tenant,summit=tenant),checkpoint_tenants=2,
+                       interruption='after_ack',peer_receipts_rejected=2,
+                       release='held',customer_acceptance='pending'))
 
 
 def checked_catalog(raw):

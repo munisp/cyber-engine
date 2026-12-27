@@ -2,6 +2,14 @@
 import datetime
 import json
 import ssl
+import signal
+from uuid import UUID
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cyberengine.relay import read_file
+from cyberengine.store import digest, load, txn, verify
+from legacy.defense import unique_keys
+from scripts.anchor import seal
+from scripts.event_review import manifest, reconcile
 
 import httpx
 from cryptography import x509
@@ -9,10 +17,40 @@ from cryptography.hazmat.primitives import hashes, serialization as ser
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 
-from cyberengine.collect import normalize
+from cyberengine.collect import decode_record, normalize, kubernetes_outcome
 from cyberengine.stage import write_private
 import yaml
-from scripts.lab import BASE, require, address, HOST, wait
+from scripts.lab import BASE, require, address, HOST
+
+
+OBSERVERS = {'harbor':'observer','summit':'counterpart'}
+RESOURCE = '/api/v1/namespaces/default'
+
+
+def select_receipt(raw,receipt,tenant):
+    # Use the response ID and local tenant policy, never the row's claimed routing.
+    if tenant not in OBSERVERS or type(receipt) is not str or str(UUID(receipt))!=receipt:
+        raise ValueError('invalid receipt scope')
+    if type(raw) is not bytes or not raw.endswith(b'\n') or len(raw)>4194304:
+        raise ValueError('incomplete audit snapshot')
+    matches=[]
+    for line in raw.splitlines():
+        if len(line)>65536:
+            raise ValueError('oversize audit record')
+        event=decode_record(line)
+        if type(event) is not dict:
+            raise ValueError('unexpected audit row')
+        if event.get('auditID')==receipt and event.get('stage')=='ResponseComplete':
+            matches.append(event)
+    if len(matches)!=1:
+        raise ValueError('missing or ambiguous receipt')
+    row=matches[0]
+    user=row.get('user')
+    if (type(user) is not dict or user.get('username')!=OBSERVERS[tenant]
+            or row.get('verb')!='get' or row.get('requestURI')!=RESOURCE
+            or kubernetes_outcome(row)!='container_alert' or row['responseStatus']['code']!=403):
+        raise ValueError('wrong audit scope or response')
+    return row
 
 
 def credentials(root):
@@ -26,12 +64,13 @@ def credentials(root):
                 .not_valid_after(at+datetime.timedelta(hours=1)))
     ca = cert(ca_key,name).add_extension(x509.BasicConstraints(ca=True,path_length=0),True)
     (root/'clients.pem').write_bytes(ca.sign(ca_key,hashes.SHA256()).public_bytes(ser.Encoding.PEM))
-    for f in ['account','observer']:
+    for f in ['account',*OBSERVERS.values()]:
         key = rsa.generate_private_key(public_exponent=65537,key_size=2048)
         write_private(root/(f+'.key'),key.private_bytes(ser.Encoding.PEM,ser.PrivateFormat.PKCS8,ser.NoEncryption()))
-    client = cert(key,x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,'observer')]))
-    client = client.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]),False)
-    (root/'observer.pem').write_bytes(client.sign(ca_key,hashes.SHA256()).public_bytes(ser.Encoding.PEM))
+        if f!='account':
+            client = cert(key,x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,f)]))
+            client = client.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]),False)
+            (root/(f+'.pem')).write_bytes(client.sign(ca_key,hashes.SHA256()).public_bytes(ser.Encoding.PEM))
 
 
 def control_plane(lab):
@@ -47,7 +86,7 @@ kind: Policy
 omitStages: [RequestReceived]
 rules:
 - level: Metadata
-  users: ["observer"]
+  users: ["observer","counterpart"]
 - level: None
 ''')
     endpoint = address()
@@ -58,24 +97,38 @@ rules:
         '--service-cluster-ip-range=10.250.0.0/24','--service-account-issuer=https://localhost',
         '--service-account-signing-key-file=account.key','--service-account-key-file=account.key',
         '--audit-policy-file=audit.yaml','--audit-log-path='+str(audit),'--audit-log-mode=blocking'])
-    ctx = ssl.create_default_context(cafile=str(lab.ca))
-    ctx.load_cert_chain(lab.root/'observer.pem',lab.root/'observer.key')
-    with httpx.Client(base_url='https://'+endpoint,verify=ctx,trust_env=False,timeout=5) as client:
-        lab.ready('kubernetes',lambda:client.get('/readyz').status_code==200)
-        path = '/api/v1/namespaces/default'
-        response = client.get(path)
-        require(response.status_code==403,'unprivileged namespace access')
-        receipt = response.headers['audit-id']
-    def events():
-        return [r for r in map(json.loads,audit.read_text().splitlines())
-                if r['auditID']==receipt and r['stage']=='ResponseComplete']
-    wait(events,'audit delivery',5)
-    event, = events()
-    require(event['requestURI']==path and event['responseStatus']['code']==403
-            and 'requestObject' not in event and 'responseObject' not in event,'metadata only')
-    # Only replay the one audit receipt. Never enable syscall collection.
-    selected = lab.root/'selected.jsonl'
-    selected.write_text(json.dumps(event)+'\n')
+    receipts={}
+    for tenant,actor in OBSERVERS.items():
+        ctx = ssl.create_default_context(cafile=str(lab.ca))
+        ctx.load_cert_chain(lab.root/(actor+'.pem'),lab.root/(actor+'.key'))
+        with httpx.Client(base_url='https://'+endpoint,verify=ctx,trust_env=False,timeout=5) as client:
+            lab.ready('kubernetes',lambda:client.get('/readyz').status_code==200)
+            response = client.get(RESOURCE)
+            require(response.status_code==403,'unprivileged namespace access')
+            receipts[tenant],=response.headers.get_list('audit-id')
+    # Close the audit writer before taking a bounded, stable snapshot.
+    lab.stop('kubernetes')
+    lab.stop('etcd')
+    audit.chmod(0o600)
+    snapshot=read_file(audit,4194304)
+    batches={}
+    for tenant,receipt in receipts.items():
+        peer,=OBSERVERS.keys()-{tenant}
+        try:
+            select_receipt(snapshot,receipts[peer],tenant)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError('accepted peer receipt')
+        event=select_receipt(snapshot,receipt,tenant)
+        batches[tenant]=dict(events=[replay(lab,tenant,event)])
+    return batches
+
+
+def replay(lab,tenant,event):
+    # Exactly one local audit receipt per invocation. No syscall collection.
+    selected = lab.root/(tenant+'.jsonl')
+    write_private(selected,(json.dumps(event)+'\n').encode())
     plugin = dict(name='k8saudit',library_path=str(lab.home/'bin/libk8saudit.so'),
                   init_config='',open_params=str(selected))
     settings = dict(rules_files=[str(BASE/'ops/falco.yaml')],plugins=[plugin],
@@ -86,25 +139,80 @@ rules:
     lines = lab.run(['falco','--enable-source','k8s_audit','-c',config],timeout=15).splitlines()
     alert, = [json.loads(line) for line in lines if line.startswith(b'{')]
     require(alert['source']=='k8s_audit' and alert['rule']=='Staging API denied'
+            and alert['output_fields']['ka.user.name']==OBSERVERS[tenant]
             and alert['output_fields']['ka.response.code']=='403','Falco audit rule')
     return normalize('kubernetes',event,'node')
 
 
 def exercise(lab):
     from cyberengine.stage import issue
-    event = control_plane(lab)
+    batches=control_plane(lab)
+    cfg=load(lab.path)
+    signed={}
+    require(len({b['events'][0]['uid'] for b in batches.values()})==2,'reused audit ID')
+    for tenant,batch in batches.items():
+        producer=Ed25519PrivateKey.generate()
+        document=manifest(cfg,tenant,'kube',[batch],producer)
+        path=lab.root/(tenant+'.manifest')
+        write_private(path,json.dumps(document).encode())
+        signed[tenant]=path,producer.public_key(),digest(document)
+
+    def deliver(tenant,actor,expected):
+        headers={'Authorization':'Bearer '+issue(lab.path,actor,'kube')}
+        response=lab.client.post(lab.api+'/v1/'+tenant+'/events',json=batches[actor],headers=headers)
+        require(response.status_code==expected,'unexpected collector response')
+        if expected==200:
+            result=response.json()
+            require(result['tenant']==tenant and result['audit_tag'] and
+                    result['data']==dict(accepted=1,dropped=0),'unconfirmed batch')
+        return response.status_code
+
     lab.engine()
-    headers = {'Authorization':'Bearer '+issue(lab.path,'harbor','kube')}
-    batch = dict(events=[event])
-    path = lab.api+'/v1/harbor/'
-    lab.client.post(path+'events',json=batch,headers=headers).raise_for_status()
-    require(lab.client.post(path+'events',json=batch,headers=headers).status_code==409,'duplicate')
-    require(lab.client.post(lab.api+'/v1/summit/events',json=batch,headers=headers).status_code==403,'tenant')
-    headers = {'Authorization':'Bearer '+issue(lab.path,'harbor','analyst')}
-    case, = lab.client.get(path+'cases',headers=headers).raise_for_status().json()['data']
-    require(case['title']=='container_alert' and case['asset']=='node','Kubernetes case')
-    return dict(components=['etcd','kube-apiserver','Falco k8saudit'],falco_alerts=1,audit='metadata',rbac_denial=403,
-                cases=1, duplicate=409, cross_tenant=403, workloads=0)
+    for tenant in OBSERVERS:
+        deliver(tenant,tenant,200)
+    proofs,_=lab.checkpoints(None)
+    child=lab.jobs['engine']
+    child.kill()
+    require(child.wait(15)==-signal.SIGKILL,'expected interrupted API')
+    lab.stop('engine')
+    tenants={}
+    for tenant in OBSERVERS:
+        peer,=OBSERVERS.keys()-{tenant}
+        auditor=Ed25519PrivateKey.generate()
+        checkpoint=seal(cfg,tenant,auditor)
+        def review(sender):
+            path,key,pin=signed[sender]
+            document=json.loads(read_file(path,4096),object_pairs_hook=unique_keys)
+            return reconcile(cfg,tenant,'kube',document,key,pin,checkpoint,
+                             auditor.public_key(),digest(checkpoint))
+        confirmed=review(tenant)
+        try:
+            review(peer)
+        except ValueError:
+            tenants[tenant]=dict(history=confirmed,peer_manifest_rejected=True)
+        else:
+            raise RuntimeError('peer history accepted')
+    guarded=lab.engine(proofs)
+    for tenant in OBSERVERS:
+        peer,=OBSERVERS.keys()-{tenant}
+        denied=deliver(tenant,peer,403)
+        duplicate=deliver(tenant,tenant,409)
+        headers={'Authorization':'Bearer '+issue(lab.path,tenant,'analyst')}
+        result=lab.client.get(lab.api+'/v1/'+tenant+'/cases',headers=headers).raise_for_status().json()
+        case,=result['data']
+        require(result['tenant']==tenant and case['title']=='container_alert' and case['asset']=='node',
+                'Kubernetes case')
+        with txn(cfg,tenant,False) as db:
+            verify(db,cfg,tenant)
+            rows=db.execute('SELECT uid,source FROM event').fetchall()
+            require([tuple(row) for row in rows]==[(batches[tenant]['events'][0]['uid'],'kube')],
+                    'unexpected stored receipt')
+        tenants[tenant].update(cross_tenant=denied,duplicate=duplicate,stored_events=len(rows))
+    return dict(components=['etcd','kube-apiserver','Falco k8saudit'],falco_alerts=len(batches),
+                audit='metadata',rbac_denial=403,cases=len(tenants),duplicate=409,cross_tenant=403,
+                workloads=0,runtime_monitoring=False,tenants=tenants,checkpoint_tenants=guarded,
+                interruption='after_ack',peer_receipts_rejected=len(batches),
+                release='held',customer_acceptance='pending')
 
 
 if __name__=='__main__':
@@ -112,6 +220,7 @@ if __name__=='__main__':
     from pathlib import Path
     import tempfile
     from scripts.lab import Lab
+    require(os.geteuid()!=0,'unprivileged account required')
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as tmp:
         lab = Lab(Path(tmp))

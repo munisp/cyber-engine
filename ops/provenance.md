@@ -788,3 +788,37 @@ remains unassessed. The general services, Falco audit file, broker
 resilience, browser and financial reports are historical. The complete
 service lab exceeds the available scratch and memory budget. Customer
 acceptance is pending and release remains held.
+
+### Metadata receipts across an interrupted API
+
+This checkpoint follows [f157a21](https://github.com/munisp/cyber-engine/commit/f157a21963830fd1abce9b691d4c1befa5e38134).
+The small cluster provisioner retrieved four pinned distributions and
+reproduced the initial independently staged binaries byte for byte.
+The restricted Kubernetes observers each received a distinct denial.
+Each rejected peer receipt stayed out of the selected Falco input.
+Two audit-file alerts led to one case per tenant. After forced API
+termination each signed batch matched its own tenant history. Guarded
+restart rejected duplicate delivery and cross-tenant requests. These
+checks establish local recovery with one operator, without workloads,
+host monitoring, admission enforcement or independent custody.
+
+The collector rejects conflicting JSON keys and incomplete or
+inconclusive Kubernetes records before submitting a batch. Five
+synthetic two-row command-line batches each included an invalid second
+record. The HTTPS destination retained zero rows until a valid pair
+arrived. The peer remained empty. The release checker rejected omissions,
+wrong types and changed values for all 30 cluster evidence fields.
+
+The four provider exercises use the pinned provider runtime and
+individual disposable service directories. Only the final collector
+revision is used for the published checks. Wazuh Indexer excludes
+manager and endpoint collection. Velero uses metadata without backup
+contents or a restore controller. Stream timings describe shared local
+resources. The standalone detection and framework checks reproduced
+the reports from pinned inputs. Of 61 mapped IDs, 60 have synthetic
+signal links and one supplies context only. The 55 D3FEND references
+are separate. Effectiveness remains unassessed.
+
+The general service, broker resilience, custody, browser and financial
+reports are historical. The combined service lab exceeds the available
+scratch space and memory. All production gates remain held.
