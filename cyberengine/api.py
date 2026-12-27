@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 import jwt
-from . import types as m
+from . import types as m, response_binding as rb
 from .store import txn, init, canonical, now, digest, verify, audit, rows, load, record_plans, record_case_state, record_workflow, record_sources, verify_sources
 from .engine import check, get_case, ingest, decide, metrics, quote, health
 from .workflow import propose, vote, dispatch, gate
@@ -342,7 +342,7 @@ def create(path):
     rates = {}
     lock = threading.Lock()
 
-    def run(t, op, auth, raw, params):
+    def run(t, op, auth, raw, params, nonce):
         who, role, source, token = authenticate(cfg, t, auth)
         check(op in ACCESS, 404)
         roles, model = ACCESS[op]
@@ -365,7 +365,8 @@ def create(path):
             scope = cfg['tenants'][t]
             recheck_authority(scope,who,role,source,token,now())
             data = handle(db, cfg, t, who, role, source, token, op, x, params)
-            tag = audit(db, cfg, t, who, op, digest([params, x.model_dump() if x else None, data]))
+            ref = digest([params, x.model_dump() if x else None, data])
+            tag = audit(db, cfg, t, who, op, ref)
             if op in ('hold','expire'):
                 verify(db,cfg,t)
             # Refuse the entire transaction, including the provisional receipt,
@@ -378,7 +379,10 @@ def create(path):
                     op=='assessment-command' and x.command!='revoke'):
                 plan = scans.current(db)
                 check(plan and not scans.invalid(plan,scope,stamp),409)
-            return {'tenant': t, 'data': data, 'audit_tag': tag}
+        envelope = {'tenant': t, 'data': data, 'audit_tag': tag}
+        if nonce is not None:
+            return JSONResponse(envelope,headers={rb.RESPONSE:rb.binding(t,op,nonce,ref,tag)})
+        return envelope
     @app.middleware('http')
     async def headers(request, next_handler):
         try:
@@ -400,6 +404,10 @@ def create(path):
         check(not request.headers.get('origin'), 403)
         check(set(request.query_params) <= {'id', 'offset', 'asset', 'category'})
         check(len(request.url.query) < 256)
+        nonces = request.headers.getlist(rb.REQUEST)
+        if nonces:
+            check(op in rb.OPERATIONS and not request.query_params and len(nonces)==1
+                  and rb.valid_nonce(nonces[0]))
         raw = bytearray()
         if request.method=='POST':
             check(request.headers.get('content-type', '').split(';')[0] == 'application/json', 415)
@@ -407,7 +415,7 @@ def create(path):
                 check(len(raw) + len(chunk) <= 131072, 413)
                 raw.extend(chunk)
         envelope = await run_in_threadpool(run, tenant, op, request.headers['authorization'],
-            bytes(raw), dict(request.query_params))
+            bytes(raw), dict(request.query_params), nonces[0] if nonces else None)
         if op == 'assessment-metrics' and 'text/plain' in request.headers.get('accept', ''):
             return Response(envelope['data'], media_type='text/plain; version=0.0.4',
                             headers={'X-Audit-Tag':envelope['audit_tag']})

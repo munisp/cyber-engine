@@ -37,20 +37,20 @@
       "result": "pass",
       "review_case": false,
       "revoked_grant": 403,
-      "signed_delivery_ms": 812.06
+      "signed_delivery_ms": 1111.26
     },
     "summit": {
       "replay": "duplicate",
       "result": "unknown",
       "review_case": true,
       "revoked_grant": 403,
-      "signed_delivery_ms": 859.43
+      "signed_delivery_ms": 993.01
     }
   },
   "loaded_metrics": {
     "concurrency": 8,
     "cross_tenant_denials": 2,
-    "max_ms": 2258.86,
+    "max_ms": 2343.12,
     "revoked_denials": 2,
     "verified_receipts": {
       "harbor": 8,
@@ -58,7 +58,7 @@
     }
   },
   "missing_or_extra_rows": 0,
-  "p95_batch_ms": 142.49,
+  "p95_batch_ms": 130.6,
   "rejected_mixed_batches": 4,
   "restart_ledger_checks": 4,
   "restart_rows_per_tenant": [

@@ -9,6 +9,8 @@ import httpx
 
 from scripts.signed_queue import step
 from cyberengine.relay import receipt
+from cyberengine.response_binding import REQUEST
+from cyberengine.types import Observation
 
 
 class InterruptedClient(httpx.Client):
@@ -16,7 +18,8 @@ class InterruptedClient(httpx.Client):
         if self.before_submit:
             os._exit(73)
         response=super().post(url,**kwargs)
-        data,_=receipt(response,self.tenant)
+        data,_=receipt(response,self.tenant,kwargs['headers'][REQUEST],
+                       Observation.model_validate(kwargs['json']).model_dump())
         if data['accepted'] is True and data['duplicate'] is False:
             os._exit(74)
         raise RuntimeError('Expected first acceptance')

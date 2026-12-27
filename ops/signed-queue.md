@@ -2,6 +2,18 @@
 
 Use one private journal and one producer per synthetic tenant, enrollment, control, asset and pinned key. All 19 completed-report formats are eligible. Four heartbeat controls still use passive event streams. Enrollment and case closure remain separate owner and reviewer actions. This worker only reads already produced files and contacts the local HTTPS API.
 
+## Matching a live response to its request
+
+Upgrade the local API before upgrading the relay. The snapshot relays, queue and publisher require a bound reply to each grant request. Both snapshot and queue submission also require a bound reply before reporting success. Direct callers that omit the nonce still receive the existing JSON response. They do not get the extra confirmation.
+
+Each request uses a new random 32-byte value encoded as 64 lowercase hexadecimal characters in `X-Collector-Nonce`. The API accepts one such header only on grant and report calls without query parameters. After the transaction commits it returns `X-Collector-Receipt`. This digest covers the protocol version, tenant, operation, nonce, audit reference and audit tag. The relay reconstructs the reference from the validated reply and its own normalized observation, including default fields. No report payload or token travels in the new headers.
+
+A stale grant stops the relay before it opens the input. A missing, duplicate or mismatched confirmation on an otherwise successful submission leaves the queue reservation unresolved. The server might already have committed the observation. Keep the original packet and journal, check the API version and TLS configuration and retry the unchanged sequence under the same authorized binding. A confirmed duplicate after a lost reply can complete the reservation. Reconcile it against the tenant ledger before relying on the delivery history.
+
+This comparison detects replies delivered to the wrong request. It depends on the authenticated local TLS channel. The response digest is unkeyed and cannot establish authenticity on its own. It does not replace the producer signature, independently held checkpoint or offline audit verification. The nonce is transient. The durable receipt remains the original tenant audit tag.
+
+The recovery drill uses synthetic provider exports. After two API restarts, it substitutes a previously returned MISP confirmation for the OpenCTI confirmation and removes the Velero confirmation after real local API commits. It requires both reservations to remain pending and both retries to reconcile without additional observations.
+
 ## Operator procedure
 
 1. Start the isolated API and enroll a single permitted binding as described in [assessments](assessments.md). Use a fresh enrollment with no previous report for this binding. Never run a second intake path for the same binding.

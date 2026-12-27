@@ -353,6 +353,8 @@ def inspect(files):
               head_preserved=True,peer='healthy',
               collector_recovery=dict(scope='synthetic exports over local HTTPS',expired_posts=4,
                   committed_before_renewal=0,reconciled=4,revoked=True,
+                  rejected_receipts=['other_queue','missing'],
+                  recovered_duplicates=['indicator-lifetime','restore-report'],
                   outcomes={'host-configuration':'fail','indicator-lifetime':'pass',
                             'misp-attribute':'unknown','restore-report':'fail'}),
               passive_review=dict(after_restart=True,same_second=True,pending='unknown',

@@ -42,3 +42,5 @@ Use the [agent assurance workflow](ops/agent-assurance.md) only for signed synth
 - [Passive reporting checks](ops/assessments.md#reviewing-passive-telemetry) bind review to the latest eligible event set in the enrolled tenant. A recent event can coexist with collection gaps, reported drops or unrelated incidents. Verify collection health separately. Continuous changes may require repeated review.
 
 - [Collector deadlines](ops/assessments.md#collector-authorization-deadlines) depend on the local clock and configured identity registry. Keep a private record of the current enrollment and outstanding signed deliveries. A renewed token does not restore a withdrawn enrollment. The isolated exercise cannot establish upstream identity lifecycle or independent key custody.
+
+- [Collector response matching](ops/signed-queue.md#matching-a-live-response-to-its-request) depends on authenticated TLS. The transient digest correlates grant and delivery responses with individual requests. It provides no independent signature or defense against a compromised API. Retain the queue journal and verify the matching tenant audit records separately.

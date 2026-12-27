@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 
 from cyberengine.reports import POLICIES
+from cyberengine.response_binding import RESPONSE
 from cyberengine.stage import issue
 from cyberengine.store import canonical, load, now, txn, verify
 from scripts.lab import require
@@ -108,13 +109,51 @@ def reserve(lab, tenant):
 
     def finish():
         matched = 0
+        rejected, retries = [], []
+        # Faults apply only after the real HTTPS API has accepted the packet.
+        # Reuse the other intelligence queue's reply header once and remove
+        # another header once. Never alter the server ledger or the signed files.
+        saved = []
+        faults = {'indicator-lifetime':'other_queue','restore-report':'missing'}
+        def interrupt(response):
+            if response.request.method!='POST':
+                return
+            response.read()
+            require(response.status_code==200 and response.json()['data']['accepted'] is True,
+                    'expected first acceptance')
+            if fault=='other_queue':
+                require(len(saved)==1 and saved[0]!=response.headers[RESPONSE],'prior reply')
+                response.headers[RESPONSE]=saved[0]
+            elif fault=='missing':
+                del response.headers[RESPONSE]
+            elif control=='misp-attribute':
+                saved.append(response.headers[RESPONSE])
+
         with httpx.Client(base_url=lab.api,verify=tls,trust_env=False,timeout=10) as client:
             for args, public, head, source in pending:
                 binding, token, _, _, state = args
+                control = binding[2]
+                fault = faults.get(control)
                 token.write_text(issue(lab.path,tenant,source))
-                require(step(client,*args)==dict(state='accepted',sequence=1),'resume lost')
+                with httpx.Client(base_url=lab.api,verify=tls,trust_env=False,timeout=10,
+                                  event_hooks={'response':[interrupt]}) as first:
+                    try:
+                        result = step(first,*args)
+                    except ValueError as exc:
+                        require(fault and str(exc)=='Invalid collector response binding',
+                                'unexpected receipt failure')
+                        with review_journal(state) as db:
+                            require(db.execute('SELECT seq,receipt,duplicate FROM delivery').fetchall()
+                                    ==[(1,None,None)],'fault advanced the cursor')
+                        rejected.append(fault)
+                    else:
+                        require(not fault and result==dict(state='accepted',sequence=1),'resume lost')
+                if fault:
+                    require(step(client,*args)==dict(state='duplicate',sequence=1),'retry lost')
+                    retries.append(control)
                 require(step(client,*args)==dict(state='waiting',sequence=2),'duplicate delivery')
                 matched += reconcile(cfg,binding,public,state,1,head)
+        require(rejected==['other_queue','missing'] and retries==list(faults),'unverified retries')
         deadline = time.monotonic()+25
         while True:
             status = call('analyst','assessment-status')
@@ -132,6 +171,7 @@ def reserve(lab, tenant):
                 ==dict(state='revoked'),'collector withdrawal')
         require(matched==4,'receipt mismatch')
         return dict(scope='synthetic exports over local HTTPS',expired_posts=len(pending),
-                    committed_before_renewal=0,reconciled=matched,outcomes=outcomes,revoked=True)
+                    committed_before_renewal=0,reconciled=matched,outcomes=outcomes,revoked=True,
+                    rejected_receipts=rejected,recovered_duplicates=retries)
 
     return finish

@@ -66,7 +66,7 @@ All 19 completed-report formats use the same six outer fields shown below. Both 
 
 Stop the old writer and relay, preserve existing reports under the retention policy, and configure the producer for its approved binding. Obtain a newly produced report for the active enrollment. Never attach the current enrollment to an old report or re-sign it under a replacement grant. Treat missing evidence as unknown until a valid observation arrives.
 
-The relay checks the grant again after projecting the report. It requires an unexpired grant and a matching tenant receipt with an audit reference and exactly one true flag (`accepted` or `duplicate`). If the response is lost or malformed, retry the same unchanged file while authorized. Use the [ordered queue](signed-queue.md) when delivery must survive a restart or a producer publishes multiple reports between polls.
+The relay checks the grant again after projecting the report. Each relay verifies [request-specific confirmations](signed-queue.md#matching-a-live-response-to-its-request) before trusting grants or delivery receipts. It requires an unexpired grant and a matching tenant receipt with an audit reference and exactly one true flag (`accepted` or `duplicate`). If the response is lost or malformed, retry the same unchanged file while authorized. Use the [ordered queue](signed-queue.md) when delivery must survive a restart or a producer publishes multiple reports between polls.
 
 ## Collector authorization deadlines
 

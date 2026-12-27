@@ -268,7 +268,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000403,
+    "restore_seconds": 0.000268,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -299,7 +299,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "b74f667411ab158142c51a7c3d847357b4016fe5144f96ce2db7c869a3c9de5c",
+    "scope_version": "53220c9dcb6fc2ffa100726221974861b0d83a43da469fc2bbc43b3fa2d656b2",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -308,7 +308,7 @@
   "sampled_reads": {
     "concurrency": 8,
     "completed": 80,
-    "p95_ms": 86.99,
+    "p95_ms": 68.65,
     "errors": 0
   },
   "source_recovery": {
@@ -323,7 +323,15 @@
         "misp-attribute": "unknown",
         "restore-report": "fail"
       },
-      "revoked": true
+      "revoked": true,
+      "rejected_receipts": [
+        "other_queue",
+        "missing"
+      ],
+      "recovered_duplicates": [
+        "indicator-lifetime",
+        "restore-report"
+      ]
     },
     "passive_review": {
       "same_second": true,

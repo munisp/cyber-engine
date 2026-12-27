@@ -17,7 +17,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import httpx
 
-from cyberengine.relay import SUPPORTED,grant,read_file,receipt
+from cyberengine.relay import SUPPORTED,grant,read_file,submit
 from cyberengine.reports import POLICIES,project
 from cyberengine.store import digest,now
 from legacy.defense import unique_keys
@@ -243,8 +243,7 @@ def step(client,binding,token,pin,inbox,state):
                 return dict(state='reconciled',sequence=seq)
             auth=grant(client,binding,token)
             check(read_file(pin,32)==public)
-            response=client.post('/v1/'+tenant+'/assessment-report',headers=auth,json=observation)
-            ack,tag=receipt(response,tenant)
+            ack,tag=submit(client,tenant,auth,observation)
             db.execute('UPDATE delivery SET receipt=?,duplicate=? WHERE seq=?',(tag,int(ack['duplicate']),seq))
             checkpoint(db,(*entry,tag,int(ack['duplicate'])))
         return dict(state='duplicate' if ack['duplicate'] else 'accepted',sequence=seq)

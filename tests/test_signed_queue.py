@@ -198,19 +198,156 @@ class Intake(unittest.TestCase):
                     with self.subTest(change=change,signed=signed),self.assertRaises(PermissionError):
                         self.submit_snapshot(signed)
 
+    def test_same_tenant_response_for_other_queue_keeps_packet_pending(self):
+        self.select('misp-attribute')
+        self.issue()
+        send = self.c.post
+        captured = []
+        def capture(*args, **kwargs):
+            reply = send(*args, **kwargs)
+            captured.append(reply)
+            return reply
+        with patch.object(self.c,'post',capture):
+            self.assertEqual(self.send(),dict(state='accepted',sequence=1))
+        self.select('indicator-lifetime')
+        second = self.issue()
+        with patch.object(self.c,'post',return_value=captured[0]):
+            with self.assertRaisesRegex(ValueError,'response binding'):
+                self.send()
+        self.assertEqual(self.entries()[-1],(second,None,None))
+        self.assertEqual(self.send(),dict(state='accepted',sequence=1))
+
+    def test_prior_grant_cannot_authorize_opening_a_new_snapshot(self):
+        self.snapshot()
+        get = self.c.get
+        grants = []
+        def capture(*args, **kwargs):
+            response = get(*args, **kwargs)
+            grants.append(response)
+            return response
+        with patch.object(self.c,'get',capture):
+            self.assertTrue(self.submit_snapshot()['accepted'])
+        self.act(self.plan,'revoke')
+        self.export.unlink()
+        with patch.object(self.c,'get',return_value=grants[0]):
+            with self.assertRaisesRegex(ValueError,'response binding'):
+                self.submit_snapshot()
+
+    def test_replay_of_same_snapshot_requires_fresh_receipt(self):
+        self.snapshot()
+        post = self.c.post
+        replies = []
+        def capture(*args, **kwargs):
+            response = post(*args, **kwargs)
+            replies.append(response)
+            return response
+        with patch.object(self.c,'post',capture):
+            self.assertTrue(self.submit_snapshot()['accepted'])
+        for signed in (True,False):
+            with patch.object(self.c,'post',return_value=replies[0]):
+                with self.assertRaisesRegex(ValueError,'response binding'):
+                    self.submit_snapshot(signed)
+        self.assertTrue(self.submit_snapshot()['duplicate'])
+
+    def test_bound_response_matches_independently_read_audit_record(self):
+        from cyberengine.store import digest,verify
+        from cyberengine.types import Observation
+        nonce = 'a1'*32
+        headers = {'Authorization':'Bearer '+self.token('identity'),'X-Collector-Nonce':nonce}
+        record = dict(control='access-policy',asset='app',enrollment=self.plan,
+                      observed_at=self.at,result='unknown')
+        for op,body in [('assessment-grant',None),('assessment-report',record),
+                        ('assessment-report',record)]:
+            response = self.c.request('POST' if body else 'GET','/v1/harbor/'+op,
+                                      headers=headers,json=body)
+            self.assertEqual(response.status_code,200)
+            tag = response.json()['audit_tag']
+            with txn(self.cfg,'harbor',False) as db:
+                verify(db,self.cfg,'harbor')
+                ref, = db.execute('SELECT ref FROM audit WHERE tag=? AND verb=?',(tag,op)).fetchone()
+            model = Observation.model_validate(body).model_dump() if body else None
+            self.assertEqual(ref,digest([{},model,response.json()['data']]))
+            content = ['collector-response-v1','harbor',op,nonce,ref,tag]
+            expected = sha256(json.dumps(content,separators=(',',':')).encode()).hexdigest()
+            self.assertEqual(response.headers.get_list('X-Collector-Receipt'),[expected])
+            self.assertNotIn(nonce,response.text)
+
+    def test_invalid_nonce_cannot_commit_or_emit_receipt(self):
+        path = '/v1/harbor/assessment-report'
+        record = dict(control='access-policy',asset='app',enrollment=self.plan,
+                      observed_at=self.at,result='unknown')
+        auth = [('Authorization','Bearer '+self.token('identity'))]
+        good = '0'*64
+        for values in ([''],['A'*64],['a'*63],['b'*65],[good,good]):
+            r = self.c.post(path,json=record,headers=auth+[('X-Collector-Nonce',v) for v in values])
+            self.assertEqual(r.status_code,422)
+            self.assertNotIn('X-Collector-Receipt',r.headers)
+        r = self.c.post(path+'?offset=1',json=record,headers=auth+[('X-Collector-Nonce',good)])
+        self.assertEqual(r.status_code,422)
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM report_history').fetchone())
+        self.assertTrue(self.request('identity','assessment-report',record)['accepted'])
+
+    def test_receipt_cannot_confirm_another_observation_with_same_nonce(self):
+        packet = self.issue()
+        post = self.c.post
+        def change_timestamp(*args,**kwargs):
+            kwargs['json']['observed_at'] -= 1
+            return post(*args,**kwargs)
+        with patch.object(self.c,'post',change_timestamp):
+            with self.assertRaisesRegex(ValueError,'response binding'):
+                self.send()
+        self.assertEqual(self.entries(),[(packet,None,None)])
+        self.assertEqual(self.send(),dict(state='accepted',sequence=1))
+
+    def test_changed_tag_flags_or_duplicate_header_leave_one_pending_row(self):
+        packet = self.issue()
+        post = self.c.post
+        for fault in ('tag','flags','double','absent'):
+            def change_response(*args,**kwargs):
+                r = post(*args,**kwargs)
+                body,headers = r.json(),r.headers.multi_items()
+                name = 'x-collector-receipt'
+                if fault=='tag':
+                    body['audit_tag']='a'*64
+                if fault=='flags':
+                    body['data']=dict(accepted=True,duplicate=False)
+                if fault=='double':
+                    headers.append((name,r.headers[name]))
+                if fault=='absent':
+                    headers = [(k,v) for k,v in headers if k!=name]
+                return httpx.Response(200,json=body,headers=headers)
+            with self.subTest(fault=fault),patch.object(self.c,'post',change_response):
+                with self.assertRaisesRegex(ValueError,'response binding'):
+                    self.send()
+                self.assertEqual(self.entries(),[(packet,None,None)])
+        self.assertEqual(self.send(),dict(state='duplicate',sequence=1))
+        self.assertEqual(reconcile(self.cfg,self.binding,self.pin.read_bytes(),self.state,1,packet),1)
+
+    def test_old_api_grant_without_binding_stops_before_input(self):
+        self.snapshot()
+        self.export.unlink()
+        get = self.c.get
+        def strip(*args,**kwargs):
+            response = get(*args,**kwargs)
+            del response.headers['X-Collector-Receipt']
+            return response
+        with patch.object(self.c,'get',strip),self.assertRaisesRegex(ValueError,'response binding'):
+            self.submit_snapshot()
+
     def test_snapshot_receipt_rejects_ambiguous_and_unscoped_responses(self):
-        from cyberengine.relay import receipt
+        from cyberengine.relay import parse_ack
         data=dict(accepted=True,duplicate=False)
         ack=dict(tenant='harbor',audit_tag='a'*64,data=data)
-        self.assertEqual(receipt(httpx.Response(200,json=ack),'harbor'),(data,'a'*64))
+        self.assertEqual(parse_ack(httpx.Response(200,json=ack),'harbor'),(data,'a'*64))
         for change in (dict(audit_tag='unknown'),dict(tenant='summit'),dict(data=[]),
                        dict(data=data|dict(duplicate=True)),dict(data=data|dict(accepted=1)),
                        dict(data=data|dict(extra=True)),dict(extra=True)):
             with self.subTest(change=change),self.assertRaises(ValueError):
-                receipt(httpx.Response(200,json=ack|change),'harbor')
+                parse_ack(httpx.Response(200,json=ack|change),'harbor')
         raw=json.dumps(ack).replace('"accepted": true','"accepted": false,"accepted": true')
         with self.assertRaisesRegex(ValueError,'Repeated key'):
-            receipt(httpx.Response(200,content=raw),'harbor')
+            parse_ack(httpx.Response(200,content=raw),'harbor')
 
     def test_interrupted_snapshot_and_queue_reconcile_the_same_commit(self):
         self.snapshot()

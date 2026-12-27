@@ -766,6 +766,13 @@ class PreflightTests(unittest.TestCase):
                 ('prior_closure',200),('prior_verification',200),('unreviewed_closure',200),
                 ('unchanged_reused',False),('reviewed_case','verified'),('revoked',False)]])
 
+    def test_recovery_requires_both_receipt_faults_and_correct_retries(self):
+        path=['source_recovery','collector_recovery']
+        self.assert_evidence_rejected('loopback',[
+            (path+['rejected_receipts'],['missing']),
+            (path+['recovered_duplicates'],['indicator-lifetime','indicator-lifetime']),
+            (path+['recovered_duplicates'],['misp-attribute','restore-report'])])
+
     def test_collector_recovery_requires_exact_counts_and_unknown_preservation(self):
         path=['source_recovery','collector_recovery']
         self.assert_evidence_rejected('loopback',[

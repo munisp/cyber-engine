@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import ssl
+import secrets
 import stat
 import sys
 import time
@@ -13,7 +14,9 @@ import httpx
 
 from legacy.defense import unique_keys
 from .reports import POLICIES, project
-from .store import now
+from .store import now, digest
+from .types import Observation
+from . import response_binding as rb
 
 def read_file(path, limit):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
@@ -45,14 +48,24 @@ def response_data(response,tenant):
     return body['data'],body['audit_tag']
 
 
+def confirm(response,tenant,op,nonce,model,data,tag):
+    # Compare against the audit reference computed from our own submission.
+    # The peer is authenticated by the configured loopback TLS certificate.
+    ref = digest([{},model,data])
+    expected = rb.binding(tenant,op,nonce,ref,tag)
+    if response.headers.get_list(rb.RESPONSE)!=[expected]:
+        raise ValueError('Invalid collector response binding')
+
+
 def grant(client,binding,token):
     tenant,plan,control,asset=binding
     if (not re.fullmatch('[a-z][a-z0-9-]{1,39}',tenant) or not re.fullmatch('[0-9a-f]{64}',plan)
             or control not in SUPPORTED or asset not in POLICIES[control]['assets']):
         raise ValueError('Invalid binding')
     auth={'Authorization':'Bearer '+read_file(token,8192).decode().strip()}
-    response=client.get('/v1/'+tenant+'/assessment-grant',headers=auth)
-    data,_=response_data(response,tenant)
+    nonce=secrets.token_hex(32)
+    response=client.get('/v1/'+tenant+'/assessment-grant',headers=auth|{rb.REQUEST:nonce})
+    data,tag=response_data(response,tenant)
     if (set(data)!={'enrollment','bindings','expires'} or data['enrollment']!=plan or
             type(data['expires']) is not int or data['expires']<=now() or
             type(data['bindings']) is not list or [control,asset] not in data['bindings']):
@@ -64,15 +77,31 @@ def grant(client,binding,token):
                 or POLICIES[pair[0]]['source']!=POLICIES[control]['source'] or tuple(pair) in seen):
             raise PermissionError('Unexpected grant scope')
         seen.add(tuple(pair))
+    confirm(response,tenant,'assessment-grant',nonce,None,data,tag)
     return auth
 
 
-def receipt(response,tenant):
+def parse_ack(response,tenant):
     ack,tag=response_data(response,tenant)
     if (set(ack)!={'accepted','duplicate'} or type(ack['accepted']) is not bool
             or type(ack['duplicate']) is not bool or ack['accepted']==ack['duplicate']):
         raise ValueError('Invalid receipt')
     return ack,tag
+
+
+def receipt(response,tenant,nonce,model):
+    ack,tag=parse_ack(response,tenant)
+    confirm(response,tenant,'assessment-report',nonce,model,ack,tag)
+    return ack,tag
+
+
+def submit(client,tenant,auth,observation):
+    # Snapshot the normalized model before the transport sees the request.
+    model=Observation.model_validate(observation).model_dump()
+    nonce=secrets.token_hex(32)
+    response=client.post('/v1/'+tenant+'/assessment-report',
+                         headers=auth|{rb.REQUEST:nonce},json=observation)
+    return receipt(response,tenant,nonce,model)
 
 
 def forward_snapshot(client,binding,token,content,*,pin=None,verified_key=None):
@@ -88,8 +117,7 @@ def forward_snapshot(client,binding,token,content,*,pin=None,verified_key=None):
     auth=grant(client,binding,token)
     if pin is not None and read_file(pin,32)!=verified_key:
         raise PermissionError('Producer key changed')
-    response=client.post('/v1/'+tenant+'/assessment-report',headers=auth,json=observation)
-    return receipt(response,tenant)[0]
+    return submit(client,tenant,auth,observation)[0]
 
 
 def relay(client, tenant, enrollment, control, asset, token_path, report_path):
