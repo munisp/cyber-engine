@@ -29,6 +29,7 @@ test_unknown_without_trace_never_releases_counts (tests.test_agents.AgentChecks.
 test_withdrawal_and_reenrollment (tests.test_agents.AgentChecks.test_withdrawal_and_reenrollment) ... ok
 test_complete_inventory_binds_schema_description_and_artifact (tests.test_agents.AgentMaterial.test_complete_inventory_binds_schema_description_and_artifact) ... ok
 test_partial_error_duplicate_or_malformed_inventories_stop_projection (tests.test_agents.AgentMaterial.test_partial_error_duplicate_or_malformed_inventories_stop_projection) ... ok
+test_all_passive_controls_withhold_tied_replacements (tests.test_assessment.ScanSuite.test_all_passive_controls_withhold_tied_replacements) ... ok
 test_audit_rejects_edited_history (tests.test_assessment.ScanSuite.test_audit_rejects_edited_history) ... ok
 test_backlog_and_read_only_views_cannot_authorize_old_closure (tests.test_assessment.ScanSuite.test_backlog_and_read_only_views_cannot_authorize_old_closure) ... ok
 test_backlog_metrics_before_first_cycle_and_after_restart (tests.test_assessment.ScanSuite.test_backlog_metrics_before_first_cycle_and_after_restart) ... ok
@@ -39,17 +40,20 @@ test_config_drift_freezes_plan (tests.test_assessment.ScanSuite.test_config_drif
 test_disabled_and_scope_bounds (tests.test_assessment.ScanSuite.test_disabled_and_scope_bounds) ... ok
 test_each_adverse_report_before_correction_has_its_own_generation (tests.test_assessment.ScanSuite.test_each_adverse_report_before_correction_has_its_own_generation) ... ok
 test_edited_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_edited_review_cannot_support_closure) ... ok
+test_equal_time_signal_invalidates_pass_before_reassessment (tests.test_assessment.ScanSuite.test_equal_time_signal_invalidates_pass_before_reassessment) ... ok
 test_failure_then_gap_then_correction (tests.test_assessment.ScanSuite.test_failure_then_gap_then_correction) ... ok
 test_four_export_profiles_replace_passes_without_crossing_tenants (tests.test_assessment.ScanSuite.test_four_export_profiles_replace_passes_without_crossing_tenants) ... ok
 test_grants_stop_before_file_access (tests.test_assessment.ScanSuite.test_grants_stop_before_file_access) ... ok
 test_incomplete_never_passes (tests.test_assessment.ScanSuite.test_incomplete_never_passes) ... ok
 test_interrupted_cursor_and_maintenance_preserve_unread_failures (tests.test_assessment.ScanSuite.test_interrupted_cursor_and_maintenance_preserve_unread_failures) ... ok
+test_maintenance_and_staleness_withhold_signal_reference (tests.test_assessment.ScanSuite.test_maintenance_and_staleness_withhold_signal_reference) ... ok
 test_maintenance_keeps_cursor_and_requires_completed_reassessment (tests.test_assessment.ScanSuite.test_maintenance_keeps_cursor_and_requires_completed_reassessment) ... ok
 test_maintenance_suppression (tests.test_assessment.ScanSuite.test_maintenance_suppression) ... ok
 test_metrics_content_negotiation (tests.test_assessment.ScanSuite.test_metrics_content_negotiation) ... ok
 test_missing_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_missing_review_cannot_support_closure) ... ok
 test_new_heartbeat_waits_for_evaluation_without_creating_report_backlog (tests.test_assessment.ScanSuite.test_new_heartbeat_waits_for_evaluation_without_creating_report_backlog) ... ok
 test_new_pass_supersedes_proof_immediately_and_requires_reverification (tests.test_assessment.ScanSuite.test_new_pass_supersedes_proof_immediately_and_requires_reverification) ... ok
+test_newer_signal_needs_new_verification_after_reassessment (tests.test_assessment.ScanSuite.test_newer_signal_needs_new_verification_after_reassessment) ... ok
 test_offline_replay_distinguishes_stale_repeat_and_skipped_gap (tests.test_assessment.ScanSuite.test_offline_replay_distinguishes_stale_repeat_and_skipped_gap) ... ok
 test_offline_replay_does_not_consume_during_maintenance (tests.test_assessment.ScanSuite.test_offline_replay_does_not_consume_during_maintenance) ... ok
 test_offline_replay_pins_binding_and_preserves_revoked_backlog (tests.test_assessment.ScanSuite.test_offline_replay_pins_binding_and_preserves_revoked_backlog) ... ok
@@ -60,6 +64,7 @@ test_pause_resume_revoke_expiry (tests.test_assessment.ScanSuite.test_pause_resu
 test_pending_controls_are_bound_to_asset_and_active_plan (tests.test_assessment.ScanSuite.test_pending_controls_are_bound_to_asset_and_active_plan) ... ok
 test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_change_disables_collection) ... ok
 test_profiles_and_metrics (tests.test_assessment.ScanSuite.test_profiles_and_metrics) ... ok
+test_reenrollment_has_distinct_signal_reference (tests.test_assessment.ScanSuite.test_reenrollment_has_distinct_signal_reference) ... ok
 test_relay_rejects_mixed_scope_and_links (tests.test_assessment.ScanSuite.test_relay_rejects_mixed_scope_and_links) ... ok
 test_replacement_suppresses_pass_until_evaluated_without_erasing_history (tests.test_assessment.ScanSuite.test_replacement_suppresses_pass_until_evaluated_without_erasing_history) ... ok
 test_replay_and_bad_source (tests.test_assessment.ScanSuite.test_replay_and_bad_source) ... ok
@@ -71,8 +76,10 @@ test_source_freshness (tests.test_assessment.ScanSuite.test_source_freshness) ..
 test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_and_missing_are_unknown) ... ok
 test_stale_failure_does_not_consume_newer_adverse_reports (tests.test_assessment.ScanSuite.test_stale_failure_does_not_consume_newer_adverse_reports) ... ok
 test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
+test_tied_events_use_all_witnesses_in_stable_order (tests.test_assessment.ScanSuite.test_tied_events_use_all_witnesses_in_stable_order) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
 test_transient_failure_retained (tests.test_assessment.ScanSuite.test_transient_failure_retained) ... ok
+test_unchanged_signal_keeps_review_across_restart (tests.test_assessment.ScanSuite.test_unchanged_signal_keeps_review_across_restart) ... ok
 test_unknown_before_pass_survives_maintenance_and_restart (tests.test_assessment.ScanSuite.test_unknown_before_pass_survives_maintenance_and_restart) ... ok
 test_verification_rejects_unbound_query_fields (tests.test_assessment.ScanSuite.test_verification_rejects_unbound_query_fields) ... ok
 test_ack_requires_current_evidence_and_reopen_requires_fresh_review (tests.test_case_integrity.AssessmentCaseIntegrity.test_ack_requires_current_evidence_and_reopen_requires_fresh_review) ... ok
@@ -193,6 +200,7 @@ test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
 test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
+test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_rehashed_agent_console_claims (tests.test_hold.PreflightTests.test_rehashed_agent_console_claims) ... ok
 test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_rehashed_assessment_review_claims) ... ok
@@ -489,6 +497,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 489 tests in 81.539s
+Ran 497 tests in 79.977s
 
 OK

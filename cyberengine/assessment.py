@@ -1,5 +1,6 @@
 """Time-limited, opt-in assessment of local records. No network clients or command execution."""
 import asyncio
+import hashlib
 import json
 import logging
 import secrets
@@ -173,11 +174,27 @@ def read_signal(db, plan, control, asset, at, consume=True):
         return 'unknown', seen, 'stale'
     return result, seen, 'recent_event' if rule['profile']=='heartbeat' else 'reported'
 
+def signal_reference(db, plan, control, asset, observed):
+    """Bind all events tied at the latest eligible second in the verified transaction."""
+    source = POLICIES[control]['source']
+    header = ['passive-signal-v1', plan['id'], control, source, asset, observed]
+    ref = hashlib.sha256((canonical(header)+'\n').encode())
+    found = False
+    for row in db.execute("""SELECT uid,hash,kind,received FROM event
+            WHERE source=? AND asset=? AND at=? ORDER BY uid""", (source,asset,observed)):
+        ref.update((canonical(tuple(row))+'\n').encode())
+        found = True
+    check(found,503)
+    return ref.hexdigest()
+
+
 def record(db, cfg, t, plan, run_id, asset, control, at):
     rule = POLICIES[control]
     verdict, observed, reason = read_signal(db, plan, control, asset, at)
     item = dict(asset=asset, control=control, result=verdict, observed_at=observed,
                 reason=reason, incident=None, evidence=None)
+    if verdict=='pass' and rule['profile']=='heartbeat':
+        item['signal_ref'] = signal_reference(db,plan,control,asset,observed)
     if observed is not None and rule['profile']!='heartbeat':
         entry = db.execute('SELECT body FROM report_history WHERE plan=? AND control=? AND asset=? AND observed=?',
                            (plan['id'],control,asset,observed)).fetchone()
@@ -203,16 +220,17 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
             return item
         prior=db.execute('''SELECT e.body FROM assessment a JOIN event e ON a.id=json_extract(e.body,?)
                             WHERE a.plan=? AND e.uid=?''',('$.run',plan['id'],previous[3])).fetchone()
-        # A repeated poll of the same report is idempotent. A newer report
-        # requires its own evidence and verification, even when both passed.
-        if prior and json.loads(prior[0]).get('report_ref')==item.get('report_ref'):
+        # Reuse a review only for exactly the same proof in this enrollment.
+        field = 'signal_ref' if rule['profile']=='heartbeat' else 'report_ref'
+        if prior and json.loads(prior[0]).get(field)==item[field]:
             return item
     kind = {'unknown':'assessment_gap','fail':'assessment_failed','pass':'assessment_passed'}[verdict]
     uid = digest([t,run_id,control,asset,verdict,observed])
     event = Event(schema_version='1.0', uid=uid, at=at, asset=asset, kind=kind).model_dump()
     event.update(control=control, observed_at=observed, reason=reason, run=run_id)
-    if 'report_ref' in item:
-        event['report_ref']=item['report_ref']
+    for field in ('report_ref','signal_ref'):
+        if field in item:
+            event[field]=item[field]
     db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)',
                (uid,at,asset,None,kind,'assessment',at,canonical(event),digest(event)))
     audit(db,cfg,t,'scheduler','ingest',digest(['assessment',kind,event,at]))
@@ -345,7 +363,7 @@ def pass_blocker(db, plan, item, at, waiting, last_run):
         return 'overdue_evaluation'
     if rule['profile'] == 'heartbeat':
         _, observed, _ = read_signal(db, plan, *key, at, consume=False)
-        if observed != seen:
+        if observed != seen or item.get('signal_ref') != signal_reference(db,plan,*key,seen):
             return 'awaiting_evaluation'
     return None
 
@@ -376,6 +394,7 @@ def view(db, scope, at, worker):
             item.update(result='deferred' if reason == 'maintenance' else 'unknown',
                         reason=reason, evidence=None)
             item.pop('report_ref', None)
+            item.pop('signal_ref', None)
             item.pop('summary', None)
     return {'enrollment':p['id'],'state':state,'worker':worker,'generation':p['generation'],
             'expires':p['expires'],'due':p['due'] if state=='active' else None,

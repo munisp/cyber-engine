@@ -171,7 +171,7 @@ def decide(db, scope, who, role, x):
             WHERE incident=? AND asset=? AND last_evidence=?''',
             (x.case,c['asset'],x.evidence)).fetchone(),409)
     if c['title'].startswith('Assessment / ') and x.action in ('verify','close'):
-        from .assessment import current, invalid, read_signal, targets, view
+        from .assessment import current, invalid, read_signal, targets, view, signal_reference, POLICIES
         record = db.execute('SELECT * FROM control_case WHERE incident=?',(x.case,)).fetchone()
         plan = current(db)
         check(plan and plan['state']=='active' and not invalid(plan,scope,now()),409)
@@ -188,17 +188,20 @@ def decide(db, scope, who, role, x):
         check(db.execute('SELECT 1 FROM assessment WHERE id=? AND plan=?',
                          (details['run'],plan['id'])).fetchone(),409)
         verdict,seen,_ = read_signal(db,plan,record['control'],c['asset'],now(),consume=False)
-        check(verdict=='pass' and seen>=details['observed_at'],409)
+        check(verdict=='pass' and seen==details['observed_at'],409)
         check(details['control']==record['control'] and details['asset']==c['asset']
               and details['kind']=='assessment_passed',409)
-        if 'report_ref' in details:
+        if POLICIES[record['control']]['profile']=='heartbeat':
+            check(details.get('signal_ref')==signal_reference(
+                db,plan,record['control'],c['asset'],seen),409)
+        else:
             # A newer pass is not the report the reviewer saw. Block the
             # previous proof immediately, including before the next cycle.
             latest=db.execute('''SELECT at,witness FROM report
                 WHERE plan=? AND control=? AND asset=?''',
                 (plan['id'],record['control'],c['asset'])).fetchone()
             check(latest and latest['at']==seen==details['observed_at']
-                  and latest['witness']==details['report_ref'],409)
+                  and latest['witness']==details.get('report_ref'),409)
     action = x.action
     state = c['state']
     verifier = c['verifier']

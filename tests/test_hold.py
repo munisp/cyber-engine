@@ -759,6 +759,13 @@ class PreflightTests(unittest.TestCase):
                               ('wrong_tenant','allowed'),('evaluated','accepted'),('case_checked',1),
                               ('rejected',['receipt','reactivation'])]])
 
+    def test_passive_review_requires_restart_replacement_and_fresh_approval(self):
+        self.assert_evidence_rejected('loopback',[
+            (['source_recovery','passive_review',field],bad) for field,bad in [
+                ('after_restart',False),('same_second',1),('pending','pass'),
+                ('prior_closure',200),('prior_verification',200),('unreviewed_closure',200),
+                ('unchanged_reused',False),('reviewed_case','verified'),('revoked',False)]])
+
     def test_source_recovery_requires_both_denials_and_exact_monitor_transitions(self):
         self.assert_evidence_rejected('loopback',[
             (['source_recovery','monitor',field],bad) for field,bad in [

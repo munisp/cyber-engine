@@ -731,6 +731,112 @@ class ScanSuite(unittest.TestCase):
             self.assertEqual(cycle(self.cfg,'harbor',lambda:stamp)[0]['result'],'pass')
             self.assertEqual(decide('owner','close',old)['state'],'closed')
 
+    def prepare_signal_review(self):
+        plan = self.enroll([('network-reporting','app')])
+        missing = self.run_due(plan)[0]
+        self.signal_step('analyst','ack',missing)
+        at = now()-10
+        self.emit(base.ev('flow_ok','first',at=at,peer='db'))
+        proof = self.run_due(plan)[0]
+        self.signal_step('reviewer','verify',proof)
+        return plan, at, proof
+
+    def signal_step(self, role, action, proof, code=200):
+        return self.request(role,'decision',dict(case=proof['incident'],action=action,
+                            evidence=proof['evidence'],basis='telemetry'),code)
+
+    def test_equal_time_signal_invalidates_pass_before_reassessment(self):
+        plan, at, proof = self.prepare_signal_review()
+        self.emit(base.ev('flow_ok','second',at=at,peer='db'))
+        status = self.status()
+        row, = status['results']
+        self.assertEqual((row['result'],row['reason']),('unknown','awaiting_evaluation'))
+        self.assertNotIn('signal_ref',row)
+        self.assertIsNone(row['evidence'])
+        self.assertEqual((status['pending_bindings'],status['pending_adverse']),(0,0))
+        self.assertEqual(self.request('analyst','assessment-overview')['coverage_percent'],0)
+        self.signal_step('owner','close',proof,409)
+        self.assertEqual(self.request('analyst','assessment-history')[0]['results'][0],proof)
+
+    def test_newer_signal_needs_new_verification_after_reassessment(self):
+        plan, at, proof = self.prepare_signal_review()
+        self.emit(base.ev('flow_ok','next',at=at+1,peer='db'))
+        fresh = self.run_due(plan)[0]
+        self.assertNotEqual(fresh['evidence'],proof['evidence'])
+        self.assertNotEqual(fresh['signal_ref'],proof['signal_ref'])
+        self.assertEqual(self.cases()[0]['state'],'acknowledged')
+        self.signal_step('owner','close',proof,409)
+        self.signal_step('owner','close',fresh,403)
+        self.signal_step('reviewer','verify',fresh)
+        self.assertEqual(self.signal_step('owner','close',fresh)['state'],'closed')
+
+    def test_unchanged_signal_keeps_review_across_restart(self):
+        plan, at, proof = self.prepare_signal_review()
+        self.emit(base.ev('flow_ok','older',at=at-1,peer='db'))
+        self.emit(base.ev('flow_ok','elsewhere',asset='web',at=at,peer='app'))
+        self.emit(base.ev('flow_ok','second-tenant',at=at,peer='db'),t='summit')
+        self.emit(base.ev('inventory','other-source',at=at))
+        self.act(plan,'run')
+        self.assertEqual(cycle(create(self.path).state.cfg,'harbor'),[proof])
+        self.assertEqual(self.signal_step('owner','close',proof)['state'],'closed')
+
+    def test_tied_events_use_all_witnesses_in_stable_order(self):
+        import hashlib
+        from cyberengine.store import canonical
+        plan = self.enroll([('network-reporting','app')])
+        at = now()-2
+        events = [base.ev('flow_ok',str(i),at=at,peer='db') for i in range(12)]
+        events.sort(key=lambda e:e['uid'],reverse=True)
+        self.request('network','events',dict(events=events))
+        row, = self.run_due(plan)
+        header = ['passive-signal-v1',plan,'network-reporting','network','app',at]
+        with txn(self.cfg,'harbor',False) as db:
+            values = [list(r) for r in db.execute(
+                'SELECT uid,hash,kind,received FROM event ORDER BY uid')]
+        self.assertEqual(len(values),12)
+        encoded = ''.join(canonical(part)+'\n' for part in [header,*values])
+        self.assertEqual(row['signal_ref'],hashlib.sha256(encoded.encode()).hexdigest())
+        self.assertNotIn('report_ref',row)
+        self.assertNotIn(events[0]['uid'],json.dumps(row))
+        self.assertEqual(self.run_due(plan),[row])
+
+    def test_reenrollment_has_distinct_signal_reference(self):
+        plan, at, prior = self.prepare_signal_review()
+        self.act(plan,'revoke')
+        self.assertNotIn('signal_ref',self.status()['results'][0])
+        next_plan = self.enroll([('network-reporting','app')])
+        fresh, = self.run_due(next_plan)
+        self.assertEqual(fresh['observed_at'],at)
+        self.assertNotEqual(fresh['signal_ref'],prior['signal_ref'])
+        self.signal_step('owner','close',prior,409)
+
+    def test_all_passive_controls_withhold_tied_replacements(self):
+        at = now()-2
+        sources = [('flow_ok','app',dict(peer='db')),('export_ok','db',dict(count=1)),
+                   ('edge_alert','web',{}),('share_change','backup',{})]
+        pairs = [(key,r['assets'][0]) for key,r in POLICIES.items() if r['profile']=='heartbeat']
+        plan = self.enroll(pairs)
+        def deliver(n):
+            for kind,asset,fields in sources:
+                self.emit(base.ev(kind,kind+str(n),asset=asset,at=at,**fields))
+        deliver(1)
+        first = self.run_due(plan)
+        self.assertEqual([r['result'] for r in first],['pass']*4)
+        deliver(2)
+        self.assertEqual([r['reason'] for r in self.status()['results']],['awaiting_evaluation']*4)
+        second = self.run_due(plan)
+        self.assertEqual(len({r['signal_ref'] for r in first+second}),8)
+
+    def test_maintenance_and_staleness_withhold_signal_reference(self):
+        plan, at, proof = self.prepare_signal_review()
+        self.request('admin','maintenance',dict(source='network',expires=now()+60))
+        self.assertNotIn('signal_ref',self.status()['results'][0])
+        self.assertNotIn('signal_ref',self.run_due(plan)[0])
+        stale, = cycle(self.cfg,'harbor',lambda:at+601)
+        self.assertEqual((stale['result'],stale['reason']),('unknown','stale'))
+        self.assertNotIn('signal_ref',stale)
+        self.signal_step('owner','close',proof,409)
+
     def test_new_heartbeat_waits_for_evaluation_without_creating_report_backlog(self):
         plan = self.enroll([('network-reporting','app')])
         self.emit(base.ev('flow_ok','first',at=now()-3,asset='app',peer='db'))
