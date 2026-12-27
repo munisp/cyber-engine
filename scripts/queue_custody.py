@@ -6,8 +6,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import tempfile
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from cyberengine.relay import read_file
@@ -20,6 +22,7 @@ from scripts.signed_queue import GENESIS, POLICIES, SUPPORTED, check, checkpoint
 MAX_ROWS = 65536
 LIMIT = 32 * 1024 * 1024
 PRODUCER = 'cyber-engine/producer-batch/v1'
+WITNESSED = 'cyber-engine/interrupted-delivery/v2'
 INTERRUPTED = 'cyber-engine/interrupted-delivery/v1'
 CUSTODY = 'cyber-engine/delivery-backup/v1'
 
@@ -92,11 +95,23 @@ def rows_from(binding, public, manifest, entries, *, pending=False):
     return records
 
 
-def seal(cfg,binding,public,manifest,state,custodian,*,pending=False):
+def _grant_pin(public,custodian,grants,pending):
+    if grants is None:
+        return None
+    observer,documents,expected=grants
+    check(pending and type(observer) is bytes and len(observer)==32
+          and observer not in (public,custodian) and type(documents) is list
+          and digest(documents)==expected)
+    return digest([WITNESSED,observer.hex(),expected])
+
+
+def seal(cfg,binding,public,manifest,state,custodian,*,pending=False,grants=None):
     """Require a drained journal by default. Explicit pending mode requires one open tail."""
     tenant=binding[0]
     scoped=tenant_scope(cfg,tenant)
-    check(public!=custodian.public_key().public_bytes_raw())
+    key=custodian.public_key().public_bytes_raw()
+    check(public!=key)
+    pin=_grant_pin(public,key,grants,pending)
     proof=check_manifest(binding,public,manifest)
     entries=[]
     expected=GENESIS
@@ -109,19 +124,27 @@ def seal(cfg,binding,public,manifest,state,custodian,*,pending=False):
             expected=item[0]
             entries.append(item)
         rows=rows_from(binding,public,manifest,entries,pending=pending)
-        result=validate(cfg,binding,proof['scope'],rows,proof['count'],proof['head'],pending=pending)
+        result=validate(cfg,binding,proof['scope'],rows,proof['count'],proof['head'],pending=pending,
+                        provenance=(public,grants) if grants is not None else None)
     body=dict(purpose=CUSTODY,tenant_scope=scoped,manifest=manifest,entries=entries)
     if pending:
         body.update(purpose=INTERRUPTED,interruption=result)
+    if pin is not None:
+        body.update(purpose=WITNESSED,grant_pin=pin)
     return sign(custodian,body)
 
 
-def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False,ledger_head=None):
+def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False,ledger_head=None,grants=None):
     """No access to the producer inbox or relay token, even after revocation."""
     check(public!=custodian and digest(backup)==expected)
     fields={'tenant_scope','manifest','entries'}
+    pin=_grant_pin(public,custodian,grants,pending)
     if pending:
-        body=authenticate(custodian,backup,INTERRUPTED,fields|{'interruption'})
+        if pin is None:
+            body=authenticate(custodian,backup,INTERRUPTED,fields|{'interruption'})
+        else:
+            body=authenticate(custodian,backup,WITNESSED,fields|{'interruption','grant_pin'})
+            check(body['grant_pin']==pin)
         mark=body['interruption']
         check(type(mark) is dict and type(mark.get('anchor')) is str)
     else:
@@ -129,9 +152,10 @@ def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False,ledger_
     check(body['tenant_scope']==tenant_scope(cfg,binding[0]))
     rows=rows_from(binding,public,body['manifest'],body['entries'],pending=pending)
     seen=validate(cfg,binding,scope_id(binding,public),rows,len(rows),rows[-1][3],
-                  pending=pending,anchor=mark['anchor'] if pending else None,ledger_head=ledger_head)
+                  pending=pending,anchor=mark['anchor'] if pending else None,ledger_head=ledger_head,
+                  provenance=(public,grants) if grants is not None else None)
     if pending:
-        check(seen==mark)
+        check(canonical(seen)==canonical(mark))
     return rows
 
 
@@ -143,10 +167,10 @@ def sync_dir(path):
         os.close(fd)
 
 
-def recover(cfg,binding,public,custodian,backup,expected,parent,*,pending=False):
+def recover(cfg,binding,public,custodian,backup,expected,parent,*,pending=False,grants=None):
     """Build a new inactive journal only. Never replace a worker's existing state."""
     private(parent)
-    rows=confirm(cfg,binding,public,custodian,backup,expected,pending=pending)
+    rows=confirm(cfg,binding,public,custodian,backup,expected,pending=pending,grants=grants)
     # Publish only after a durable write and independent readback. The caller
     # gets a fresh directory, never a reused or user-selected database file.
     state=Path(tempfile.mkdtemp(dir=parent,prefix='recovered-'))
@@ -160,6 +184,11 @@ def recover(cfg,binding,public,custodian,backup,expected,parent,*,pending=False)
             check(db.execute('SELECT * FROM delivery ORDER BY seq').fetchall()==rows)
         sync_dir(state)
         sync_dir(parent)
+        if grants is not None:
+            # Detect an intervening withdrawal, deadline or commit while
+            # reconstructing the inactive directory. Never start a relay.
+            check(confirm(cfg,binding,public,custodian,backup,expected,
+                          pending=pending,grants=grants)==rows)
         return state
     except BaseException:
         shutil.rmtree(state)
@@ -194,7 +223,18 @@ def main():
     p.add_argument('--parent',type=Path)
     p.add_argument('--expected')
     p.add_argument('--pending',action='store_true',help='require a single unacknowledged final report')
+    p.add_argument('--grant-public',type=Path)
+    p.add_argument('--grant-history',type=Path)
+    p.add_argument('--grant-expected')
     opts=p.parse_args()
+    grant_args=(opts.grant_public,opts.grant_history,opts.grant_expected)
+    grants=None
+    if any(v is not None for v in grant_args):
+        if not opts.pending or not all(grant_args):
+            p.error('supply --pending and all three grant inputs')
+        grants=(read_file(opts.grant_public,32),
+                json.loads(read_file(opts.grant_history,LIMIT),object_pairs_hook=unique_keys),
+                opts.grant_expected)
     cfg=load(opts.config)
     public=read_file(opts.producer_public,32)
     key=read_file(opts.custodian_key,32)
@@ -203,7 +243,7 @@ def main():
             p.error('sealing needs a manifest and existing state')
         proof=json.loads(read_file(opts.manifest,4096),object_pairs_hook=unique_keys)
         backup=seal(cfg,opts.binding,public,proof,opts.state,Ed25519PrivateKey.from_private_bytes(key),
-                    pending=opts.pending)
+                    pending=opts.pending,grants=grants)
         print(save(opts.backup,backup))
     else:
         if opts.state or opts.manifest or not opts.expected or bool(opts.parent)!=(opts.command=='restore'):
@@ -211,16 +251,22 @@ def main():
         backup=json.loads(read_file(opts.backup,LIMIT),object_pairs_hook=unique_keys)
         args=(cfg,opts.binding,public,key,backup,opts.expected)
         if opts.command=='check':
-            rows=confirm(*args,pending=opts.pending)
+            rows=confirm(*args,pending=opts.pending,grants=grants)
             result=dict(verified_rows=len(rows),release='held')
             if opts.pending:
                 result.update(pending_sequence=len(rows),acknowledged_rows=len(rows)-1,
                               server_state=backup['body']['interruption']['status'])
+            if grants is not None:
+                result['grant_history']=backup['body']['interruption']['grant_history']
             print(json.dumps(result))
         else:
-            print(recover(*args,opts.parent,pending=opts.pending))
+            print(recover(*args,opts.parent,pending=opts.pending,grants=grants))
 
 
 if __name__=='__main__':
     os.umask(0o077)
-    main()
+    try:
+        main()
+    except (InvalidSignature,sqlite3.Error,OSError,ValueError,KeyError,TypeError,
+            AttributeError,RecursionError,OverflowError):
+        raise SystemExit('Custody check failed. Preserve the original journal and verify all trusted inputs.') from None

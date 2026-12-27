@@ -17,12 +17,15 @@ def reconcile(cfg,binding,public,state,expected_count,expected_head):
         return validate(cfg,binding,scope,records,expected_count,expected_head)
 
 
-def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=False,anchor=None,ledger_head=None):
+def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=False,anchor=None,ledger_head=None,provenance=None):
     """Verify one consistent ledger snapshot for either a journal or an offline recovery."""
     tenant,plan,control,asset=binding
     previous=GENESIS
     stamp=-1
     count=0
+    if provenance is not None:
+        check(pending)
+        entries=[]
     with txn(cfg,tenant,False) as db:
         head=verify(db,cfg,tenant)
         if ledger_head is not None:
@@ -46,6 +49,8 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
         check(total==expected_count or (pending and total==expected_count-1))
         for row in records:
             seq,owner,parent,fingerprint,observation,observed,tag,duplicate=row
+            if provenance is not None:
+                entries.append([fingerprint,observation,observed,tag,duplicate])
             count+=1
             check(seq==count and owner==scope and parent==previous and observed>stamp)
             previous,stamp=fingerprint,observed
@@ -86,8 +91,16 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
                 check(seq<=point[0] and tail_refs[0] not in waiting)
                 witness=tag
         check(not waiting and not required)
+        if provenance is not None:
+            from scripts.grant_history import match_ledger
+            public,grants=provenance
+            grant_summary=match_ledger(db,cfg,binding,public,*grants,entries,
+                                       reserved=witness is None,through=point[0])
     check(count==expected_count and previous==expected_head)
     if pending:
-        return dict(anchor=anchor,server_receipt=witness,
-                    status='committed' if witness else 'reserved')
+        mark=dict(anchor=anchor,server_receipt=witness,
+                  status='committed' if witness else 'reserved')
+        if provenance is not None:
+            mark['grant_history']=grant_summary
+        return mark
     return count

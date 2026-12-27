@@ -17,16 +17,20 @@ from scripts.queue_custody import LIMIT,confirm
 from scripts.signed_queue import review_journal
 
 
-def compare(cfg,binding,public,custodian,backup,expected,state,*,pending=False,ledger_head=None):
+def compare(cfg,binding,public,custodian,backup,expected,state,*,pending=False,ledger_head=None,grants=None):
     """Verify the archive against tenant history and compare every local receipt in order."""
     with review_journal(state) as db:
-        rows=confirm(cfg,binding,public,custodian,backup,expected,pending=pending,ledger_head=ledger_head)
+        rows=confirm(cfg,binding,public,custodian,backup,expected,pending=pending,ledger_head=ledger_head,grants=grants)
         stored=db.execute('SELECT * FROM delivery ORDER BY seq')
         for actual,signed in zip(stored,rows,strict=True):
             if actual!=signed:
                 raise ValueError('Journal differs from signed delivery checkpoint')
-    return dict(matched_rows=len(rows),acknowledged_rows=len(rows)-int(pending),
+    result=dict(matched_rows=len(rows),acknowledged_rows=len(rows)-int(pending),
                 pending_sequence=len(rows) if pending else None,release='held')
+    if grants is not None:
+        mark=backup['body']['interruption']
+        result.update(server_state=mark['status'],grant_history=mark['grant_history'])
+    return result
 
 
 def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,receipt,audit_expected,*,grants=None):
@@ -67,24 +71,24 @@ def main():
     combined=any(value is not None for value in audit)
     grant=(args.grant_public,args.grant_history,args.grant_expected)
     requested=any(value is not None for value in grant)
-    if requested and (not combined or not all(grant)):
-        parser.error('grant review requires combined review and all three grant inputs')
+    if requested and (not (combined or args.pending) or not all(grant)):
+        parser.error('grant review needs pending or combined review and all three grant inputs')
     if combined and (args.pending or not all(audit)):
         parser.error('combined review requires a drained journal and all three audit inputs')
     try:
         document=json.loads(read_file(args.backup,LIMIT),object_pairs_hook=unique_keys)
         inputs=(load(args.config),args.binding,read_file(args.producer_public,32),
                 read_file(args.custodian_public,32),document,args.expected,args.state)
+        grants=None
+        if requested:
+            grants=(read_file(args.grant_public,32),
+                    json.loads(read_file(args.grant_history,LIMIT),object_pairs_hook=unique_keys),
+                    args.grant_expected)
         if combined:
             receipt=json.loads(read_file(args.audit_receipt,4096),object_pairs_hook=unique_keys)
-            grants=None
-            if requested:
-                grants=(read_file(args.grant_public,32),
-                        json.loads(read_file(args.grant_history,LIMIT),object_pairs_hook=unique_keys),
-                        args.grant_expected)
             result=review_chain(*inputs,read_file(args.audit_public,32),receipt,args.audit_expected,grants=grants)
         else:
-            result=compare(*inputs,pending=args.pending)
+            result=compare(*inputs,pending=args.pending,grants=grants)
     except (InvalidSignature,sqlite3.Error,OSError,ValueError,KeyError,TypeError,
             AttributeError,RecursionError,OverflowError):
         parser.exit(2,'Review blocked. Preserve the stopped queue and verify the trusted checkpoint.\n')

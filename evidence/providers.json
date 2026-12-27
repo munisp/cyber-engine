@@ -136,8 +136,18 @@
               "harbor": "initial",
               "summit": "initial"
             },
+            "grant_history": {
+              "matched_grants": 113,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 0,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
@@ -149,8 +159,18 @@
               "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
+            "grant_history": {
+              "matched_grants": 113,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 1,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3
@@ -316,8 +336,18 @@
               "harbor": "initial",
               "summit": "initial"
             },
+            "grant_history": {
+              "matched_grants": 18,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 0,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
@@ -329,8 +359,18 @@
               "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
+            "grant_history": {
+              "matched_grants": 18,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 1,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3
@@ -489,8 +529,18 @@
               "harbor": "initial",
               "summit": "initial"
             },
+            "grant_history": {
+              "matched_grants": 49,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 0,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
@@ -502,8 +552,18 @@
               "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
+            "grant_history": {
+              "matched_grants": 49,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 1,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3
@@ -664,8 +724,18 @@
               "harbor": "initial",
               "summit": "initial"
             },
+            "grant_history": {
+              "matched_grants": 12,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 0,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
@@ -677,8 +747,18 @@
               "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
+            "grant_history": {
+              "matched_grants": 12,
+              "ordered": true,
+              "packets": 1,
+              "release": "held"
+            },
             "history_rows": 1,
             "pending_preserved": true,
+            "rejected_inputs": [
+              "omitted",
+              "wrong_pin"
+            ],
             "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3

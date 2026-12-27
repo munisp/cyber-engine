@@ -197,7 +197,10 @@ def check_providers(report):
                      stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
                 dict(child_exit=74,server='committed',history_rows=1,pending_preserved=True,checkpoint_tenants=2,
                      stale_exit=3,reviewer_exit=3,continuity=dict(harbor='reviewer_signed',summit='unchanged'))]
-        require(json.dumps(queue['interruptions'],sort_keys=True)==json.dumps(stages,sort_keys=True))
+        for stage in stages:
+            stage.update(grant_history=dict(packets=1,matched_grants=row['bound_grants'],ordered=True,
+                                            release='held'),rejected_inputs=['omitted','wrong_pin'])
+        exact(queue['interruptions'],stages)
         require(queue['restored_receipt'] is True and type(queue['restored_sequence']) is int
                 and queue['restored_sequence']==2)
         require(integers([queue['child_exit'],queue['history_rows']]) and

@@ -8,7 +8,7 @@ from legacy.defense import unique_keys
 
 
 PRIVATE_PURPOSES = {'cyber-engine/provider-grants/v1','cyber-engine/model-witness/v1','settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','staging-audit-review-v1','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
-                    'cyber-engine/interrupted-delivery/v1','cyber-engine/delivery-backup/v1'}
+                    'cyber-engine/interrupted-delivery/v1','cyber-engine/interrupted-delivery/v2','cyber-engine/delivery-backup/v1'}
 
 
 PRIVATE_FIELDS = {'checkpoint_reviewers','password','private_key','client_secret','client_key_data','client_key',

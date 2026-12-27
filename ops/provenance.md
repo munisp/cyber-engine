@@ -306,3 +306,42 @@ restore, cross-host failover or customer acceptance was exercised.
 The browser exercise reproduced the retained result for five synthetic
 accounts across 16 capabilities. It used the pinned Keycloak distribution
 and Chromium Headless Shell from the signed Debian 13 package index.
+
+### Grant history during interrupted delivery
+
+This change builds on `11c8909958ba700d4294160cff4d61ea8a146a1e`.
+The isolated two-minute stream run recovered 10,000 events per tenant,
+with no missing or extra rows and a batch p95 of 82.18 ms for 400 batches.
+The separate custody run verified 64 receipts per tenant. Both financial
+recovery exercises used synthetic extracts and made no external changes.
+
+The single-host resilience run preserved 32 PostgreSQL receipts per tenant
+through promotion (254 ms recovery). Kafka verified 36 records per tenant
+through leader loss and rejoin (14,351 ms write recovery). Both drills
+recorded zero missing or duplicate records. Keycloak key rollover, disabled
+access denial and local monitor recovery also ran. These timings do not
+establish an availability target or cross-host recovery.
+
+The detection and reference runs reproduced the retained reports. There
+were 61 mapped IDs across four domains, 60 synthetic signal links and 55
+D3FEND reference IDs. Effectiveness remains unassessed. The local Kubernetes
+API and etcd exercise processed one Falco audit-file alert with zero workloads.
+
+MISP Core and Modules, OpenCTI, Wazuh Indexer and the Velero CLI matched
+113, 18, 12 and 49 grant receipts respectively. Each provider reused its
+one signed observation across two simulated sender crashes. The eight
+recoveries preserved the empty local receipt. Sixteen restores with omitted
+proof or a changed digest were refused before publishing a directory.
+The 192 grants are counted once across both interruption points and final
+review. One lab operator controlled the separate signing keys. Independent
+custody remains pending.
+
+MISP and Wazuh produced the intended synthetic failures, OpenCTI produced
+a pass and Velero stayed unknown. No Velero controller restored data.
+The Wazuh manager and agent and host workload monitoring were out of scope.
+The general service report is historical. The combined lab still requires
+more scratch space and memory and the specified Go toolchain.
+
+The browser exercise used local Keycloak and Chromium Headless Shell for
+five synthetic accounts across 16 capabilities. Its output matched the
+retained report. Release remains held and customer acceptance is pending.

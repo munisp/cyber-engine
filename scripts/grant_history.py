@@ -96,30 +96,49 @@ def attest(cfg,binding,public,observer,sequence,previous,packet,signature,deadli
         return signed
 
 
-def match(cfg,binding,public,observer,documents,expected,entries,head):
-    """Join already verified archive entries to the same signed tenant audit head."""
+def match_ledger(db,cfg,binding,public,observer,documents,expected,entries,*,reserved=False,through=None):
+    """Join grants to the caller's verified tenant snapshot, including an unsent tail."""
     tenant = binding[0]
     check(public!=observer and type(documents) is list and
           0<len(documents)==len(entries)<=custody.MAX_ROWS and digest(documents)==expected)
     scoped = tenant_scope(cfg,tenant)
     scope = custody.scope_id(binding,public)
+    ledger = _ledger(db,cfg,binding)
+    records = db.execute("""SELECT observed,body,tag FROM report_history
+        WHERE plan=? AND control=? AND asset=? ORDER BY observed""",binding[1:])
+    after = total = 0
+    for n,(document,entry) in enumerate(zip(documents,entries,strict=True),1):
+        body = custody.authenticate(observer,document,PURPOSE,FIELDS)
+        _require(body['scope']==scope and body['tenant_scope']==scoped and
+                 type(body['sequence']) is int and body['sequence']==n and
+                 body['packet']==entry[0] and body['observation']==entry[1])
+        last, epoch = _window(binding,body,ledger,after)
+        _require(through is None or last<=through)
+        after = last
+        total += len(body['tags'])
+        if reserved and n==len(entries):
+            # A reservation has no original observation to validate. Check
+            # uninterrupted authority now, without simulating acceptance.
+            plan = ledger[0]
+            stamp = now()
+            _require(through is not None and entry[3:]==[None,None] and
+                     epoch==ledger[4] and plan['state']=='active' and
+                     body['issued']<=stamp<body['deadline'] and
+                     not assessment.invalid(plan,cfg['tenants'][tenant],stamp))
+            break
+        row = next(records,None)
+        _require(row is not None and row['observed']==entry[2] and
+                 digest(json.loads(row['body']))==entry[1] and row['tag'] in ledger[3])
+        seq, stamp, ref, accepted_epoch = ledger[3][row['tag']]
+        _require(seq>last and accepted_epoch==epoch and ref==entry[1] and
+                 body['issued']<=stamp<body['deadline'] and (through is None or seq<=through))
+    _require(next(records,None) is None)
+    return dict(packets=len(documents),matched_grants=total,ordered=True,release='held')
+
+
+def match(cfg,binding,public,observer,documents,expected,entries,head):
+    """Join already verified archive entries to the same signed tenant audit head."""
+    tenant = binding[0]
     with txn(cfg,tenant,False) as db:
         _require(verify(db,cfg,tenant)==head)
-        ledger = _ledger(db,cfg,binding)
-        records = db.execute('''SELECT observed,body,tag FROM report_history
-            WHERE plan=? AND control=? AND asset=? ORDER BY observed''',binding[1:])
-        after = total = 0
-        for n,(document,entry,row) in enumerate(zip(documents,entries,records,strict=True),1):
-            body = custody.authenticate(observer,document,PURPOSE,FIELDS)
-            _require(body['scope']==scope and body['tenant_scope']==scoped and
-                     type(body['sequence']) is int and body['sequence']==n and
-                     body['packet']==entry[0] and body['observation']==entry[1] and
-                     row['observed']==entry[2] and digest(json.loads(row['body']))==entry[1])
-            last, epoch = _window(binding,body,ledger,after)
-            _require(row['tag'] in ledger[3])
-            seq, stamp, ref, accepted_epoch = ledger[3][row['tag']]
-            _require(seq>last and accepted_epoch==epoch and ref==entry[1] and
-                     body['issued']<=stamp<body['deadline'])
-            after = last
-            total += len(body['tags'])
-    return dict(packets=len(documents),matched_grants=total,ordered=True,release='held')
+        return match_ledger(db,cfg,binding,public,observer,documents,expected,entries)

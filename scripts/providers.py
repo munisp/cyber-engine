@@ -12,7 +12,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged
 from scripts.receipt_review import reconcile
-from scripts.review_delivery import review_chain
+from scripts.review_delivery import compare,review_chain
 from scripts import anchor,grant_history
 from scripts.signed_intake import deliver
 from scripts import queue_custody as custody
@@ -358,7 +358,8 @@ def exercise(lab,home,service,control,asset,expected):
         lab.stop('engine')
         require(pending()==(None,None),'pending receipt must survive child exit')
         cfg=load(lab.path)
-        frozen=custody.seal(cfg,binding,public,producer,state,custodian,pending=True)
+        grants=(observer_public,json.loads(grant_path.read_bytes()),grant_digest)
+        frozen=custody.seal(cfg,binding,public,producer,state,custodian,pending=True,grants=grants)
         path=lab.root/(status+'.json')
         trusted=custody.save(path,frozen)
         mark=frozen['body']['interruption']
@@ -367,8 +368,23 @@ def exercise(lab,home,service,control,asset,expected):
             count=db.execute('SELECT count(*) FROM report_history').fetchone()[0]
         require(count==int(code==74),'unexpected durable history')
         state.rename(lab.root/('preserved-'+status))
-        restored=custody.recover(cfg,binding,public,custodian.public_key().public_bytes_raw(),
-            json.loads(path.read_bytes()),trusted,lab.root,pending=True)
+        inputs=(cfg,binding,public,custodian.public_key().public_bytes_raw(),
+                json.loads(path.read_bytes()),trusted)
+        rejected_inputs=[]
+        before=set(lab.root.iterdir())
+        for label,wrong in [('omitted',None),('wrong_pin',(observer_public,grants[1],'0'*64))]:
+            try:
+                custody.recover(*inputs,lab.root,pending=True,grants=wrong)
+            except ValueError:
+                require(set(lab.root.iterdir())==before,'rejected restore left a journal')
+                rejected_inputs.append(label)
+            else:
+                raise RuntimeError('missing or changed grant history accepted')
+        restored=custody.recover(*inputs,lab.root,pending=True,grants=grants)
+        verified=compare(*inputs,restored,pending=True,grants=grants)
+        require(verified['server_state']==status and verified['pending_sequence']==1 and
+                verified['acknowledged_rows']==0 and
+                verified['grant_history']['matched_grants']==grant_checks,'pending grant reconciliation')
         restored.rename(state)
         require(pending()==(None,None),'receipt invented during recovery')
         stale_exit = lab.reject_restart(previous) if previous else None
@@ -377,7 +393,8 @@ def exercise(lab,home,service,control,asset,expected):
         checked = lab.engine(previous)
         interruptions.append(dict(child_exit=crash.returncode,server=mark['status'],history_rows=count,
                                   pending_preserved=True,checkpoint_tenants=checked,stale_exit=stale_exit,
-                                  reviewer_exit=reviewer_exit,continuity=continuity))
+                                  reviewer_exit=reviewer_exit,continuity=continuity,
+                                  grant_history=verified['grant_history'],rejected_inputs=rejected_inputs))
         if status=='reserved':
             check_damage('lost_reservation','DELETE FROM delivery WHERE seq=1',interrupted=True)
         else:

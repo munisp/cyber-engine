@@ -204,6 +204,65 @@ The check identifies the pending sequence separately from acknowledged rows. It 
 
 Both paths create a fresh inactive journal with the last receipt **empty**. Quarantine the old journal and review the result before starting one worker. The worker must obtain a current grant and revalidate the original signed bytes. A changed or missing packet blocks submission. Revocation, pause and expiration still block delivery. After a successful retry, retire the pending checkpoint according to the retention policy and seal a new drained checkpoint. If the worker loses another response, repeat the evidence review with a new checkpoint. Never reuse a stale backup, change a timestamp, discard a reservation or manufacture a receipt.
 
+### Recover with a signed grant history
+
+Use this option when collection had a [separate grant observer](#verify-the-provider-grant-history).
+Stop writers. Keep the current private history array, including its final
+pending statement, and the observer public key and array digest under
+independent control. Append all three options below to **each** pending
+seal, check, restore and journal comparison command. Here is a complete
+example for a synthetic Velero report. Never supply a customer credential.
+
+```sh
+python3 -m scripts.queue_custody seal "$CONFIG" harbor "$PLAN" restore-report backup \
+  "$PRODUCER_PUB" "$CUSTODIAN_KEY" "$PENDING_BACKUP" --pending \
+  --manifest "$MANIFEST" --state "$JOURNAL" --grant-public "$OBSERVER_PUB" \
+  --grant-history "$HISTORY" --grant-expected "$HISTORY_DIGEST"
+```
+
+Retain the printed backup digest separately. Set `TRUSTED_DIGEST` from that
+record. Use the public custodian key for the remaining commands.
+
+```sh
+python3 -m scripts.queue_custody check "$CONFIG" harbor "$PLAN" restore-report backup \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$PENDING_BACKUP" --pending \
+  --expected "$TRUSTED_DIGEST" --grant-public "$OBSERVER_PUB" \
+  --grant-history "$HISTORY" --grant-expected "$HISTORY_DIGEST"
+
+python3 -m scripts.queue_custody restore "$CONFIG" harbor "$PLAN" restore-report backup \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$PENDING_BACKUP" --pending --parent "$PRIVATE_DIR" \
+  --expected "$TRUSTED_DIGEST" --grant-public "$OBSERVER_PUB" \
+  --grant-history "$HISTORY" --grant-expected "$HISTORY_DIGEST"
+```
+
+Set `RECOVERED` to the newly printed inactive directory. Compare its exact
+rows before deciding whether to retain it for offline review or request a
+new relay grant.
+
+```sh
+python3 -m scripts.review_delivery "$CONFIG" harbor "$PLAN" restore-report backup \
+  "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$PENDING_BACKUP" "$RECOVERED" --pending \
+  --expected "$TRUSTED_DIGEST" --grant-public "$OBSERVER_PUB" \
+  --grant-history "$HISTORY" --grant-expected "$HISTORY_DIGEST"
+```
+
+Version 2 binds the observer key and the history digest into the custodian
+signature. Omitting the options cannot open that archive. Existing version 1
+archives retain their original checks and cannot establish a grant history.
+Require the separately retained version 2 digest where this policy applies.
+
+| Pending state | Recovery rule |
+| --- | --- |
+| Reserved | Check the active plan, original deadline, uninterrupted authorization and absence of an accepted observation. Pause followed by resumption blocks recovery from this proof. Preserve the originals for review. |
+| Committed | Check authority at the original acceptance. Later withdrawal or expiry allows historical evidence recovery only. The local receipt remains empty. |
+
+Both paths verify the acknowledged prefix and every observer statement
+in the same tenant snapshot as the interruption check. Recovery repeats
+the check after writing the inactive journal and removes that new directory
+on verification failure. The result is a point-in-time check. The operator
+must still keep writers stopped during handoff. A restore never starts a
+relay, changes a grant or authorizes resubmission.
+
 ## Recovering both stores after withdrawal
 
 Use `make custody` to rehearse a stopped API and missing relay directories with two fictional tenants. The last phase moves both originals out of the way and starts separate offline processes. Each process restores a tenant snapshot and a drained journal in a temporary directory, checks the withdrawal and compares every delivery with scheduled assessments at the signed audit head. It returns counts and removes the temporary files. It cannot resume delivery, issue a grant or promote either copy.

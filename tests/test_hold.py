@@ -356,6 +356,16 @@ class PreflightTests(unittest.TestCase):
             for name in ('misp','opencti','wazuh','velero')
             for v in (True,2,30.0,None,6601)])
 
+    def test_interrupted_grant_checks_require_evidence_at_both_stages(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'signed_queue','interruptions',index,*fields],value)
+            for provider in ('misp','opencti','velero','wazuh') for index in (0,1)
+            for fields,value in [(['grant_history','packets'],True),
+                                 (['grant_history','matched_grants'],0),
+                                 (['grant_history','ordered'],1),
+                                 (['grant_history','release'],'approved'),
+                                 (['rejected_inputs'],['omitted'])]])
+
     def test_grant_history_must_reconcile_all_provider_checks(self):
         self.assert_evidence_rejected('providers',[
             (['checks',provider,'chain','grant_history',field],bad)

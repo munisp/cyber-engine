@@ -203,3 +203,158 @@ class GrantReview(unittest.TestCase):
         self.assertEqual(json.loads(ok.stdout),self.review(self.docs))
         self.assertNotIn(self.tags[0].encode(),ok.stdout)
         self.assertNotIn(self.plan.encode(),ok.stdout)
+
+    def interruption(self,committed=False):
+        if committed:
+            queue.Intake.lost_receipt(self)
+        else:
+            queue.Intake.reserve(self)
+        self.signer=Ed25519PrivateKey.generate()
+        self.public=self.pin.read_bytes()
+        self.second=self.signer.public_key().public_bytes_raw()
+        manifest=custody.attest(self.binding,self.key,self.packets())
+        self.seal_args=(self.cfg,self.binding,self.public,manifest,self.state,self.signer)
+        self.grants=(self.reader,self.docs,digest(self.docs))
+        archive=custody.seal(*self.seal_args,pending=True,grants=self.grants)
+        return self.cfg,self.binding,self.public,self.second,archive,digest(archive)
+
+    def test_reservation_restores_an_empty_receipt_then_accepts_original(self):
+        from scripts.review_delivery import compare
+        args=self.interruption()
+        self.assertEqual(args[4]['body']['purpose'],custody.WITNESSED)
+        with self.assertRaises(ValueError):
+            check_document(args[4])
+        self.state=custody.recover(*args,self.state.parent,pending=True,grants=self.grants)
+        summary=compare(*args,self.state,pending=True,grants=self.grants)
+        self.assertEqual(summary['server_state'],'reserved')
+        self.assertEqual(summary['acknowledged_rows'],0)
+        self.assertEqual(summary['grant_history']['matched_grants'],4)
+        self.assertEqual(queue.Intake.entries(self),[(self.first,None,None)])
+        self.assertEqual(self.send()['state'],'accepted')
+        with self.assertRaises(ValueError):
+            custody.confirm(*args,pending=True,grants=self.grants)
+
+    def test_partial_batch_restores_prefix_and_pending_observation(self):
+        self.send()
+        self.tags=self.grants()
+        self.issue(2,previous=self.first)
+        self.docs.append(self.witness(2,self.first))
+        args=self.interruption()
+        self.assertEqual(args[4]['body']['interruption']['grant_history']['matched_grants'],8)
+        self.state=custody.recover(*args,self.state.parent,pending=True,grants=self.grants)
+        first,second=queue.Intake.entries(self)
+        self.assertIsNotNone(first[1])
+        self.assertEqual(second[1:],(None,None))
+        self.assertEqual(self.send(),dict(sequence=2,state='accepted'))
+
+    def test_grant_history_expiry_and_resumption_block_unsubmitted_tail(self):
+        args=self.interruption()
+        with patch('scripts.grant_history.now',return_value=self.end),self.assertRaises(ValueError):
+            custody.recover(*args,self.state.parent,pending=True,grants=self.grants)
+        self.act(self.plan,'pause')
+        self.act(self.plan,'resume')
+        with self.assertRaises(grant_history.GrantMismatch):
+            custody.confirm(*args,pending=True,grants=self.grants)
+        with self.assertRaises(grant_history.GrantMismatch):
+            custody.seal(*self.seal_args,pending=True,grants=self.grants)
+
+    def test_committed_tail_prior_to_withdrawal_is_historical_only(self):
+        from scripts.review_delivery import compare
+        args=self.interruption(committed=True)
+        self.act(self.plan,'revoke')
+        with patch('scripts.grant_history.now',return_value=self.end+60):
+            self.state=custody.recover(*args,self.state.parent,pending=True,grants=self.grants)
+            result=compare(*args,self.state,pending=True,grants=self.grants)
+        self.assertEqual(result['server_state'],'committed')
+        self.assertEqual(result['acknowledged_rows'],0)
+        self.assertEqual(queue.Intake.entries(self),[(self.first,None,None)])
+        with self.assertRaises(PermissionError):
+            self.send()
+
+    def test_failed_proof_cannot_be_downgraded_to_an_unwitnessed_archive(self):
+        args=self.interruption()
+        parent=self.state.parent
+        original=set(parent.iterdir())
+        for value in (None,(self.reader,self.docs,'0'*64),(self.second,self.docs,digest(self.docs)),
+                      (self.public,self.docs,digest(self.docs)),(self.reader,[],digest([]))):
+            with self.assertRaises(ValueError):
+                custody.recover(*args,parent,pending=True,grants=value)
+        self.assertEqual(set(parent.iterdir()),original)
+        legacy=custody.seal(*self.seal_args,pending=True)
+        with self.assertRaises(ValueError):
+            custody.confirm(*args[:4],legacy,digest(legacy),pending=True,grants=self.grants)
+        with self.assertRaises(ValueError):
+            custody.seal(*self.seal_args,grants=self.grants)
+        with self.assertRaises(ValueError):
+            custody.seal(*self.seal_args,pending=True,grants=(self.second,self.docs,digest(self.docs)))
+
+    def test_intervening_withdrawal_removes_inactive_restore_directory(self):
+        args=self.interruption()
+        parent=self.state.parent
+        original=set(parent.iterdir())
+        sync=custody.sync_dir
+        def withdraw(path):
+            sync(path)
+            if path==parent:
+                self.act(self.plan,'revoke')
+        with patch.object(custody,'sync_dir',withdraw),self.assertRaises(grant_history.GrantMismatch):
+            custody.recover(*args,parent,pending=True,grants=self.grants)
+        self.assertEqual(set(parent.iterdir()),original)
+        self.assertEqual(queue.Intake.entries(self),[(self.first,None,None)])
+
+    def test_resigned_grants_do_not_replace_authorization_before_interruption(self):
+        args=self.interruption()
+        for change in [dict(sequence=False),dict(tags=self.tags[::-1]),dict(deadline=self.end-1),
+                       dict(observation='a'*64),dict(packet='b'*64),dict(tags=self.tags[1:2]*4)]:
+            docs=[custody.sign(self.observer,self.docs[0]['body']|change)]
+            with self.subTest(field=next(iter(change))),self.assertRaises(grant_history.GrantMismatch):
+                custody.seal(*self.seal_args,pending=True,grants=(self.reader,docs,digest(docs)))
+        bad=args[4]['body']
+        bad['interruption']['grant_history']['packets']=True
+        forged=custody.sign(self.signer,bad)
+        with self.assertRaises(ValueError):
+            custody.confirm(*args[:4],forged,digest(forged),pending=True,grants=self.grants)
+
+    def test_witnessed_cli_requires_matching_grants_across_all_steps(self):
+        from pathlib import Path
+        self.interruption(committed=True)
+        root=self.state.parent
+        def file(name,data):
+            path=root/name
+            self.write(path,data if type(data) is bytes else json.dumps(data).encode())
+            return path
+        private=file('custodian-private',self.signer.private_bytes_raw())
+        public=file('custodian-public',self.second)
+        manifest=file('manifest',self.seal_args[3])
+        output=root/'sealed'
+        flags=['--grant-public',file('observer',self.reader),'--grant-history',file('history',self.docs),
+               '--grant-expected',digest(self.docs)]
+        def run(op,key,*extra):
+            cmd=['scripts.review_delivery'] if op=='compare' else ['scripts.queue_custody',op]
+            return subprocess.run([sys.executable,'-m',*cmd,self.path,*self.binding,
+                                   self.pin,key,output,*extra],capture_output=True,text=True,timeout=30)
+        args=['--pending','--state',self.state,'--manifest',manifest]
+        self.assertNotEqual(run('seal',private,*args,*flags[:-2]).returncode,0)
+        self.assertFalse(output.exists())
+        sealed=run('seal',private,*args,*flags)
+        self.assertEqual(sealed.returncode,0)
+        private.unlink()
+        pending=['--pending','--expected',sealed.stdout.strip()]
+        for incomplete in ([],flags[:-2],flags[:-1]+['0'*64]):
+            rejected=run('check',public,*pending,*incomplete)
+            self.assertNotEqual(rejected.returncode,0)
+            self.assertFalse(rejected.stdout)
+            self.assertNotIn(str(root),rejected.stderr)
+        checked=json.loads(run('check',public,*pending,*flags).stdout)
+        self.assertEqual(checked['server_state'],'committed')
+        self.assertEqual(checked['grant_history']['matched_grants'],4)
+        origin=set(root.iterdir())
+        self.assertNotEqual(run('restore',public,*pending,'--parent',root).returncode,0)
+        self.assertEqual(set(root.iterdir()),origin)
+        result=run('restore',public,*pending,'--parent',root,*flags)
+        self.assertEqual(result.returncode,0)
+        self.state=Path(result.stdout.strip())
+        compared=run('compare',public,self.state,*pending,*flags)
+        self.assertEqual(json.loads(compared.stdout)['grant_history'],checked['grant_history'])
+        self.assertNotIn(self.tags[0],compared.stdout)
+        self.assertEqual(self.send()['state'],'duplicate')
