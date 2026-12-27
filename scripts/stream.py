@@ -25,6 +25,32 @@ from scripts.lab import Lab,require
 TENANTS = ('harbor','summit')
 SIZE = 50
 ROUNDS = 200
+INTERVAL_MS = 600
+RESTARTS = (ROUNDS//3, 2*ROUNDS//3)
+
+
+def latency_summary(timings):
+    """Nearest-rank p95, grouped by tenant and process lifetime."""
+    def p95(samples):
+        return sorted(samples)[(95*len(samples)+99)//100-1]
+
+    windows = {}
+    pooled = []
+    require(set(timings)==set(TENANTS),'timing coverage')
+    for tenant, samples in timings.items():
+        require(len(samples)==ROUNDS,'incomplete latency sample')
+        values = [round(s*1000,2) for s in samples]
+        pooled.extend(values)
+        windows[tenant] = []
+        start = 0
+        for end in (*RESTARTS, ROUNDS):
+            group = values[start:end]
+            windows[tenant].append(dict(first_batch=start+1, batches=len(group),
+                p95_ms=p95(group), max_ms=max(group),
+                above_interval=sum(v>INTERVAL_MS for v in group)))
+            start = end
+    return dict(batches=len(pooled), p95_batch_ms=p95(pooled),
+                interval_ms=INTERVAL_MS, latency_windows=windows)
 
 
 def prepare(lab,tenant,batches):
@@ -222,14 +248,14 @@ def exercise(lab):
         require(result==dict(accepted=SIZE,dropped=0),'batch delivery')
         return elapsed
 
-    timings = []
+    timings = {t:[] for t in TENANTS}
     restart_rows=[]
     rejected=0
     resumed_ledgers=0
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=2) as pool:
         for n in range(ROUNDS):
-            if n in (ROUNDS//3,2*ROUNDS//3):
+            if n in RESTARTS:
                 lab.stop('engine')
                 lab.engine()
                 for t in TENANTS:
@@ -242,8 +268,9 @@ def exercise(lab):
                     rejected+=1
                 restart_rows.append(n*SIZE)
             futures = [pool.submit(publish,t,n) for t in TENANTS]
-            timings.extend(f.result() for f in futures)
-            time.sleep(max(0,started+(n+1)*.6-time.monotonic()))
+            for t, future in zip(TENANTS, futures, strict=True):
+                timings[t].append(future.result())
+            time.sleep(max(0,started+(n+1)*INTERVAL_MS/1000-time.monotonic()))
     seconds = time.monotonic()-started
     recovery = crash_recovery(lab,call,senders)
     for t in TENANTS:
@@ -257,9 +284,9 @@ def exercise(lab):
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
-    return dict(loaded_metrics=loaded_metrics(lab,tokens),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,batches=len(timings),
-        rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),p95_batch_ms=round(
-            sorted(timings)[len(timings)*95//100-1]*1000,2),clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
+    return dict(loaded_metrics=loaded_metrics(lab,tokens),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**latency_summary(timings),
+        rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),
+        clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
         restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)
 

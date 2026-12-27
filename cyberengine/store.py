@@ -187,48 +187,66 @@ def check_sources(db, ref, seen):
         raise ValueError('source health integrity')
 
 
-def verify_sources(db, cfg, tenant):
-    """Recheck every audit byte, amortizing per-row authentication for source requests.
+def _audit_blocks(db, upto):
+    """Stream the same ordered row bytes regardless of where the prefix ends."""
+    # SQLite encodes each row once. Only the unverified suffix needs Python
+    # objects. Reject non-integer timestamps before JSON numeric conversion.
+    cursor = db.execute("""
+        SELECT CASE WHEN typeof(at)='integer' THEN
+            json_array(seq,at,actor,verb,ref,prev,tag) END
+        FROM audit ORDER BY seq""")
+    cursor.row_factory = None
+    while rows := cursor.fetchmany(min(256, upto) if upto else 256):
+        if any(row[0] is None for row in rows):
+            raise ValueError('audit integrity')
+        # JSON strings escape embedded newlines. End every row with the same
+        # delimiter, even when a previously partial block has grown.
+        yield len(rows), ('\n'.join(row[0] for row in rows) + '\n').encode()
+        upto = max(0, upto - len(rows))
 
-    Only the API keeps a process-local checkpoint per tenant. Verify the complete
-    prefix against that checkpoint on each request, then validate every new link.
-    A restart falls back to individual signatures. Full verification never uses it.
+
+def _source_checkpoint(mac, seq, prev, ref, seen):
+    # Authenticate the continuation state along with the complete prefix.
+    proof = mac.copy()
+    proof.update(canonical([seq, prev, ref, seen]).encode())
+    return seq, prev, ref, seen, proof.digest()
+
+
+def verify_sources(db, cfg, tenant):
+    """Authenticate the entire observed prefix and each new audit link.
+
+    Remember only the pre-write snapshot. A failed request cannot advance
+    this checkpoint over uncommitted writes. Full verification is independent.
     """
     secret = key(cfg, tenant, 'audit')
     checkpoints = cfg.get('_source_prefixes', {})
-    upto, expected = checkpoints.get(tenant, (0, None))
-    mac = hmac.new(secret, canonical(['source-prefix-v1', tenant]).encode(), 'sha256')
-    cursor = db.execute('SELECT seq,at,actor,verb,ref,prev,tag FROM audit ORDER BY seq')
+    checkpoint = checkpoints.get(tenant)
+    upto = checkpoint[0] if checkpoint else 0
+    mac = hmac.new(secret, canonical(['source-prefix-v2', tenant]).encode(), 'sha256')
     prev, seq, ref, seen = 'genesis', 0, None, False
-    checkpoint = None
-    while True:
-        block = [tuple(row) for row in cursor.fetchmany(256)]
-        if not block:
-            break
-        # Only whole blocks are checkpointed. Include the entire row and its
-        # original tag. Never trust a recorded sequence number or tag alone.
-        if len(block)==256:
-            mac.update(canonical(block).encode())
-        if seq >= upto:
-            for offset, values in enumerate(block, 1):
-                prev = check_audit_row(secret, tenant, values, seq+offset, prev)
-        else:
-            prev = block[-1][-1]
-        seq += len(block)
-        if seq == upto and not hmac.compare_digest(mac.digest(), expected):
-            raise ValueError('audit integrity')
-        for values in block:
+    for count, encoded in _audit_blocks(db, upto):
+        mac.update(encoded)
+        if seq < upto:
+            seq += count
+            if seq == upto:
+                _, prev, ref, seen, expected = checkpoint
+                proof = _source_checkpoint(mac, seq, prev, ref, seen)[-1]
+                if not hmac.compare_digest(proof, expected):
+                    raise ValueError('audit integrity')
+            continue
+        for line in encoded.split(b'\n')[:-1]:
+            values = json.loads(line)
+            seq += 1
+            prev = check_audit_row(secret, tenant, values, seq, prev)
             if values[3]=='source_state':
                 ref = values[4]
             if values[3] in ('events','maintenance','desk.maintenance'):
                 seen = True
-        if len(block)==256:
-            checkpoint = seq, mac.digest()
     if seq < upto:
         raise ValueError('audit integrity')
     check_sources(db, ref, seen)
-    if checkpoint is not None:
-        checkpoints[tenant] = checkpoint
+    if seq:
+        checkpoints[tenant] = _source_checkpoint(mac, seq, prev, ref, seen)
     return prev
 
 

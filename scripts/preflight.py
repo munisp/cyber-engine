@@ -32,6 +32,26 @@ def check_stream(report):
     latency=stream.pop('p95_batch_ms')
     require(type(duration) is float and math.isfinite(duration) and duration>=120 and
             type(latency) is float and math.isfinite(latency) and 0<latency<=duration*1000)
+    windows=stream.pop('latency_windows',None)
+    require(type(windows) is dict and set(windows)=={'harbor','summit'})
+    exact(stream.pop('interval_ms',None),600)
+    percentiles=[]
+    above=0
+    for groups in windows.values():
+        require(type(groups) is list and len(groups)==3)
+        for row,(first,size) in zip(groups,[(1,66),(67,67),(134,67)]):
+            require(type(row) is dict and set(row)=={
+                'first_batch','batches','p95_ms','max_ms','above_interval'})
+            exact([row['first_batch'],row['batches']],[first,size])
+            p95,peak,count=row['p95_ms'],row['max_ms'],row['above_interval']
+            require(all(type(v) is float and math.isfinite(v) for v in (p95,peak))
+                    and 0<p95<=peak<=duration*1000)
+            require(type(count) is int and 0<=count<=size)
+            # Both 66 and 67 observations leave three above the p95 rank.
+            require((count>0)==(peak>600) and (count>3)==(p95>600))
+            above+=count
+            percentiles.append(p95)
+    require(min(percentiles)<=latency<=max(percentiles) and (above>20)==(latency>600))
     reads=stream.pop('loaded_metrics').copy()
     slowest=reads.pop('max_ms',None)
     require(type(slowest) is float and math.isfinite(slowest) and slowest>0)

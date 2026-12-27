@@ -110,3 +110,38 @@ the existing aggregate. Other measurements, including the four-provider
 and full service reports, remain historical. The two-tenant stream test
 measures the HTTPS API separately from Kafka. Its throughput does not
 describe the PostgreSQL inbox.
+
+### Tenant ingestion and observed history
+
+The baseline was the published tree at `8edd0517448e2eba59f71a4ed83b4087bd39271a`.
+A fresh baseline run of `make stream` on the same host measured 135.49 ms
+at the 95th percentile. The prior 363.08 ms observation did not recur.
+After changing source verification, the corresponding result was 70.01 ms.
+Both runs took 120 seconds for 400 batches. The revised run records six
+[latency windows](services.md) across two tenants and two API restarts.
+No batch exceeded the 600 ms interval. Each tenant recovered 10,000
+synthetic events and matched 200 sender receipts after forced termination.
+One tenant's post-recovery assessment remained unknown and opened a case.
+The maximum time for a loaded metrics read was 2,141.33 ms. These are
+single paired observations under variable host load, including dependency
+preparation during the revised run. They establish no production capacity.
+
+The cluster audit-file exercise and separate detection suite reproduced
+their retained aggregates. The cluster contained no workloads. The
+financial recovery drill reproduced the synthetic Nigeria, Ghana and
+Senegal results. At the custody restart, both tenants had consumed nine
+of the first fifteen adverse reports and had six pending. Each verified
+64 receipts after recovery. The general service, resilience, browser
+and framework measurements remain historical.
+
+The source checkpoint is local to a running API process.
+See the [source health procedure](runbook.md#source-health-integrity-stop)
+for independent recovery checks and the limits of this evidence.
+
+For the provider comparison, the reduced runtime uses the 12 pinned
+general inputs, the 54 provider distributions and both sets of 25 hashed
+wheels. Require a successful four-service run and byte comparison with
+`evidence/providers.json` before counting that report as reproduced.
+The MISP Core and Modules, OpenCTI, Wazuh Indexer and Velero CLI checks
+use synthetic records. The Wazuh manager, endpoint agents, managed feeds
+and a controller-driven Velero restore remain outside this evidence.

@@ -151,7 +151,18 @@ def main(target):
     <h2>Fixture and recovery test details</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
 <p>Three quarantined restores covered approval, replay after dispatch and rollback. The first had one pending action and no receipt. Each later copy held one receipt. All three detected an edited decision or receipt. Recovery refused the earlier applied copy against the later rollback head. This test retained the head locally. Independent custody is pending.</p>
 <p>Across two synthetic tenants, {stream['batches']} paced batches delivered {stream['rows_per_tenant']} events per tenant in {stream['duration_seconds']} seconds with {stream['clean_restarts']} clean API restarts. The 95th percentile batch duration was {stream['p95_batch_ms']} ms. Both ledgers verified. After a separate forced API stop, the two offline restores recovered {sum(stream['crash_recovery']['recovered'].values()):,} events. Each rejected a missing event and a changed hold flag. Before restoration, signed sender records matched {sum(t['matched_batches'] for t in stream['crash_recovery']['sender_history'].values())} ordered batch receipts across both tenants. One lab operator controlled the keys.</p>
-<p>After recovery with 10,000 events per tenant, one signed delivery took {stream['loaded_assessments']['harbor']['signed_delivery_ms']:.2f} ms for Harbor and {stream['loaded_assessments']['summit']['signed_delivery_ms']:.2f} ms for Summit. Harbor passed its policy check. Summit supplied no decision, so its result stayed unknown and opened a review case. Both rejected new grants after revocation. Each timing covers a single sample.</p>
+"""
+    html_out += """<table><caption>Batch round trips by tenant and API process lifetime</caption>
+<thead><tr><th>Tenant</th><th>Batch range</th><th>p95 (ms)</th><th>Maximum (ms)</th><th>Above 600 ms</th></tr></thead><tbody>"""
+    for tenant, groups in stream['latency_windows'].items():
+        for row in groups:
+            start=row['first_batch']
+            html_out += (f"<tr><td>{escape(tenant)}</td><td>{start}–{start+row['batches']-1}</td>"
+                         f"<td>{row['p95_ms']:.2f}</td><td>{row['max_ms']:.2f}</td>"
+                         f"<td>{row['above_interval']}</td></tr>")
+    html_out += """</tbody></table><p>The sender scheduled one batch per tenant every 600 ms.
+Round trips exclude restart downtime. The interval describes the test schedule. Production targets remain open.</p>"""
+    html_out += f"""<p>After recovery with 10,000 events per tenant, one signed delivery took {stream['loaded_assessments']['harbor']['signed_delivery_ms']:.2f} ms for Harbor and {stream['loaded_assessments']['summit']['signed_delivery_ms']:.2f} ms for Summit. Harbor passed its policy check. Summit supplied no decision, so its result stayed unknown and opened a review case. Both rejected new grants after revocation. Each timing covers a single sample.</p>
 <p>With eight concurrent clients, all 16 authorized metrics responses matched separate audit receipts after recovery. The slowest took {stream['loaded_metrics']['max_ms']:.2f} ms. The API rejected two logged-out tokens and two cross-tenant requests. These samples do not establish a production latency objective.</p>
 <p>Eight concurrent clients completed 80 reads with a measured 95th percentile of {r['sampled_reads']['p95_ms']} ms. This short run cannot establish capacity. An encrypted restore preserved one operation for reconciliation. A second drill reconciled three payments in two currencies and denied a restricted appointment read. The separate fixture run used local test responses for provider endpoints.</p>
 <h2>Single-host recovery drills</h2>

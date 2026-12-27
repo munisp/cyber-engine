@@ -837,6 +837,38 @@ class PreflightTests(unittest.TestCase):
             (['loaded_assessments','harbor','replay'],'accepted'),
             (['loaded_assessments','harbor','revoked_grant'],200)])
 
+    def test_stream_latency_separates_tenants_and_restart_boundaries(self):
+        from scripts.stream import latency_summary
+        from scripts.preflight import check_stream
+        baseline=json.loads(self.data['evidence/stream.json'])
+        samples={'harbor':[.1]*66+[.2]*67+[.3]*67,
+                 'summit':[.6]*63+[.7]*3+[.4]*63+[.8]*4+[.5]*67}
+        result=latency_summary(samples)
+        check_stream(baseline|result)
+        self.assertEqual(result['p95_batch_ms'],600.0)
+        self.assertEqual(result['latency_windows']['summit'],[
+            dict(first_batch=1,batches=66,p95_ms=600.,max_ms=700.,above_interval=3),
+            dict(first_batch=67,batches=67,p95_ms=800.,max_ms=800.,above_interval=4),
+            dict(first_batch=134,batches=67,p95_ms=500.,max_ms=500.,above_interval=0)])
+        samples['harbor'][-14:]=[.9]*14
+        slow=latency_summary(samples)
+        self.assertEqual(slow['p95_batch_ms'],700.0)
+        check_stream(baseline|slow)
+        with self.assertRaises(ValueError):
+            check_stream(baseline|slow|dict(p95_batch_ms=600.0))
+        samples['summit'].pop()
+        with self.assertRaises(RuntimeError):
+            latency_summary(samples)
+
+    def test_resealed_stream_windows_require_consistent_samples(self):
+        path=['latency_windows']
+        self.assert_evidence_rejected('stream',[
+            (['interval_ms'],600.0),(path,{}),(path+['harbor'],[]),
+            (path+['summit',1,'first_batch'],66),(path+['harbor',0,'batches'],67),
+            (path+['summit',0,'above_interval'],True),(path+['harbor',2,'above_interval'],68),
+            (path+['summit',2,'max_ms'],0.0),(path+['harbor',1,'p95_ms'],float('nan')),
+            (path+['harbor',1,'max_ms'],float('inf')),(['p95_batch_ms'],0.000001)])
+
     def test_both_ingestion_restarts_require_checked_ledgers(self):
         from scripts.preflight import inspect
         path = 'evidence/stream.json'

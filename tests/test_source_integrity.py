@@ -135,7 +135,7 @@ class SourceIntegrity(TestCase):
                 audit(db,self.cfg,'harbor','harbor-analyst','metrics','0'*64)
             head = verify(db,self.cfg,'harbor')
         self.sample()
-        self.assertEqual(self.cfg['_source_prefixes']['harbor'][0],512)
+        self.assertEqual(self.cfg['_source_prefixes']['harbor'][0],518)
         return head
 
     def test_prefix_interior_boundary_and_tail_are_rechecked(self):
@@ -166,7 +166,10 @@ class SourceIntegrity(TestCase):
         from cyberengine.store import verify_sources
         self.prime_prefix()
         self.emit(base.ev('inventory'),t='summit')
-        self.assertNotIn('summit',self.cfg['_source_prefixes'])
+        self.assertEqual(self.cfg['_source_prefixes']['summit'][0],1)
+        swapped=dict(self.cfg,_source_prefixes={'harbor':self.cfg['_source_prefixes']['summit']})
+        with txn(self.cfg,'harbor',False) as db,self.assertRaisesRegex(ValueError,'audit integrity'):
+            verify_sources(db,swapped,'harbor')
         with self.assertRaisesRegex(ValueError,'source health integrity'):
             with txn(self.cfg,'harbor') as db:
                 db.execute('UPDATE health SET until=until+1')
@@ -174,7 +177,8 @@ class SourceIntegrity(TestCase):
         with txn(self.cfg,'harbor',False) as db:
             cold = dict(self.cfg,_source_prefixes={})
             self.assertEqual(verify_sources(db,cold,'harbor'),verify(db,self.cfg,'harbor'))
-            self.assertEqual(cold['_source_prefixes'],self.cfg['_source_prefixes'])
+            self.assertEqual(verify_sources(db,self.cfg,'harbor'),verify(db,self.cfg,'harbor'))
+            self.assertEqual(cold['_source_prefixes']['harbor'],self.cfg['_source_prefixes']['harbor'])
 
     def test_growth_authenticates_new_block_before_remembering_it(self):
         from cyberengine.store import audit,verify_sources
@@ -205,3 +209,52 @@ class SourceIntegrity(TestCase):
                     self.request('inventory','events',dict(events=[]),code)
         with txn(self.cfg,'harbor',False) as db:
             self.assertEqual(verify(db,self.cfg,'harbor'),before)
+
+    def test_valid_shorter_and_reissued_tails_cannot_replace_observed_history(self):
+        from cyberengine.store import audit,verify_sources
+        head=self.prime_prefix()
+        cached=self.cfg['_source_prefixes'].copy()
+        for replace in (False,True):
+            with self.subTest(replace=replace),self.assertRaisesRegex(ValueError,'audit integrity'):
+                with txn(self.cfg,'harbor') as db:
+                    db.execute('DELETE FROM audit WHERE seq>=518')
+                    if replace:
+                        audit(db,self.cfg,'harbor','harbor-analyst','metrics','f'*64)
+                    # A valid history on its own, but inconsistent with the last read.
+                    self.assertNotEqual(verify(db,self.cfg,'harbor'),head)
+                    verify_sources(db,self.cfg,'harbor')
+            self.assertEqual(cached,self.cfg['_source_prefixes'])
+        self.sample()
+
+    def test_partial_prefix_growth_matches_cold_and_full_checks(self):
+        from cyberengine.store import audit,verify_sources
+        self.seed()
+        for stop in (255,256,257,511,513,1027):
+            with txn(self.cfg,'harbor') as db:
+                while db.execute('SELECT max(seq) FROM audit').fetchone()[0] < stop:
+                    audit(db,self.cfg,'harbor','audit-α\n"\x00','metrics','0'*64)
+            with txn(self.cfg,'harbor',False) as db:
+                cold=dict(self.cfg,_source_prefixes={})
+                expected=verify(db,self.cfg,'harbor')
+                for cfg in (self.cfg,cold):
+                    self.assertEqual(verify_sources(db,cfg,'harbor'),expected)
+                    self.assertEqual(cfg['_source_prefixes']['harbor'][0],stop)
+                self.assertEqual(cold['_source_prefixes']['harbor'],self.cfg['_source_prefixes']['harbor'])
+
+    def test_checkpoint_state_and_new_timestamp_must_authenticate(self):
+        from cyberengine.store import verify_sources
+        self.prime_prefix()
+        original=self.cfg['_source_prefixes']['harbor']
+        for pos,value in enumerate([517,'changed',None,False,b'changed']):
+            with self.subTest(pos=pos),self.assertRaisesRegex(ValueError,'audit integrity'):
+                forged=list(original)
+                self.assertNotEqual(forged[pos],value)
+                forged[pos]=value
+                cfg=dict(self.cfg,_source_prefixes={'harbor':tuple(forged)})
+                with txn(cfg,'harbor',False) as db:
+                    verify_sources(db,cfg,'harbor')
+        with self.assertRaisesRegex(ValueError,'audit integrity'):
+            with txn(self.cfg,'harbor') as db:
+                db.execute('UPDATE audit SET at=at+0.25 WHERE seq=519')
+                verify_sources(db,self.cfg,'harbor')
+        self.sample()
