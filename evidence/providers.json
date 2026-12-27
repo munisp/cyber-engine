@@ -193,6 +193,16 @@
           "invalidated_cursor",
           "changed_identity"
         ],
+        "publication": {
+          "blocked_before_visibility": [
+            "signature"
+          ],
+          "observations": 0,
+          "preserved_pair": true,
+          "repeat": "unchanged",
+          "reservations": 0,
+          "retry": "staged"
+        },
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [
@@ -405,6 +415,16 @@
           "invalidated_cursor",
           "changed_identity"
         ],
+        "publication": {
+          "blocked_before_visibility": [
+            "signature"
+          ],
+          "observations": 0,
+          "preserved_pair": true,
+          "repeat": "unchanged",
+          "reservations": 0,
+          "retry": "staged"
+        },
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [
@@ -625,6 +645,16 @@
           "invalidated_cursor",
           "changed_identity"
         ],
+        "publication": {
+          "blocked_before_visibility": [
+            "signature"
+          ],
+          "observations": 0,
+          "preserved_pair": true,
+          "repeat": "unchanged",
+          "reservations": 0,
+          "retry": "staged"
+        },
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [
@@ -840,6 +870,16 @@
           "invalidated_cursor",
           "changed_identity"
         ],
+        "publication": {
+          "blocked_before_visibility": [
+            "signature"
+          ],
+          "observations": 0,
+          "preserved_pair": true,
+          "repeat": "unchanged",
+          "reservations": 0,
+          "retry": "staged"
+        },
         "receipt_linked": true,
         "reconciled": "duplicate",
         "replaced_while_pending": [

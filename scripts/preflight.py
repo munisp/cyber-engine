@@ -196,7 +196,9 @@ def check_providers(report):
         require(queue.get('journal_rejections')==damaged and queue.get('seal_denials')==damaged
                 and queue.get('review_denials')==drained)
         exact(queue.get('replaced_while_pending'),['signature'])
-        require(set(queue)=={'replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
+        exact(queue.get('publication'),dict(blocked_before_visibility=['signature'],retry='staged',
+              repeat='unchanged',preserved_pair=True,reservations=0,observations=0))
+        require(set(queue)=={'publication','replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
         stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True,checkpoint_tenants=2,
                      stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),

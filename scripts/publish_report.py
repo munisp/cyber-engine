@@ -15,16 +15,18 @@ import httpx
 from cyberengine.relay import grant, read_file
 from cyberengine.store import digest, now
 from scripts.signed_queue import (GENESIS, POLICIES, SUPPORTED, check, connect,
-                                  cursor, private, verified_packet)
+                                  confirm_evidence, cursor, evidence_version, file_version,
+                                  identity, private, verified_packet)
 
 LIMIT = 4194304
 
 
-def existing(path, limit):
+def existing(path, limit, versions):
     try:
-        return read_file(path, limit)
+        versions[path] = evidence_version(path)
     except FileNotFoundError:
         return None
+    return read_file(path, limit)
 
 
 def install(directory, name, content, authorize):
@@ -38,12 +40,17 @@ def install(directory, name, content, authorize):
         os.link('/proc/self/fd/'+str(staged.fileno()), name, dst_dir_fd=directory,
                 follow_symlinks=True)
         os.fsync(directory)
+        # Capture the inode we linked, even if the directory entry changes.
+        info = os.fstat(staged.fileno())
+        check(info.st_nlink == 1)
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def publish(client, binding, token, pin, inbox, state, packet, signature, expected):
     tenant, _, control, _ = binding
     check(tenant in ('harbor', 'summit'))
     grant(client, binding, token)
+    versions = {pin: evidence_version(pin)}
     public = read_file(pin, 32)
     key = Ed25519PublicKey.from_public_bytes(public)
     scope = digest([binding, public.hex(), POLICIES[control]])
@@ -55,6 +62,8 @@ def publish(client, binding, token, pin, inbox, state, packet, signature, expect
     # Serialize against the relay's reservation as well as other publishers.
     with closing(connect(state)) as db, db:
         db.execute('BEGIN IMMEDIATE')
+        journal, identity_file = state/'delivery.sqlite', state/'journal.id'
+        location = file_version(journal)[:2], file_version(identity_file)
         last = cursor(db)
         check(not last or last[1] == scope)
         pending = last is not None and last[6] is None
@@ -65,44 +74,61 @@ def publish(client, binding, token, pin, inbox, state, packet, signature, expect
         check(1 <= seq <= 99999999)
         directory = os.open(inbox, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
         try:
+            stamp = None
+
+            def confirm():
+                check(os.path.samestat(os.fstat(directory), inbox.lstat()))
+                private(state)
+                check(location == (file_version(journal)[:2], file_version(identity_file)))
+                identity(db, identity_file)
+                confirm_evidence(inbox, versions)
+                if stamp is not None:
+                    current = now()
+                    check(current-604800 <= stamp <= current)
+
             def authorize():
                 grant(client, binding, token)
                 check(read_file(pin, 32) == public)
-                private(inbox)
-                check(os.path.samestat(os.fstat(directory), inbox.lstat()))
+                confirm()
+
+            def stage(name, content):
+                versions[inbox/name] = install(directory, name, content, authorize)
 
             authorize()
-            marker = existing(inbox/'.scope', 64)
+            marker = existing(inbox/'.scope', 64, versions)
             check(marker is None or marker == scope.encode())
+            versions[packet] = evidence_version(packet)
+            versions[signature] = evidence_version(signature)
             raw = read_file(packet, LIMIT)
             check(sha256(raw).hexdigest() == expected)
             signed = read_file(signature, 64)
             observation, fingerprint = verified_packet(binding, key, seq, previous, raw, signed)
             stamp = observation['observed_at']
-            check(now()-604800 <= stamp <= now())
+            confirm()
             if pending:
                 check(last[:6] == (seq, scope, previous, fingerprint, digest(observation), stamp))
             else:
                 check(not last or stamp > last[5])
             sig_name, name = f'{seq:08d}.sig', f'{seq:08d}.json'
-            old_sig = existing(inbox/sig_name, 64)
-            old = existing(inbox/name, LIMIT)
+            old_sig = existing(inbox/sig_name, 64, versions)
+            old = existing(inbox/name, LIMIT, versions)
             check(old_sig is None or old_sig == signed)
             check(old is None or (old == raw and old_sig == signed))
             if marker is None:
                 check(old_sig is None and old is None)
-                install(directory, '.scope', scope.encode(), authorize)
+                stage('.scope', scope.encode())
             if old_sig is None:
-                install(directory, sig_name, signed, authorize)
+                stage(sig_name, signed)
             if old is None:
                 # Persist even a recovered signature before making JSON visible.
                 os.fsync(directory)
                 check(read_file(inbox/sig_name, 64) == signed)
-                install(directory, name, raw, authorize)
+                stage(name, raw)
             else:
                 authorize()
                 os.fsync(directory)
             check(read_file(inbox/name, LIMIT) == raw and read_file(inbox/sig_name, 64) == signed)
+            confirm()
             return dict(sequence=seq, state='staged' if old is None else 'unchanged')
         finally:
             os.close(directory)

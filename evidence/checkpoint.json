@@ -1,6 +1,6 @@
 {
   "evidence_sha256": {
-    "evidence/acceptance.csv": "0e8e269eaec31583f4e9b1855f33693db403895b3b4d5c0c1728576248a49a9b",
+    "evidence/acceptance.csv": "c4b41ac02a1c723cf5b3f1910d6e7381602adf640e75f7b5748839aa02b03754",
     "evidence/cluster.json": "fc1307153d270d0172d34f0405d33a668ae3a8861d1e4b3ddc01909951854ef7",
     "evidence/custody.json": "58b817b0f48c83db5b399272bde7b892b871073c8c440f406c77a36b6d8e90ac",
     "evidence/desk.json": "783a46827ca3dc49c2641a3f1577f3578ec0dece206e7e0a15942508a6d3d649",
@@ -8,17 +8,17 @@
     "evidence/financial.json": "9cc598994c80ba3c9911d91c54f824692906121bd922b97684b207d2177cece0",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "ec6e6f6a6d01b50ddcc255a4dc44219a135d3db3fa5f5ce1322346ce7befb4bd",
+    "evidence/loopback.json": "b507e94da3450c36161db6d334ad4e93e510792d2c256607a7f335ecda28656c",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
-    "evidence/providers.json": "3ebff97f64d03977f4caac807b074c0fd65a9659723e29b3bc22ce0f8732a64f",
-    "evidence/regression.txt": "66d5f381c7b7a5d6c8d3d5cb5a1ae2b80bc68db25cbe2b8d9fa799e6a509085a",
+    "evidence/providers.json": "463e88f6df7b25e6602d59d2447d25bc85d8371cf1cfcd9044af08a81bb54c84",
+    "evidence/regression.txt": "3614e829ca63b1975dfe9afaa98213c6211d73af5954e1ca8091f303a367f535",
     "evidence/resilience.json": "ae6cda9f0990f933ae2e4ccf8801d991719e826472f4efaf362a112ffd12f257",
     "evidence/services.json": "a760e610ecf2cd713bfa5d88b7cd353527af965fc73a81293d4235a4322779fb",
-    "evidence/stream.json": "eee3eed7b19440796ce4931d0dac47e295adc1d218c8e613aa35b01840fbe616"
+    "evidence/stream.json": "5a5d02a917dba5ef25dbdb7d57907c1096ee508ed480e8efd340623b3cc43744"
   },
   "scope": "isolated staging",
   "source_files": 222,
-  "source_sha256": "d8a0856c27c6ddd150965c356e0a9d60e223de866a525b81889e576314e5d676",
+  "source_sha256": "9badd0926fc9630dcd2c69720b20e257ef9faa89615daa00d832b415874b187b",
   "version": 1
 }

@@ -156,3 +156,82 @@ class Publication(TestCase):
         self.assertTrue(detached.exists())
         self.assertFalse((self.inbox/'00000001.json').exists())
         self.assertEqual(self.entries(), [])
+
+    def during_last_grant(self, change):
+        case = self
+        class Change:
+            def get(self, *args, **kwargs):
+                response = case.c.get(*args, **kwargs)
+                if (case.inbox/'00000001.sig').exists():
+                    change()
+                return response
+        return Change()
+
+    def replace(self, path):
+        copy = path.with_name('copy')
+        self.write(copy, path.read_bytes())
+        copy.replace(path)
+
+    def test_identical_replacements_before_visibility_require_fresh_verification(self):
+        from scripts.signed_queue import EvidenceChanged
+        for control, item in [('host-configuration','packet'), ('misp-attribute','signature'),
+                              ('indicator-lifetime','pin'), ('restore-report','detached'),
+                              ('access-policy','scope'), ('backup-current','journal')]:
+            with self.subTest(item=item):
+                self.select(control)
+                self.source()
+                target = self.inbox/'00000001.json'
+                path = dict(packet=self.raw, signature=self.sig, pin=self.pin,
+                            detached=self.inbox/'00000001.sig', scope=self.inbox/'.scope',
+                            journal=self.state/'journal.id')[item]
+                client = self.during_last_grant(lambda: self.replace(path))
+                with self.assertRaises(ValueError if item == 'journal' else EvidenceChanged):
+                    self.stage(client)
+                self.assertFalse(target.exists())
+                self.assertEqual(self.entries(), [])
+                self.assertEqual(self.stage()['state'], 'staged')
+                self.assertEqual(self.entries(), [])
+                self.assertEqual(self.send()['state'], 'accepted')
+
+    def test_disappearing_signature_never_exposes_json(self):
+        from scripts.signed_queue import EvidenceChanged
+        self.source()
+        detached = self.inbox/'00000001.sig'
+        with self.assertRaises(EvidenceChanged):
+            self.stage(self.during_last_grant(detached.unlink))
+        self.assertFalse((self.inbox/'00000001.json').exists())
+        self.assertEqual(self.send(), dict(state='waiting',sequence=1))
+        self.assertEqual(self.stage()['state'], 'staged')
+
+    def test_replaced_complete_pair_never_returns_unchanged_during_same_attempt(self):
+        from scripts.signed_queue import EvidenceChanged
+        self.source()
+        self.stage()
+        target = self.inbox/'00000001.json'
+        case = self
+        class ReplaceOnRetry:
+            calls = 0
+            def get(self, *args, **kwargs):
+                response = case.c.get(*args, **kwargs)
+                self.calls += 1
+                if self.calls == 3:
+                    case.replace(target)
+                return response
+        with self.assertRaises(EvidenceChanged):
+            self.stage(ReplaceOnRetry())
+        self.assertEqual(self.entries(), [])
+        self.assertEqual(self.stage()['state'], 'unchanged')
+
+    def test_report_ages_out_during_grant(self):
+        from unittest.mock import patch
+        from scripts.publish_report import now
+        stamp = now()
+        self.source(observed_at=stamp-604799)
+        with patch('scripts.publish_report.now', return_value=stamp) as clock:
+            def expire():
+                clock.return_value += 2
+            with self.assertRaises(ValueError):
+                self.stage(self.during_last_grant(expire))
+        self.assertTrue((self.inbox/'00000001.sig').exists())
+        self.assertFalse((self.inbox/'00000001.json').exists())
+        self.assertEqual(self.entries(), [])

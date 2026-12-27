@@ -15,6 +15,7 @@ from scripts.receipt_review import reconcile
 from scripts.review_delivery import compare,review_chain
 from scripts import anchor,grant_history
 from scripts.signed_intake import deliver
+from scripts.publish_report import publish
 from scripts import queue_custody as custody
 from hashlib import sha256
 from cyberengine.store import canonical,digest,load,txn
@@ -235,6 +236,55 @@ def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end,
     return result,len(tags)
 
 
+def stage_export(lab,binding,token,pin,inbox,state,packet,signature):
+    """Interrupt the last publisher grant, before handing a native export to the relay."""
+    raw,proof=lab.root/'producer.json',lab.root/'producer.sig'
+    raw.write_bytes(packet)
+    proof.write_bytes(signature)
+    detached,target=inbox/'00000001.sig',inbox/'00000001.json'
+    changes=[]
+
+    def replace_during_grant(response):
+        if response.status_code==200 and detached.exists():
+            require(response.request.method=='GET' and not target.exists(),'late publication fault')
+            replacement=lab.root/'publisher-replacement'
+            replacement.write_bytes(signature)
+            replacement.replace(detached)
+            changes.append('signature')
+
+    args=(binding,token,pin,inbox,state,raw,proof,sha256(packet).hexdigest())
+    with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
+                      trust_env=False,timeout=10,event_hooks={'response':[replace_during_grant]}) as client:
+        try:
+            publish(client,*args)
+        except EvidenceChanged:
+            require(changes==['signature'] and not target.exists(),'unexpected publication fault')
+        else:
+            raise RuntimeError('publication ignored changed detached signature')
+
+    def no_delivery():
+        with closing(sqlite3.connect(state/'delivery.sqlite')) as db:
+            require(db.execute('SELECT count(*) FROM delivery').fetchone()==(0,),'publisher reserved slot')
+        with txn(load(lab.path),binding[0],False) as db:
+            require(db.execute('SELECT count(*) FROM report_history').fetchone()[0]==0,'early observation')
+    no_delivery()
+    saved=detached.stat().st_ino
+    with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
+                      trust_env=False,timeout=10) as client:
+        first=publish(client,*args)
+        staged=target.stat().st_ino
+        again=publish(client,*args)
+    require(first==dict(sequence=1,state='staged') and again==dict(sequence=1,state='unchanged'),
+            'publication retry')
+    require(saved==detached.stat().st_ino and staged==target.stat().st_ino and
+            target.read_bytes()==packet and detached.read_bytes()==signature,'published pair changed')
+    no_delivery()
+    raw.unlink()
+    proof.unlink()
+    return dict(blocked_before_visibility=changes,retry=first['state'],repeat=again['state'],
+                preserved_pair=True,reservations=0,observations=0)
+
+
 def exercise(lab,home,service,control,asset,expected):
     lab.engine()
     tokens = {}
@@ -297,8 +347,7 @@ def exercise(lab,home,service,control,asset,expected):
         observer,1,GENESIS,packet,signature,collector_end,trail)
     grant_path=lab.root/'grant-history.json'
     grant_digest=custody.save(grant_path,[proof])
-    (inbox/'00000001.sig').write_bytes(signature)
-    (inbox/'00000001.json').write_bytes(packet)
+    publication=stage_export(lab,binding,token,pin,inbox,state,packet,signature)
     def pending():
         with closing(sqlite3.connect(state/'delivery.sqlite')) as db:
             rows=db.execute('SELECT seq,observation,receipt,duplicate FROM delivery').fetchall()
@@ -558,7 +607,7 @@ def exercise(lab,home,service,control,asset,expected):
                                       new_rows=new_rows,revoked_before_read=True),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
                 revoked_grant=403,revoked_report=404,audit_verified=True,
-                signed_queue=dict(journal_rejections=rejected,seal_denials=seal_denials,
+                signed_queue=dict(publication=publication,journal_rejections=rejected,seal_denials=seal_denials,
                     review_denials=review_denials,interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
                     reconciled='duplicate',replaced_while_pending=replacements,history_rows=len(stored),receipt_linked=checked==1,
                     revoked_before_read=True,restored_sequence=next_item['sequence'],

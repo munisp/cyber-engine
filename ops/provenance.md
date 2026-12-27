@@ -719,3 +719,36 @@ synthetic signal links. The 55 D3FEND identifiers are references only.
 Effectiveness remains unassessed. The general service, cluster audit-file,
 broker failover, browser and financial reports are historical here.
 Production release remains held and customer acceptance is pending.
+
+### Signed publisher handoff for native reports
+
+This checkpoint builds on [302abad](https://github.com/munisp/cyber-engine/commit/302abad8c1b4b22e99bacc478b611d7a01da8244).
+The publisher rechecks file identity, the expected producer key, journal
+continuity and observation age at each link. Synthetic tests replace
+equal files, remove a signature, replace a complete slot during retry
+and advance the clock across the report age limit. These checks sample
+a trusted filesystem. They do not guarantee immutable custody.
+
+The four native exercises ran separately in disposable directories
+using the provider suite's individual entry points and pinned packages.
+Velero and Wazuh ran when their respective runtime inputs were ready.
+OpenCTI and MISP ran after provider preparation finished. Every exercise
+used a signed packet containing its own local service export. The lab
+replaced the detached signature during the last publisher grant. All four
+stopped before JSON visibility. A fresh attempt preserved the signature,
+and repeat publication preserved the pair. Neither publication nor retry
+created a delivery reservation or tenant observation. The separate relay
+recovered one observation per service after interrupted delivery.
+
+Two adverse fixtures and an unknown restore opened three review cases.
+The Wazuh Indexer ran without a manager or endpoint agents. Velero read
+metadata on a disposable API server with no nodes, workloads, controller
+or backup contents. The operator controlled the synthetic tenants and keys.
+
+The separate custody drill reconciled 64 ordered receipts per tenant.
+The stream and HTTPS timings describe a shared staging host. The pinned
+references reproduced the catalog and the standalone detection and framework
+checks matched the tracked reports. Synthetic signal mappings cover 60 of
+61 mapped IDs. The 55 D3FEND IDs are references. Effectiveness remains
+unassessed. General services, cluster audit files, broker recovery, browser
+and financial reports remain historical. Release remains held.

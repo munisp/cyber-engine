@@ -499,6 +499,14 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_provider_publication_cannot_claim_early_delivery(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'signed_queue','publication',key],bad)
+            for provider in ('wazuh','opencti','misp','velero')
+            for key,bad in [('blocked_before_visibility',[]),('retry','accepted'),
+                            ('repeat','staged'),('preserved_pair',1),('reservations',1),
+                            ('observations',False),('observations',1),('release','approved')]])
+
     def test_rehashed_queue_claims(self):
         from scripts.preflight import inspect
         name='evidence/providers.json'

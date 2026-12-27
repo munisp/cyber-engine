@@ -245,6 +245,7 @@ test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.
 test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
 test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
+test_provider_publication_cannot_claim_early_delivery (tests.test_hold.PreflightTests.test_provider_publication_cannot_claim_early_delivery) ... ok
 test_recovery_requires_both_receipt_faults_and_correct_retries (tests.test_hold.PreflightTests.test_recovery_requires_both_receipt_faults_and_correct_retries) ... ok
 test_rehashed_agent_console_claims (tests.test_hold.PreflightTests.test_rehashed_agent_console_claims) ... ok
 test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_rehashed_assessment_review_claims) ... ok
@@ -430,8 +431,12 @@ test_unknown_profile (tests.test_providers.Formats.test_unknown_profile) ... ok
 test_all_formats_preserve_input_and_leave_acceptance_to_relay (tests.test_publish_report.Publication.test_all_formats_preserve_input_and_leave_acceptance_to_relay) ... ok
 test_changed_producer_pin_before_final_link_keeps_json_invisible (tests.test_publish_report.Publication.test_changed_producer_pin_before_final_link_keeps_json_invisible) ... ok
 test_concurrent_publish_and_conflicting_signed_replacement (tests.test_publish_report.Publication.test_concurrent_publish_and_conflicting_signed_replacement) ... ok
+test_disappearing_signature_never_exposes_json (tests.test_publish_report.Publication.test_disappearing_signature_never_exposes_json) ... ok
+test_identical_replacements_before_visibility_require_fresh_verification (tests.test_publish_report.Publication.test_identical_replacements_before_visibility_require_fresh_verification) ... ok
 test_inbox_marker_and_untrusted_files_fail_closed (tests.test_publish_report.Publication.test_inbox_marker_and_untrusted_files_fail_closed) ... ok
 test_only_exact_pending_packet_can_be_reinstated (tests.test_publish_report.Publication.test_only_exact_pending_packet_can_be_reinstated) ... ok
+test_replaced_complete_pair_never_returns_unchanged_during_same_attempt (tests.test_publish_report.Publication.test_replaced_complete_pair_never_returns_unchanged_during_same_attempt) ... ok
+test_report_ages_out_during_grant (tests.test_publish_report.Publication.test_report_ages_out_during_grant) ... ok
 test_revocation_before_visibility_and_before_reopening_sources (tests.test_publish_report.Publication.test_revocation_before_visibility_and_before_reopening_sources) ... ok
 test_signed_wrong_binding_time_chain_key_and_pin (tests.test_publish_report.Publication.test_signed_wrong_binding_time_chain_key_and_pin) ... ok
 test_duplicates_omissions_and_renames_fail (tests.test_regression_inventory.RegressionEvidence.test_duplicates_omissions_and_renames_fail) ... ok
@@ -635,6 +640,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 635 tests in 95.591s
+Ran 640 tests in 94.344s
 
 OK
