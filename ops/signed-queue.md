@@ -77,6 +77,10 @@ Run `python3 -m unittest tests.test_signed_queue` for synthetic API checks and `
 
 ## Rebuild a drained journal in isolated staging
 
+The three commands below show an ordinary version 1 archive. When an
+observer recorded provider grants, use the [version 2 instructions](#bind-the-completed-backup-to-the-observer)
+at seal time and keep those inputs for every recovery step.
+
 Stop all writers for this binding. Finish any pending receipt using the original files and journal under a valid grant. If the original pending journal must be isolated, use the interrupted procedure below. An extra server observation or a stale checkpoint requires investigation. Never skip ahead. A revoked worker must remain stopped.
 
 1. At publication the producer calls `scripts.queue_custody.attest(binding, signer, packets)` with its Ed25519 signing key and the full ordered prefix of original byte pairs `(packet, detached_signature)`. The function verifies each packet, projects its effective observation and signs the count, final hash, policy scope and rolling digest of every file and projection. Use `scripts.queue_custody.save(path, manifest)` to write that result to a new private file. Keep the producer key away from both the relay and custodian.
@@ -119,6 +123,41 @@ All three public keys must be different. The command rejects partial audit input
 
 Successful review reports the matched and acknowledged counts and a separate `history` object. All deliveries can be acknowledged while `outstanding_adverse` is positive or `latest_referenced` is false. Investigate those gaps before relying on any assessment. A stale report can be referenced yet yield unknown. The command cannot change a grant, clear a case or approve release.
 
+### Bind the completed backup to the observer
+
+For a completed queue with [signed grant history](#verify-the-provider-grant-history),
+use a fresh archive name. In Bash, prepare the observer inputs and seal
+the stopped journal. Use separate keys for producer, custodian, observer
+and audit reviewer.
+
+```bash
+proof=(--grant-public "$OBSERVER_PUB" --grant-history "$HISTORY" --grant-expected "$HISTORY_DIGEST")
+python3 -m scripts.queue_custody seal "$CONFIG" harbor "$PLAN" restore-report backup \
+  "$PRODUCER_PUB" "$CUSTODIAN_PRIVATE" "$BACKUP" --manifest "$MANIFEST" --state "$JOURNAL" "${proof[@]}"
+```
+
+Retain the printed digest independently as `TRUSTED_DIGEST`. Supply the
+same three grant options to `check`, `restore`, `scripts.review_delivery`
+and any encrypted snapshot rehearsal with `scripts.restore_delivery`.
+Use `--pending` only for a queue with an unacknowledged final report.
+
+```bash
+inputs=("$CONFIG" harbor "$PLAN" restore-report backup "$PRODUCER_PUB" "$CUSTODIAN_PUB" "$BACKUP")
+python3 -m scripts.queue_custody check "${inputs[@]}" --expected "$TRUSTED_DIGEST" "${proof[@]}"
+RECOVERED=$(python3 -m scripts.queue_custody restore "${inputs[@]}" --expected "$TRUSTED_DIGEST" \
+  --parent "$PRIVATE_DIR" "${proof[@]}") || exit 1
+python3 -m scripts.review_delivery "${inputs[@]}" "$RECOVERED" --expected "$TRUSTED_DIGEST" "${proof[@]}"
+```
+
+The custodian signs the observer key and history digest together as a
+purpose-specific commitment. The verifier compares the signed counts
+with the grants and original observations in the same verified tenant
+snapshot as the delivery receipts. It repeats that comparison after
+writing the inactive journal. Omission, a different observer or a changed
+history blocks restoration. After withdrawal the result supports offline
+review only. An independently retained archive digest is still necessary
+to detect replacement of the entire archive with an older one.
+
 ### Verify the provider grant history
 
 The four native provider drills also retain a private signed history for each
@@ -150,9 +189,11 @@ python3 -m scripts.review_delivery "$CONFIG" harbor "$PLAN" restore-report backu
   --grant-public "$OBSERVER_PUB" --grant-history "$HISTORY" --grant-expected "$HISTORY_DIGEST"
 ```
 
-Require a `grant_history` result to claim this check. Ordinary combined review
-without those three options makes no claim about provider authorization.
-The extra read verifies the same tenant audit head. It compares each signed
+Require both `grant_bound: true` and the expected `grant_history` for a
+version 2 completed backup. A legacy version 1 combined review can compare
+a separately supplied history against the same signed audit head. It cannot
+establish that custody originally bound the observer. Omitting the options
+on version 1 makes no claim about provider authorization. It compares each signed
 statement with the archived packet and original observation, even if the
 queue receipt was issued on retry. Grants must be in order and distinct
 across packets. The original observation must have committed before the

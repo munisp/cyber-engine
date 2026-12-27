@@ -24,7 +24,6 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
     stamp=-1
     count=0
     if provenance is not None:
-        check(pending)
         entries=[]
     with txn(cfg,tenant,False) as db:
         head=verify(db,cfg,tenant)
@@ -95,7 +94,8 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
             from scripts.grant_history import match_ledger
             public,grants=provenance
             grant_summary=match_ledger(db,cfg,binding,public,*grants,entries,
-                                       reserved=witness is None,through=point[0])
+                                       reserved=pending and witness is None,
+                                       through=point[0] if pending else None)
     check(count==expected_count and previous==expected_head)
     if pending:
         mark=dict(anchor=anchor,server_receipt=witness,
@@ -103,4 +103,4 @@ def validate(cfg,binding,scope,records,expected_count,expected_head,*,pending=Fa
         if provenance is not None:
             mark['grant_history']=grant_summary
         return mark
-    return count
+    return grant_summary if provenance is not None else count

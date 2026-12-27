@@ -13,7 +13,7 @@ from scripts import grant_history
 from cyberengine.relay import read_file
 from cyberengine.store import load
 from legacy.defense import unique_keys
-from scripts.queue_custody import LIMIT,confirm
+from scripts.queue_custody import DRAINED,LIMIT,confirm
 from scripts.signed_queue import review_journal
 
 
@@ -27,7 +27,9 @@ def compare(cfg,binding,public,custodian,backup,expected,state,*,pending=False,l
                 raise ValueError('Journal differs from signed delivery checkpoint')
     result=dict(matched_rows=len(rows),acknowledged_rows=len(rows)-int(pending),
                 pending_sequence=len(rows) if pending else None,release='held')
-    if grants is not None:
+    if grants is not None and not pending:
+        result.update(grant_history=backup['body']['grant_history'],grant_bound=True)
+    elif grants is not None:
         mark=backup['body']['interruption']
         result.update(server_state=mark['status'],grant_history=mark['grant_history'])
     return result
@@ -40,13 +42,16 @@ def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,rece
     history=checked_history(cfg,binding,receipt,Ed25519PublicKey.from_public_bytes(auditor),audit_expected)
     # The journal and ledger are read in separate transactions. Require the
     # verified ledger to remain at the same head when matching every receipt.
-    result=compare(cfg,binding,public,custodian,backup,expected,state,ledger_head=receipt['body']['head'])
+    bound=backup['body']['purpose']==DRAINED
+    if grants is not None and grants[0] in (public,custodian,auditor):
+        raise ValueError('distinct grant observer key required')
+    result=compare(cfg,binding,public,custodian,backup,expected,state,ledger_head=receipt['body']['head'],
+                   grants=grants if bound else None)
     if result['acknowledged_rows']!=history['reports']:
         raise ValueError('unmatched report history')
-    if grants is not None:
+    # Legacy archives allow a separate offline comparison only.
+    if grants is not None and not bound:
         observer,documents,pin=grants
-        if observer in (public,custodian,auditor):
-            raise ValueError('distinct grant observer key required')
         result['grant_history']=grant_history.match(cfg,binding,public,observer,documents,pin,
             backup['body']['entries'],receipt['body']['head'])
     return dict(**result,history=history,customer_acceptance='pending')
@@ -71,8 +76,8 @@ def main():
     combined=any(value is not None for value in audit)
     grant=(args.grant_public,args.grant_history,args.grant_expected)
     requested=any(value is not None for value in grant)
-    if requested and (not (combined or args.pending) or not all(grant)):
-        parser.error('grant review needs pending or combined review and all three grant inputs')
+    if requested and not all(grant):
+        parser.error('grant review needs all three grant inputs')
     if combined and (args.pending or not all(audit)):
         parser.error('combined review requires a drained journal and all three audit inputs')
     try:

@@ -194,6 +194,11 @@ test_verification_blocks_tampered_clearance (tests.test_frameworks.FrameworkTest
 test_block_untrusted_producer_or_expired_authority_before_signing (tests.test_grant_history.GrantReview.test_block_untrusted_producer_or_expired_authority_before_signing) ... ok
 test_capture_blocks_stale_grants_changed_plan_and_retroactive_attestation (tests.test_grant_history.GrantReview.test_capture_blocks_stale_grants_changed_plan_and_retroactive_attestation) ... ok
 test_committed_tail_prior_to_withdrawal_is_historical_only (tests.test_grant_history.GrantReview.test_committed_tail_prior_to_withdrawal_is_historical_only) ... ok
+test_completed_archive_cli_requires_original_observer_through_restore (tests.test_grant_history.GrantReview.test_completed_archive_cli_requires_original_observer_through_restore) ... ok
+test_drained_grants_recover_without_authority_or_original_queue (tests.test_grant_history.GrantReview.test_drained_grants_recover_without_authority_or_original_queue) ... ok
+test_drained_proof_cannot_be_omitted_replaced_or_repurposed (tests.test_grant_history.GrantReview.test_drained_proof_cannot_be_omitted_replaced_or_repurposed) ... ok
+test_drained_restoration_rechecks_proofs_before_return (tests.test_grant_history.GrantReview.test_drained_restoration_rechecks_proofs_before_return) ... ok
+test_drained_summary_recomputed_even_after_custodian_resigns (tests.test_grant_history.GrantReview.test_drained_summary_recomputed_even_after_custodian_resigns) ... ok
 test_failed_proof_cannot_be_downgraded_to_an_unwitnessed_archive (tests.test_grant_history.GrantReview.test_failed_proof_cannot_be_downgraded_to_an_unwitnessed_archive) ... ok
 test_grant_history_expiry_and_resumption_block_unsubmitted_tail (tests.test_grant_history.GrantReview.test_grant_history_expiry_and_resumption_block_unsubmitted_tail) ... ok
 test_grants_after_original_acceptance_cannot_replace_capture (tests.test_grant_history.GrantReview.test_grants_after_original_acceptance_cannot_replace_capture) ... ok
@@ -226,6 +231,7 @@ test_assessment_summary_cannot_add_assurance_or_hide_review_state (tests.test_ho
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
 test_collector_recovery_requires_exact_counts_and_unknown_preservation (tests.test_hold.PreflightTests.test_collector_recovery_requires_exact_counts_and_unknown_preservation) ... ok
+test_completed_provider_recovery_requires_bound_history_after_withdrawal (tests.test_hold.PreflightTests.test_completed_provider_recovery_requires_bound_history_after_withdrawal) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
 test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
 test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
@@ -603,6 +609,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 603 tests in 132.450s
+Ran 609 tests in 124.860s
 
 OK

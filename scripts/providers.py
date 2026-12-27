@@ -407,14 +407,14 @@ def exercise(lab,home,service,control,asset,expected):
                       state,1,sha256(packet).hexdigest())
     # Quarantine the original journal. Rebuild solely from signed metadata
     # and the tenant ledger, with no retained producer packet available.
-    backup=custody.seal(load(lab.path),binding,public,producer,state,custodian)
+    backup=custody.seal(load(lab.path),binding,public,producer,state,custodian,grants=grants)
     archive=lab.root/'receipts.json'
     expected_digest=custody.save(archive,backup)
     state.rename(lab.root/'prior')
     (inbox/'00000001.json').unlink()
     (inbox/'00000001.sig').unlink()
     state=custody.recover(load(lab.path),binding,public,custodian.public_key().public_bytes_raw(),
-        json.loads(archive.read_bytes()),expected_digest,lab.root)
+        json.loads(archive.read_bytes()),expected_digest,lab.root,grants=grants)
     require(pending()==(tag,1),'restored receipt mismatch')
     check_damage('changed_duplicate','UPDATE delivery SET duplicate=0 WHERE seq=1')
     check_damage('lost_database',None)
@@ -488,7 +488,26 @@ def exercise(lab,home,service,control,asset,expected):
     inputs=(cfg,binding,public,custodian.public_key().public_bytes_raw(),
                        json.loads(archive.read_bytes()),expected_digest,state,
                        auditor.public_key().public_bytes_raw(),receipt,digest(receipt))
-    chain=review_chain(*inputs,grants=(observer_public,documents,grant_digest))
+    # Rebuild again after withdrawal without packet access or a relay token.
+    grants=(observer_public,documents,grant_digest)
+    alternate=Ed25519PrivateKey.generate()
+    replacement=[custody.sign(alternate,documents[0]['body'])]
+    rejected_proofs=[]
+    before=set(lab.root.iterdir())
+    for label,wrong in [('omitted',None),('wrong_pin',(observer_public,documents,'0'*64)),
+                        ('new_observer',(alternate.public_key().public_bytes_raw(),
+                                         replacement,digest(replacement)))]:
+        try:
+            custody.recover(*inputs[:6],lab.root,grants=wrong)
+        except ValueError:
+            require(set(lab.root.iterdir())==before,'failed drained restore left a journal')
+            rejected_proofs.append(label)
+        else:
+            raise RuntimeError('accepted missing or substituted grant history')
+    restored=custody.recover(*inputs[:6],lab.root,grants=grants)
+    chain=review_chain(*inputs,grants=grants)
+    require(chain['grant_bound'] and chain==review_chain(*inputs[:6],restored,*inputs[7:],grants=grants),
+            'post-withdrawal restore differs')
     require(chain['grant_history']['matched_grants']==grant_checks,'incomplete grant reconciliation')
     blocked=[]
     body=documents[0]['body']
@@ -499,7 +518,10 @@ def exercise(lab,home,service,control,asset,expected):
         # with the actual tenant ledger.
         altered=[custody.sign(observer,body|change)]
         try:
-            review_chain(*inputs,grants=(observer_public,altered,digest(altered)))
+            altered_grants=(observer_public,altered,digest(altered))
+            pin_value=digest([custody.DRAINED,observer_public.hex(),digest(altered)])
+            forged=custody.sign(custodian,backup['body']|dict(grant_pin=pin_value))
+            review_chain(*inputs[:4],forged,digest(forged),*inputs[6:],grants=altered_grants)
         except grant_history.GrantMismatch:
             blocked.append(label)
         else:
@@ -509,7 +531,8 @@ def exercise(lab,home,service,control,asset,expected):
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     scope_fault=interrupted_scope(lab,api,actor,report)
-    return dict(provider=facts,bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
+    return dict(provider=facts,drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
+                bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),

@@ -25,6 +25,7 @@ PRODUCER = 'cyber-engine/producer-batch/v1'
 WITNESSED = 'cyber-engine/interrupted-delivery/v2'
 INTERRUPTED = 'cyber-engine/interrupted-delivery/v1'
 CUSTODY = 'cyber-engine/delivery-backup/v1'
+DRAINED = 'cyber-engine/delivery-backup/v2'
 
 
 def scope_id(binding, public):
@@ -99,10 +100,10 @@ def _grant_pin(public,custodian,grants,pending):
     if grants is None:
         return None
     observer,documents,expected=grants
-    check(pending and type(observer) is bytes and len(observer)==32
+    check(type(observer) is bytes and len(observer)==32
           and observer not in (public,custodian) and type(documents) is list
           and digest(documents)==expected)
-    return digest([WITNESSED,observer.hex(),expected])
+    return digest([WITNESSED if pending else DRAINED,observer.hex(),expected])
 
 
 def seal(cfg,binding,public,manifest,state,custodian,*,pending=False,grants=None):
@@ -130,7 +131,9 @@ def seal(cfg,binding,public,manifest,state,custodian,*,pending=False,grants=None
     if pending:
         body.update(purpose=INTERRUPTED,interruption=result)
     if pin is not None:
-        body.update(purpose=WITNESSED,grant_pin=pin)
+        body.update(purpose=WITNESSED if pending else DRAINED,grant_pin=pin)
+        if not pending:
+            body['grant_history']=result
     return sign(custodian,body)
 
 
@@ -147,6 +150,9 @@ def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False,ledger_
             check(body['grant_pin']==pin)
         mark=body['interruption']
         check(type(mark) is dict and type(mark.get('anchor')) is str)
+    elif pin is not None:
+        body=authenticate(custodian,backup,DRAINED,fields|{'grant_pin','grant_history'})
+        check(body['grant_pin']==pin)
     else:
         body=authenticate(custodian,backup,CUSTODY,fields)
     check(body['tenant_scope']==tenant_scope(cfg,binding[0]))
@@ -156,6 +162,8 @@ def confirm(cfg,binding,public,custodian,backup,expected,*,pending=False,ledger_
                   provenance=(public,grants) if grants is not None else None)
     if pending:
         check(canonical(seen)==canonical(mark))
+    elif pin is not None:
+        check(canonical(seen)==canonical(body['grant_history']))
     return rows
 
 
@@ -230,8 +238,8 @@ def main():
     grant_args=(opts.grant_public,opts.grant_history,opts.grant_expected)
     grants=None
     if any(v is not None for v in grant_args):
-        if not opts.pending or not all(grant_args):
-            p.error('supply --pending and all three grant inputs')
+        if not all(grant_args):
+            p.error('supply all three grant inputs')
         grants=(read_file(opts.grant_public,32),
                 json.loads(read_file(opts.grant_history,LIMIT),object_pairs_hook=unique_keys),
                 opts.grant_expected)
@@ -257,7 +265,8 @@ def main():
                 result.update(pending_sequence=len(rows),acknowledged_rows=len(rows)-1,
                               server_state=backup['body']['interruption']['status'])
             if grants is not None:
-                result['grant_history']=backup['body']['interruption']['grant_history']
+                mark=backup['body']['interruption'] if opts.pending else backup['body']
+                result['grant_history']=mark['grant_history']
             print(json.dumps(result))
         else:
             print(recover(*args,opts.parent,pending=opts.pending,grants=grants))

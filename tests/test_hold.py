@@ -374,6 +374,15 @@ class PreflightTests(unittest.TestCase):
                                  (['grant_history','release'],'approved'),
                                  (['rejected_inputs'],['omitted'])]])
 
+    def test_completed_provider_recovery_requires_bound_history_after_withdrawal(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider]+path,bad)
+            for provider in ('misp','opencti','wazuh','velero')
+            for path,bad in [(['chain','grant_bound'],1),(['chain','grant_bound'],False),
+                             (['drained_recovery','after_withdrawal'],False),
+                             (['drained_recovery','rejected'],['omitted','wrong_pin']),
+                             (['drained_recovery','rejected'],['omitted']*3)]])
+
     def test_grant_history_must_reconcile_all_provider_checks(self):
         self.assert_evidence_rejected('providers',[
             (['checks',provider,'chain','grant_history',field],bad)

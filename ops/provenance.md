@@ -510,3 +510,49 @@ disposable Kubernetes API. The drill used Velero resources without a
 controller or restored data. Wazuh used no manager or host agent.
 Eight interrupted deliveries preserved pending state. Sixteen recovery
 attempts with missing or incorrectly pinned inputs were rejected.
+
+### Completed provider backups and offline review
+
+Starting from [15be6be](https://github.com/munisp/cyber-engine/commit/15be6be9c1d6e919128855f08921cc6db7c5e26e),
+the version 2 completed backup commits to the grant observer and ordered
+statement digest. Custody recomputes the signed summary against the original
+tenant ledger before signing and during recovery. The archive digest,
+observer key and history digest must be independently retained. Separate
+keys on one host do not demonstrate independent custody. Version 1 can
+still be compared with a separate history. It cannot prove that the
+custodian bound that history when sealing the journal.
+
+The local CLI exercise covered sealing, checking, inactive reconstruction,
+journal comparison and encrypted snapshot rehearsal. A separate test
+removed the original journal and live database before restoring a two-report
+snapshot with eight grant receipts. Withdrawal and expiration did not
+authorize new collection. A modified proof during the directory write
+blocked publication of that journal.
+
+The two-tenant custody drill verified 64 receipts per tenant. The separate
+paced ingestion drill recovered 20,000 events across two clean restarts
+and an abrupt stop after acknowledgment. The 400 requests took 120 seconds
+at the configured pace with a batch p95 of 84.47 ms. These are single-host
+measurements. Financial drills for Nigeria, Ghana and Senegal recovered
+four synthetic receipts and rejected four revoked retries without external
+actions.
+
+The reference and detection exercises reproduced 60 synthetic signal links
+across 61 mapped IDs and checked 55 D3FEND references. Effectiveness remains
+unassessed. Falco processed an audit file with one alert and zero workloads.
+The combined general services, browser and broker resilience records are
+historical for this change. This host has less than the documented 12 GiB
+each of scratch space and memory for the combined setup. Release remains
+held and customer acceptance pending.
+
+All four native provider exercises recovered the completed journal after
+withdrawal. The observer histories matched 307 checks for four observations
+(113 MISP Core, 18 OpenCTI, 58 Wazuh Indexer and 118 Velero). Twelve
+recovery attempts with omitted proofs, wrong digests or replacement
+observers left no new journal. Twelve additional comparisons rejected
+altered statements even with matching replacement custody signatures.
+The eight interrupted queue cases retained their missing receipts until
+reconciliation. MISP and Wazuh carried adverse synthetic reports. OpenCTI
+passed and Velero remained unknown. The Velero CLI and Kubernetes API
+exercised metadata only. No controller restored data. No Wazuh manager
+or endpoint agent was run.

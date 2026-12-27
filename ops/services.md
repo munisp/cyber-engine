@@ -156,6 +156,20 @@ With the API stopped, the harness reverses only the test edit. It verifies that 
 
 For each provider, the drill first checks the encrypted offline copy described below. It then stops the disposable API, changes the state and due time of one revoked plan in the original synthetic store and asks the scheduler to evaluate it. The scheduler must reject the inconsistent plan. A restarted API must return 503 for the source grant, report, owner run command and overview. An authenticated request for the peer tenant must still show that assessments are disabled. With the API stopped again, the drill reverses only its two test edits and checks the original audit head and observation count. A second restart must restore normal revocation denials. These results are under `scope_fault`. This is a controlled consistency test. Operators must preserve actual suspect stores for independent review.
 
+### Recover a completed provider delivery
+
+After an interrupted submission is reconciled, each provider drill seals
+the completed receipt with the [observer binding](signed-queue.md#bind-the-completed-backup-to-the-observer).
+It removes the original packet and signature, reconstructs the receipt
+journal and verifies the duplicate acknowledgment. After both enrollments
+have been withdrawn, it reconstructs another inactive journal. The two
+reviews must agree at the same signed tenant audit head. A missing history,
+wrong history digest or replacement observer signing the original statements
+must leave no new journal. The drill also checks altered grant statements
+against the tenant ledger using fresh synthetic custody signatures and
+matching replacement digests. These tests measure local receipt recovery.
+They do not restore an upstream application or resume a collector.
+
 ### Quarantined provider evidence
 
 After both grants are revoked, the drill encrypts the tenant database and attempts recovery under the other tenant. The wrong tenant must fail authentication before any restore directory appears. The authorized offline copy must match the saved audit head, both withdrawal receipts, the minimized observation and the exact duplicate receipt from the recovered queue. The latest signed assessment for the original plan must reference that exact observation and preserve the verdict and timestamp. In this single-report lab, a failure or unknown must retain the corresponding case and evidence link. A clean pass must have no case. The drill separately substitutes a receipt, reactivates a plan and changes the case evidence or inserts a spurious case. Each edit must fail verification in quarantine. The drill rolls the changes back and checks the restored state again. The restored database never starts a worker. This checks Cyber Engine evidence recovery, including the unknown Velero observation. It gives no assurance about upstream backup contents or workload recovery.

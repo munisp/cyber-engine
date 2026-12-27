@@ -358,3 +358,125 @@ class GrantReview(unittest.TestCase):
         self.assertEqual(json.loads(compared.stdout)['grant_history'],checked['grant_history'])
         self.assertNotIn(self.tags[0],compared.stdout)
         self.assertEqual(self.send()['state'],'duplicate')
+
+    def bound_backup(self,second=False):
+        self.finish(second=second)
+        self.grants=(self.reader,self.docs,digest(self.docs))
+        archive=custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,
+                             self.signer,grants=self.grants)
+        self.args=(*self.args[:4],archive,digest(archive),*self.args[6:])
+        return archive
+
+    def test_drained_grants_recover_without_authority_or_original_queue(self):
+        from scripts.restore_delivery import rehearse
+        from cyberengine.store import snapshot
+        from hashlib import sha256
+        archive=self.bound_backup(second=True)
+        self.assertEqual(archive['body']['purpose'],'cyber-engine/delivery-backup/v2')
+        with self.assertRaises(ValueError):
+            check_document(archive)
+        original=self.review(self.docs)
+        self.assertIs(original['grant_bound'],True)
+        self.assertEqual(original['grant_history']['matched_grants'],8)
+        image=self.state.parent/'sealed-image'
+        self.assertEqual(snapshot(self.cfg,'harbor',image),self.args[8]['body']['head'])
+        self.state.rename(self.state.parent/'retired')
+        for path in (self.cfg['_root']/'harbor').glob('state.db*'):
+            path.rename(self.state.parent/path.name)
+        args=(*self.args[:6],*self.args[7:],image,sha256(image.read_bytes()).hexdigest())
+        with self.assertRaises(ValueError):
+            rehearse(*args)
+        with patch('scripts.grant_history.now',return_value=self.end+1):
+            restored=rehearse(*args,grants=self.grants)
+        self.assertTrue(restored['revoked'])
+        self.assertFalse(restored['promoted'])
+        self.assertEqual({k:restored[k] for k in original},original)
+
+    def test_drained_proof_cannot_be_omitted_replaced_or_repurposed(self):
+        archive=self.bound_backup()
+        other=Ed25519PrivateKey.generate()
+        documents=[custody.sign(other,self.docs[0]['body'])]
+        parent=self.state.parent
+        before=set(parent.iterdir())
+        for proof in (None,(self.reader,self.docs,'0'*64),
+                      (other.public_key().public_bytes_raw(),documents,digest(documents))):
+            with self.assertRaises(ValueError):
+                custody.recover(*self.args[:6],parent,grants=proof)
+            with self.assertRaises(ValueError):
+                review_chain(*self.args,grants=proof)
+            self.assertEqual(set(parent.iterdir()),before)
+        with self.assertRaises(ValueError):
+            custody.confirm(*self.args[:6],grants=self.grants,pending=True)
+        legacy=custody.seal(self.cfg,self.binding,self.public,self.proof,self.state,self.signer)
+        with self.assertRaises(ValueError):
+            custody.confirm(*self.args[:4],legacy,digest(legacy),grants=self.grants)
+        with self.assertRaises(ValueError):
+            custody.confirm(*self.args[:4],legacy,digest(archive))
+
+    def test_drained_summary_recomputed_even_after_custodian_resigns(self):
+        body=self.bound_backup()['body']
+        for field,value in [('packets',True),('matched_grants',4.0),('ordered',1),('release','accepted')]:
+            forged=custody.sign(self.signer,body|dict(grant_history=body['grant_history']|{field:value}))
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                custody.confirm(*self.args[:4],forged,digest(forged),grants=self.grants)
+
+    def test_drained_restoration_rechecks_proofs_before_return(self):
+        self.bound_backup()
+        parent=self.state.parent
+        before=set(parent.iterdir())
+        sync=custody.sync_dir
+        def change(path):
+            sync(path)
+            if path==parent:
+                self.docs.clear()
+        with patch.object(custody,'sync_dir',change),self.assertRaises(ValueError):
+            custody.recover(*self.args[:6],parent,grants=self.grants)
+        self.assertEqual(set(parent.iterdir()),before)
+
+    def test_completed_archive_cli_requires_original_observer_through_restore(self):
+        from pathlib import Path
+        from hashlib import sha256
+        from cyberengine.store import snapshot
+        self.finish()
+        root=self.state.parent
+        def file(name,data):
+            path=root/name
+            self.write(path,data if type(data) is bytes else json.dumps(data).encode())
+            return path
+        def run(module,*args):
+            return subprocess.run([sys.executable,'-m','scripts.'+module,*args],
+                                  text=True,capture_output=True,timeout=30)
+        private=file('private',self.signer.private_bytes_raw())
+        public=file('custodian',self.second)
+        flags=['--grant-public',file('observer',self.reader),'--grant-history',file('proof',self.docs),
+               '--grant-expected',digest(self.docs)]
+        common=[self.path,*self.binding,self.pin]
+        target=root/'completed'
+        seal=run('queue_custody','seal',*common,private,target,'--manifest',file('manifest',self.proof),
+                 '--state',self.state,*flags)
+        self.assertEqual(seal.returncode,0)
+        private.unlink()
+        inputs=[*common,public,target]
+        expected=['--expected',seal.stdout.strip()]
+        for wrong in [[],flags[:-2],flags[:-1]+['0'*64]]:
+            deny=run('queue_custody','check',*inputs,*expected,*wrong)
+            self.assertNotEqual(deny.returncode,0)
+            self.assertFalse(deny.stdout)
+        checked=run('queue_custody','check',*inputs,*expected,*flags)
+        self.assertEqual(json.loads(checked.stdout)['grant_history']['matched_grants'],4)
+        restored=run('queue_custody','restore',*inputs,*expected,'--parent',root,*flags)
+        self.assertEqual(restored.returncode,0)
+        compared=run('review_delivery',*inputs,Path(restored.stdout.strip()),*expected,*flags)
+        self.assertIs(json.loads(compared.stdout)['grant_bound'],True)
+        image=root/'snapshot'
+        snapshot(self.cfg,'harbor',image)
+        recovery=[*inputs,file('auditor',self.args[7]),file('receipt',self.args[8]),image,
+                  *expected,'--audit-expected',self.args[9],'--image-sha256',sha256(image.read_bytes()).hexdigest()]
+        blocked=run('restore_delivery',*recovery)
+        self.assertEqual(blocked.returncode,2)
+        self.assertFalse(blocked.stdout)
+        verified=run('restore_delivery',*recovery,*flags)
+        self.assertEqual(verified.returncode,0)
+        self.assertIs(json.loads(verified.stdout)['grant_bound'],True)
+        self.assertNotIn(self.tags[0],verified.stdout)
+        self.assertNotIn(self.plan,verified.stdout)
