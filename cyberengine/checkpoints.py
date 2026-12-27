@@ -27,6 +27,69 @@ def seal(cfg,tenant,key):
     return dict(body=body,signature=key.sign(canonical(body).encode()).hex())
 
 
+def _policy(cfg,tenant):
+    if 'checkpoint_reviewers' not in cfg:
+        return None
+    policies=cfg['checkpoint_reviewers']
+    if type(policies) is not dict or policies.keys()!=cfg['tenants'].keys() or tenant not in policies:
+        raise ValueError('incomplete reviewer policy')
+    seen=set()
+    for pins in policies.values():
+        if (type(pins) is not dict or set(pins)!={'custodian','reviewer','baseline'} or
+                any(type(v) is not str or not re.fullmatch('[a-f0-9]{64}',v) for v in pins.values())):
+            raise ValueError('invalid reviewer policy')
+        for role in ('reviewer','custodian'):
+            if pins[role] in seen:
+                raise ValueError('checkpoint keys must be distinct')
+            seen.add(pins[role])
+    return policies[tenant]
+
+
+def _require_trust(pins,key,version,expected):
+    if pins is None:
+        if version==3:
+            raise ValueError('missing reviewer policy')
+        return
+    if (key.public_bytes_raw().hex()!=pins['custodian'] or
+            (version!=3 and expected!=pins['baseline'])):
+        raise ValueError('untrusted checkpoint')
+
+
+def _statement(pins,tenant,reviewed,issued):
+    return dict(purpose='staging-audit-review-v1',tenant=tenant,baseline=pins['baseline'],
+                custodian=pins['custodian'],reviewed=reviewed,issued=issued,expires=issued+300)
+
+
+def _check_approval(pins,tenant,approval,reviewed,stamp):
+    if (type(approval) is not dict or set(approval)!={'body','signature'} or
+            type(approval['body']) is not dict or type(approval['signature']) is not str or
+            not re.fullmatch('[a-f0-9]{128}',approval['signature'])):
+        raise ValueError('invalid review approval')
+    body=approval['body']
+    issued=body.get('issued')
+    if (type(issued) is not int or issued<=0 or not issued<=stamp<issued+300 or
+            canonical(body)!=canonical(_statement(pins,tenant,reviewed,issued))):
+        raise ValueError('review approval outside scope or time window')
+    public=Ed25519PublicKey.from_public_bytes(bytes.fromhex(pins['reviewer']))
+    public.verify(bytes.fromhex(approval['signature']),canonical(body).encode())
+
+
+def approve(cfg,tenant,receipt,key,expected,reviewed):
+    """Sign the reviewed continuation with a separate, tenant-pinned key."""
+    pins=_policy(cfg,tenant)
+    if pins is None or key.public_key().public_bytes_raw().hex()!=pins['reviewer']:
+        raise ValueError('untrusted checkpoint reviewer')
+    public=Ed25519PublicKey.from_public_bytes(bytes.fromhex(pins['custodian']))
+    current=review(cfg,tenant,receipt,public,expected)
+    if not current['additional_rows'] or current['review_digest']!=reviewed:
+        raise ValueError('no matching continuation')
+    issued=now()
+    if issued<receipt['body']['at']:
+        raise ValueError('checkpoint clock regression')
+    body=_statement(pins,tenant,reviewed,issued)
+    return dict(body=body,signature=key.sign(canonical(body).encode()).hex())
+
+
 def _validate(cfg,tenant,receipt,key,expected):
     if type(receipt) is not dict or set(receipt)!= {'body','signature'} or digest(receipt)!=expected:
         raise ValueError('unexpected receipt')
@@ -36,9 +99,11 @@ def _validate(cfg,tenant,receipt,key,expected):
     key.verify(bytes.fromhex(receipt['signature']),canonical(body).encode())
     fields={'version','purpose','tenant','scope','seq','head','at'}
     version=body.get('version')
-    if type(version) is not int or version not in (1,2):
+    if type(version) is not int or version not in (1,2,3):
         raise ValueError('invalid checkpoint version')
-    if version==2:
+    if version==3:
+        fields.add('approval')
+    if version>=2:
         fields.update(('previous','previous_seq'))
     if (set(body)!=fields or body['purpose']!='staging-audit'
             or body['tenant']!=tenant or body['scope']!=binding(cfg,tenant)
@@ -46,10 +111,16 @@ def _validate(cfg,tenant,receipt,key,expected):
             or type(body['seq']) is not int or body['seq']<1
             or type(body['at']) is not int or not 0<body['at']<=now()):
         raise ValueError('wrong scope')
-    if version==2 and (type(body['previous']) is not str or
+    if version>=2 and (type(body['previous']) is not str or
             not re.fullmatch('[a-f0-9]{64}',body['previous']) or
             type(body['previous_seq']) is not int or not 0<body['previous_seq']<body['seq']):
         raise ValueError('invalid checkpoint predecessor')
+    if version==3:
+        pins=_policy(cfg,tenant)
+        _require_trust(pins,key,version,expected)
+        candidate={k:v for k,v in body.items() if k not in ('approval','at')}
+        candidate['version']=2
+        _check_approval(pins,tenant,body['approval'],digest(candidate),body['at'])
     return body
 
 
@@ -77,15 +148,18 @@ def _candidate(db,cfg,tenant,body,expected):
 def review(cfg,tenant,receipt,key,expected):
     """Identify the precise continuation for comparison with independent records."""
     body=_validate(cfg,tenant,receipt,key,expected)
+    _require_trust(_policy(cfg,tenant),key,body['version'],expected)
     with txn(cfg,tenant,False) as db:
         candidate=_candidate(db,cfg,tenant,body,expected)
     return dict(candidate=candidate,review_digest=digest(candidate),
                 additional_rows=candidate['seq']-body['seq'],customer_acceptance='pending')
 
 
-def advance(cfg,tenant,receipt,key,expected,reviewed):
+def advance(cfg,tenant,receipt,key,expected,reviewed,*,approval=None):
     """Revalidate the prior anchor and sign only the reviewed continuation."""
     body=_validate(cfg,tenant,receipt,key.public_key(),expected)
+    pins=_policy(cfg,tenant)
+    _require_trust(pins,key.public_key(),body['version'],expected)
     # Reserve the writer slot until signing completes. No ledger rows are added.
     with txn(cfg,tenant) as db:
         candidate=_candidate(db,cfg,tenant,body,expected)
@@ -94,8 +168,15 @@ def advance(cfg,tenant,receipt,key,expected,reviewed):
         stamp=now()
         if stamp<body['at']:
             raise ValueError('checkpoint clock regression')
+        if approval is not None and (pins is None or candidate['seq']==body['seq']):
+            raise ValueError('unexpected review approval')
         if candidate['seq']==body['seq']:
             return receipt
+        if pins is not None:
+            _check_approval(pins,tenant,approval,reviewed,stamp)
+            if approval['body']['issued']<body['at']:
+                raise ValueError('review predates previous checkpoint')
+            candidate.update(version=3,approval=approval)
         candidate['at']=stamp
         return dict(body=candidate,signature=key.sign(canonical(candidate).encode()).hex())
 
@@ -109,7 +190,7 @@ def authorize_restart(cfg, checkpoints):
     required = cfg.get('require_restart_checkpoints', False)
     if type(required) is not bool or '_restart_heads' in cfg:
         raise RestartDenied('invalid restart configuration')
-    if not required and checkpoints is None:
+    if not required and checkpoints is None and 'checkpoint_reviewers' not in cfg:
         return
     heads = {}
     try:
@@ -125,6 +206,7 @@ def authorize_restart(cfg, checkpoints):
             key = Ed25519PublicKey.from_public_bytes(read_file(Path(public), 32))
             receipt = json.loads(read_file(Path(path), 4096), object_pairs_hook=unique_keys)
             result = confirm(cfg, tenant, receipt, key, expected)
+            _require_trust(_policy(cfg,tenant),key,receipt['body']['version'],expected)
             if result['unanchored']:
                 raise ValueError('unconfirmed suffix')
             heads[tenant] = result['verified_through'], receipt['body']['head']

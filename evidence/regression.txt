@@ -97,6 +97,15 @@ test_private_publication_is_exclusive_and_sync_failure_leaves_no_partial_file (t
 test_repeated_growth_binds_each_predecessor_and_remains_read_only (tests.test_checkpoint_advance.Renewal.test_repeated_growth_binds_each_predecessor_and_remains_read_only) ... ok
 test_shortened_or_forked_valid_ledger_cannot_be_renewed (tests.test_checkpoint_advance.Renewal.test_shortened_or_forked_valid_ledger_cannot_be_renewed) ... ok
 test_wrong_pin_signer_changed_scope_and_unsigned_tail_refused (tests.test_checkpoint_advance.Renewal.test_wrong_pin_signer_changed_scope_and_unsigned_tail_refused) ... ok
+test_approval_window_is_for_issuance_only (tests.test_checkpoint_approval.SignedRenewal.test_approval_window_is_for_issuance_only) ... ok
+test_changed_head_and_replayed_review_rejected (tests.test_checkpoint_approval.SignedRenewal.test_changed_head_and_replayed_review_rejected) ... ok
+test_cli_requires_approval_and_preserves_inputs (tests.test_checkpoint_approval.SignedRenewal.test_cli_requires_approval_and_preserves_inputs) ... ok
+test_fail_closed_policy_and_legacy_baseline (tests.test_checkpoint_approval.SignedRenewal.test_fail_closed_policy_and_legacy_baseline) ... ok
+test_multiple_generations_reject_old_signature_and_policy_drift (tests.test_checkpoint_approval.SignedRenewal.test_multiple_generations_reject_old_signature_and_policy_drift) ... ok
+test_private_approval_and_policy_stay_out_of_release (tests.test_checkpoint_approval.SignedRenewal.test_private_approval_and_policy_stay_out_of_release) ... ok
+test_review_schema_even_with_valid_reviewer_signature (tests.test_checkpoint_approval.SignedRenewal.test_review_schema_even_with_valid_reviewer_signature) ... ok
+test_reviewer_is_required_and_cannot_be_replaced_by_custodian (tests.test_checkpoint_approval.SignedRenewal.test_reviewer_is_required_and_cannot_be_replaced_by_custodian) ... ok
+test_two_keys_guard_growth_and_idle_tenant (tests.test_checkpoint_approval.SignedRenewal.test_two_keys_guard_growth_and_idle_tenant) ... ok
 test_absent_or_swapped_index_fixture_invalidates_scope_check (tests.test_cti_search.SearchTests.test_absent_or_swapped_index_fixture_invalidates_scope_check) ... ok
 test_disjoint_roles_and_retirement (tests.test_cti_search.SearchTests.test_disjoint_roles_and_retirement) ... ok
 test_graphql_denies_partial_and_ambiguous_results (tests.test_cti_search.SearchTests.test_graphql_denies_partial_and_ambiguous_results) ... ok
@@ -247,6 +256,7 @@ test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hol
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
+test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightTests.test_signed_review_requires_real_denial_observations) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
@@ -552,6 +562,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 552 tests in 153.724s
+Ran 562 tests in 71.694s
 
 OK

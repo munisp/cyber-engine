@@ -110,7 +110,7 @@ python3 -m scripts.anchor review "$LAB/config.json" harbor "$PUBLIC_PIN" "$RECEI
 
 Compare the proposed tenant, scope, previous digest, sequence, new head and additional row count with the retained ledger and independent sender evidence. Investigate gaps or unknown outcomes before relying on the result. Record the returned `review_digest` with the review decision. Treat it as a description of those exact records. It cannot identify a reviewer or prove approval.
 
-After review, use the original signing key and a new output path. The signing command rechecks the prior signature, digest, scope and ledger in one transaction. It refuses a shorter chain, a divergent prefix and any change to the candidate since review.
+For a configuration without a separate reviewer key, use the original signing key after review and a new output path. The signing command rechecks the prior signature, digest, scope and ledger in one transaction. It refuses a shorter chain, a divergent prefix and any change to the candidate since review.
 
 ```sh
 python3 -m scripts.anchor advance "$LAB/config.json" harbor "$PRIVATE_KEY" "$RECEIPT" \
@@ -122,6 +122,54 @@ python3 -m scripts.anchor confirm "$LAB/config.json" harbor "$PUBLIC_PIN" "$NEXT
 Set `NEXT_DIGEST` to the value printed by `advance` before running confirmation. Require zero unanchored rows. Keep all predecessors and preserve the latest digest independently before changing the launch inputs. An unchanged ledger retains the identical signed document and digest. A growing ledger produces a version 2 receipt with the predecessor digest and sequence. The receiving service trusts the supplied digest and verifies the current signed position. It does not reconstruct a missing custody archive. A prior valid receipt and its matching old digest cannot reveal that a newer trusted digest was withheld.
 
 Use a private directory on a local filesystem supporting hard links and directory synchronization. Publication refuses existing paths. If interrupted, keep the original trusted inputs and inspect any incomplete output offline. Do not promote a receipt based on file existence. A scope change, key replacement, mismatched sender history or clock regression requires separate reconciliation. This procedure does not authorize enrollment, change policy or release the service.
+
+### Requiring a separate reviewer key
+
+For a new drill, establish one trusted baseline per tenant. Stop all writers,
+reconcile the signed sender records and confirm each baseline with zero
+unanchored rows. Add a private top-level `checkpoint_reviewers` object to the
+configuration. Its keys must exactly match the configured tenant aliases.
+For each alias set three fields, each encoded as 64 lowercase hex digits.
+
+| Field | Trusted input |
+| --- | --- |
+| `baseline` | Independently retained digest of the starting version 1 or 2 receipt |
+| `custodian` | Raw Ed25519 public key of the original signer |
+| `reviewer` | Raw Ed25519 public key of a separate reviewer |
+
+Use a distinct key for every tenant and role. Retain this policy separately
+from the database. Enabling it requires guarded startup for all tenants.
+A fresh standalone seal can still support an offline audit. Only the pinned
+legacy receipt can serve as a starting position for renewal or startup.
+
+After the comparison above, if the ledger has grown, the reviewer signs
+the exact continuation. The custodian checks that proof in the transaction
+that reads the ledger and signs the new receipt. Use a private file for
+each output and keep the two private keys under separate control.
+
+```sh
+python3 -m scripts.anchor approve "$LAB/config.json" harbor "$REVIEWER_KEY" "$RECEIPT" \
+  --expected "$HELD_DIGEST" --reviewed "$REVIEW_DIGEST" --out "$APPROVAL"
+python3 -m scripts.anchor advance "$LAB/config.json" harbor "$PRIVATE_KEY" "$RECEIPT" \
+  --expected "$HELD_DIGEST" --reviewed "$REVIEW_DIGEST" \
+  --approval "$APPROVAL" --out "$NEXT_RECEIPT"
+```
+
+Confirm the new version 3 receipt with its independently retained digest.
+The embedded approval binds the baseline, custodian, tenant and reviewed
+digest. The latter covers the scope, predecessor and both audit positions.
+For an idle tenant retain the old receipt and digest without requesting
+approval. A changed ledger requires another review.
+
+The signing window is five minutes from review, excluding the end instant.
+Restart checks both signatures and the window at the recorded signing time.
+There is no external clock attestation or replay registry. Protect the
+trusted time source, the launch configuration and the latest digest.
+An approval can be reused for the same unchanged candidate within its
+window. Retain the single selected successor in independent custody.
+If a signer changes or the evidence conflicts, stop and reconcile the
+archive before establishing a new baseline. The lab uses two keys under
+one operator and cannot establish separation of human duties.
 
 ## Guarded API restart
 

@@ -118,6 +118,7 @@ def crash_recovery(lab,call,senders,previous):
                     db.rollback()
             require(verify(db,cfg,tenant)==head,'quarantine rollback')
     stale_exit=lab.reject_restart(previous)
+    reviewer_exit=lab.reject_changed_reviewer(proofs)
     checked=lab.engine(proofs)
     unchanged=dict(pruned=0,retained_case_evidence=True)
     call('harbor','custodian','expire',enabled,409)
@@ -126,7 +127,7 @@ def crash_recovery(lab,call,senders,previous):
     call('harbor','custodian','expire',enabled,409)
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
-    return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
+    return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
                 source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True)
 
@@ -266,8 +267,9 @@ def exercise(lab):
                 stale_exit=lab.reject_restart(previous) if previous else None
                 previous,continuity=lab.checkpoints(previous)
                 lab.cfg['require_restart_checkpoints']=True
+                reviewer_exit=lab.reject_changed_reviewer(previous) if stale_exit else None
                 checked=lab.engine(previous)
-                guarded.append(dict(checkpoint_tenants=checked,stale_exit=stale_exit,continuity=continuity))
+                guarded.append(dict(checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,continuity=continuity))
                 for t in TENANTS:
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
                     require(call(t,'custodian','audit')['head'],'audit after restart')

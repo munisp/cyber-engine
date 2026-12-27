@@ -555,12 +555,23 @@ class PreflightTests(unittest.TestCase):
             (['crash_recovery','checkpoint_tenants'],1),
             (['crash_recovery','stale_exit'],0)])
 
+    def test_signed_review_requires_real_denial_observations(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'signed_queue','interruptions',i,'reviewer_exit'],bad)
+            for provider in ('misp','opencti','wazuh','velero')
+            for i,bad in [(0,3),(1,None),(1,3.0),(1,0)]])
+        self.assert_evidence_rejected('stream',[
+            (['guarded_restarts',0,'reviewer_exit'],3),
+            (['guarded_restarts',1,'reviewer_exit'],False),
+            (['crash_recovery','reviewer_exit'],None),
+            (['crash_recovery','continuity','harbor'],'advanced')])
+
     def test_renewal_evidence_distinguishes_growth_from_idle_peers(self):
         self.assert_evidence_rejected('providers',[
             (['checks',provider,'signed_queue','interruptions',i,'continuity',tenant],bad)
             for provider in ('misp','opencti','velero','wazuh')
             for i,tenant,bad in [(0,'harbor','advanced'),(0,'summit','unchanged'),
-                                 (1,'harbor','initial'),(1,'summit','advanced')]])
+                                 (1,'harbor','initial'),(1,'harbor','advanced'),(1,'summit','reviewer_signed')]])
         self.assert_evidence_rejected('stream',[
             (['guarded_restarts',0,'continuity'],{}),
             (['guarded_restarts',1,'continuity','summit'],'unchanged'),

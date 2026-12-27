@@ -127,6 +127,7 @@
             },
             "history_rows": 0,
             "pending_preserved": true,
+            "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
           },
@@ -134,11 +135,12 @@
             "checkpoint_tenants": 2,
             "child_exit": 74,
             "continuity": {
-              "harbor": "advanced",
+              "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
             "history_rows": 1,
             "pending_preserved": true,
+            "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3
           }
@@ -294,6 +296,7 @@
             },
             "history_rows": 0,
             "pending_preserved": true,
+            "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
           },
@@ -301,11 +304,12 @@
             "checkpoint_tenants": 2,
             "child_exit": 74,
             "continuity": {
-              "harbor": "advanced",
+              "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
             "history_rows": 1,
             "pending_preserved": true,
+            "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3
           }
@@ -454,6 +458,7 @@
             },
             "history_rows": 0,
             "pending_preserved": true,
+            "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
           },
@@ -461,11 +466,12 @@
             "checkpoint_tenants": 2,
             "child_exit": 74,
             "continuity": {
-              "harbor": "advanced",
+              "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
             "history_rows": 1,
             "pending_preserved": true,
+            "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3
           }
@@ -616,6 +622,7 @@
             },
             "history_rows": 0,
             "pending_preserved": true,
+            "reviewer_exit": null,
             "server": "reserved",
             "stale_exit": null
           },
@@ -623,11 +630,12 @@
             "checkpoint_tenants": 2,
             "child_exit": 74,
             "continuity": {
-              "harbor": "advanced",
+              "harbor": "reviewer_signed",
               "summit": "unchanged"
             },
             "history_rows": 1,
             "pending_preserved": true,
+            "reviewer_exit": 3,
             "server": "committed",
             "stale_exit": 3
           }

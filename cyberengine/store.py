@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY,v INTEGER);
 
 def load(path):
     path = Path(path).resolve()
-    cfg = json.loads(path.read_text())
+    from legacy.defense import unique_keys
+    cfg = json.loads(path.read_text(), object_pairs_hook=unique_keys)
     cfg['_root'] = path.parent
     return cfg
 

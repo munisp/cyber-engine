@@ -8,7 +8,7 @@ import tempfile
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,Ed25519PublicKey
 
 from cyberengine.relay import read_file
-from cyberengine.checkpoints import advance,binding,confirm,review,seal
+from cyberengine.checkpoints import advance,approve,binding,confirm,review,seal
 from cyberengine.store import canonical,digest,load
 from legacy.defense import unique_keys
 
@@ -30,7 +30,7 @@ def save(path,doc):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('mode',choices=('seal','confirm','review','advance'))
+    p.add_argument('mode',choices=('seal','confirm','review','approve','advance'))
     p.add_argument('config',type=Path)
     p.add_argument('tenant')
     p.add_argument('key',type=Path)
@@ -38,12 +38,15 @@ def main():
     p.add_argument('--expected')
     p.add_argument('--reviewed')
     p.add_argument('--out',type=Path)
+    p.add_argument('--approval',type=Path)
     a=p.parse_args()
-    if a.mode=='advance':
+    if a.approval is not None and a.mode!='advance':
+        p.error('only advance accepts --approval')
+    if a.mode in ('approve','advance'):
         if not a.reviewed or not a.out:
             p.error('supply the reviewed digest and a new output path')
     elif a.reviewed is not None or a.out is not None:
-        p.error('only advance accepts --reviewed and --out')
+        p.error('only approve and advance accept --reviewed and --out')
     if a.mode=='seal' and a.expected is not None:
         p.error('use advance for a prior checkpoint')
     if a.mode!='seal' and not a.expected:
@@ -55,9 +58,16 @@ def main():
         print(save(a.receipt,doc))
         return
     doc=json.loads(read_file(a.receipt,4096),object_pairs_hook=unique_keys)
-    if a.mode=='advance':
+    if a.mode in ('approve','advance'):
         key=Ed25519PrivateKey.from_private_bytes(raw)
-        print(save(a.out,advance(cfg,a.tenant,doc,key,a.expected,a.reviewed)))
+        if a.mode=='approve':
+            result=approve(cfg,a.tenant,doc,key,a.expected,a.reviewed)
+        else:
+            proof=json.loads(read_file(a.approval,4096),object_pairs_hook=unique_keys) if a.approval else None
+            if a.approval and proof is None:
+                p.error('empty approval')
+            result=advance(cfg,a.tenant,doc,key,a.expected,a.reviewed,approval=proof)
+        print(save(a.out,result))
     else:
         action=review if a.mode=='review' else confirm
         print(json.dumps(action(cfg,a.tenant,doc,Ed25519PublicKey.from_public_bytes(raw),a.expected)))

@@ -231,7 +231,7 @@ group.initial.rebalance.delay.ms=0
     def checkpoints(self, previous):
         """Simulate review and signing by one lab operator, with pinned predecessors."""
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,Ed25519PublicKey
-        from cyberengine.checkpoints import advance,review,seal
+        from cyberengine.checkpoints import advance,approve,review,seal
         from cyberengine.relay import read_file
         from cyberengine.stage import write_private
         from cyberengine.store import digest,load
@@ -239,8 +239,11 @@ group.initial.rebalance.delay.ms=0
         cfg = load(self.path)
         if previous is None:
             require(not hasattr(self,'witnesses'),'missing prior checkpoint set')
+            self.review_policy = {}
+            self.reviewers = {t:Ed25519PrivateKey.generate() for t in cfg['tenants']}
             self.witnesses = {t:Ed25519PrivateKey.generate() for t in cfg['tenants']}
         else:
+            require(cfg['checkpoint_reviewers']==self.review_policy,'changed review policy')
             prior = {t:(pub,path,pin) for t,pub,path,pin in previous}
             require(len(previous)==len(prior) and prior.keys()==cfg['tenants'].keys()==self.witnesses.keys(),
                     'changed checkpoint set')
@@ -251,18 +254,23 @@ group.initial.rebalance.delay.ms=0
             public,receipt = folder/(t+'.pub'),folder/(t+'.receipt')
             if previous is None:
                 doc = seal(cfg,t,key)
+                self.review_policy[t] = dict(custodian=key.public_key().public_bytes_raw().hex(),
+                    reviewer=self.reviewers[t].public_key().public_bytes_raw().hex(),baseline=digest(doc))
                 continuity[t] = 'initial'
             else:
                 pub,path,pin = prior[t]
                 old = json.loads(read_file(path,4096),object_pairs_hook=unique_keys)
                 reader = Ed25519PublicKey.from_public_bytes(read_file(pub,32))
                 checked = review(cfg,t,old,reader,pin)
-                doc = advance(cfg,t,old,key,pin,checked['review_digest'])
+                reviewed = checked['review_digest']
+                approval = approve(cfg,t,old,self.reviewers[t],pin,reviewed) if checked['additional_rows'] else None
+                doc = advance(cfg,t,old,key,pin,reviewed,approval=approval)
                 if checked['additional_rows']:
                     body = doc['body']
                     require(body['previous']==pin and body['previous_seq']==old['body']['seq']
                             and body['seq']>body['previous_seq'],'lost checkpoint predecessor')
-                    continuity[t] = 'advanced'
+                    require(body['version']==3 and body['approval']==approval,'missing reviewer signature')
+                    continuity[t] = 'reviewer_signed'
                 else:
                     require(digest(doc)==pin,'unchanged tenant was re-signed')
                     continuity[t] = 'unchanged'
@@ -286,8 +294,21 @@ group.initial.rebalance.delay.ms=0
                 'expected a checkpoint refusal before serving')
         return result.returncode
 
+    def reject_changed_reviewer(self, checkpoints):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        original = self.path.read_bytes()
+        changed = json.loads(original)
+        replacement = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+        changed['checkpoint_reviewers']['harbor']['reviewer'] = replacement.hex()
+        try:
+            self.path.write_text(canonical(changed))
+            return self.reject_restart(checkpoints)
+        finally:
+            self.path.write_bytes(original)
+
     def engine(self, checkpoints=()):
-        self.path.write_text(canonical(self.cfg))
+        cfg = self.cfg | dict(checkpoint_reviewers=self.review_policy) if checkpoints else self.cfg
+        self.path.write_text(canonical(cfg))
         self.api = 'https://'+address()
         self.start('engine',self.engine_command(self.api,checkpoints),
                    PYTHONPATH=str(BASE)+os.pathsep+self.env.get('PYTHONPATH',''))

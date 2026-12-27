@@ -211,3 +211,55 @@ custody of the latest pins.
 The general service, resilience and browser reports remain historical.
 Wazuh manager and agent delivery, monitored host workloads and Velero
 controller recovery were outside these tests.
+
+### Separate reviewer signatures on checkpoint renewal
+
+The parent was `832d1189318dec74bfbcca48fcebad6f49b72adc`. The isolated
+stream run sent 400 batches over 120 seconds. Each tenant recovered 10,000
+events with its 200 signed sender records. Batch p95 was 55.94 ms and the
+slowest batch took 79.01 ms. The maximum time for a separate metrics read
+under load was 1,668.97 ms. These single-host timings include concurrent
+work and establish no service objective.
+
+Both tenants renewed twice. At the second clean restart and after forced
+termination the API rejected stale positions and a substituted reviewer
+key in separate attempts. Both refusals returned exit code 3. The stored
+signatures were checked again before serving. One operator controlled all
+disposable keys. Human independence, trusted clock enforcement and external
+retention of the latest digest remain unverified.
+
+The separate queue drill consumed nine of the first fifteen adverse reports
+per tenant before restart. Each tenant finished with 64 receipts. The
+financial recovery run reproduced the synthetic Nigeria, Ghana and Senegal
+results. A local PostgreSQL promotion preserved 32 receipts per tenant and
+took 243 ms by the drill's recovery measure. Kafka verified 36 records per
+tenant with two redeliveries each and measured 9,354 ms to write recovery.
+Neither exercise found missing or duplicate records. The local Keycloak
+rollover and monitor recovery checks passed.
+
+The Kubernetes exercise used only an isolated API server and etcd. Falco
+read an audit file with one alert and no workloads. The separate detection
+and framework checks reproduced the retained outputs. Ten public inputs
+matched the pinned hashes. Synthetic signals linked 60 of 61 mapped IDs
+across four domains. The remaining mapping provides context. The 55 D3FEND
+references identify candidates. Control effectiveness remains unassessed.
+
+Fresh MISP Core and Modules, OpenCTI, Wazuh Indexer and Velero CLI runs
+exercised 192 grant checks including repeated checks around reads.
+Each active queue resumed with one observation after a signed renewal.
+Each idle peer retained its original receipt. Each service drill rejected
+both stale positions and a substituted reviewer key before restart.
+MISP and Wazuh produced deliberate failures, OpenCTI produced a pass and
+Velero retained an unknown result for incomplete synthetic restore evidence.
+
+The combined general services report is historical. This environment had
+less scratch space and memory than the documented full lab. The targeted
+runs exclude Wazuh manager and agent delivery, host runtime monitoring,
+Velero controller recovery and cross-host failover. Independent review,
+operations and customer acceptance remain pending.
+
+The local Chromium and Keycloak exercise initially stopped at the assigned
+capability view while evidence hashes were stale. After the inventory was
+rebuilt, the complete browser exercise matched the retained report. The
+browser came from the Debian 13 package index verified against signed
+release metadata. No desktop, customer identity or external tenant was used.

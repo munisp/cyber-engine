@@ -365,10 +365,11 @@ def exercise(lab,home,service,control,asset,expected):
         require(pending()==(None,None),'receipt invented during recovery')
         stale_exit = lab.reject_restart(previous) if previous else None
         previous,continuity = lab.checkpoints(previous)
+        reviewer_exit = lab.reject_changed_reviewer(previous) if stale_exit else None
         checked = lab.engine(previous)
         interruptions.append(dict(child_exit=crash.returncode,server=mark['status'],history_rows=count,
                                   pending_preserved=True,checkpoint_tenants=checked,stale_exit=stale_exit,
-                                  continuity=continuity))
+                                  reviewer_exit=reviewer_exit,continuity=continuity))
         if status=='reserved':
             check_damage('lost_reservation','DELETE FROM delivery WHERE seq=1',interrupted=True)
         else:
