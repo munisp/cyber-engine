@@ -45,6 +45,7 @@ def create_streams(names,connect,create):
 
 
 def exercise(lab):
+    from scripts.broker_recovery import Recovery
     from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException,KafkaError
     from confluent_kafka.admin import AdminClient,NewTopic
     brokers={}
@@ -151,7 +152,9 @@ group.initial.rebalance.delay.ms=0
                 expected[t].append(item)
                 scheduled.append((topic,n))
         require(producer.flush(35)==0 and sorted(delivered)==sorted(scheduled),'missing broker acknowledgement')
+    recovery=Recovery(lab,settings,admin,cluster,topics,keys)
     publish()
+    recovery.drain(expected,0)
     started=monotonic()
     # Terminate only the disposable child that holds both partition leaders.
     lab.jobs['broker-1'].kill()
@@ -160,10 +163,13 @@ group.initial.rebalance.delay.ms=0
     stages.append('leader_loss')
     publish()
     elapsed=round((monotonic()-started)*1000)
+    recovery.promote()
+    recovery.drain(expected,1)
     start(1)
     wait(lambda:healthy({1,2,3}),'rejoin and replica catch-up',60)
     stages.append('rejoined')
     publish()
+    recovery.drain(expected,2)
     result={}
     for t,topic in topics.items():
         client=Consumer(settings|{'group.id':'verify-'+t,'enable.auto.commit':False})
@@ -187,5 +193,5 @@ group.initial.rebalance.delay.ms=0
                            duplicates=0,wrong_binding='denied')
         finally:
             client.close()
-    return dict(brokers=3,topic_setup_attempts=attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
+    return dict(inbox=recovery.report(),brokers=3,topic_setup_attempts=attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
                 tenants=result,write_recovery_ms=elapsed)

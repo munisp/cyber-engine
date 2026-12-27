@@ -240,6 +240,13 @@ test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_ho
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
+test_damaged_prefix_or_missing_reference_blocks_resume (tests.test_inbox.SignedPositions.test_damaged_prefix_or_missing_reference_blocks_resume) ... ok
+test_known_signature_at_wrong_position_or_key_is_rejected (tests.test_inbox.SignedPositions.test_known_signature_at_wrong_position_or_key_is_rejected) ... ok
+test_mutable_or_unbounded_sender_history_is_rejected (tests.test_inbox.SignedPositions.test_mutable_or_unbounded_sender_history_is_rejected) ... ok
+test_preflight_rejects_partial_recovery_and_swapped_positions (tests.test_inbox.SignedPositions.test_preflight_rejects_partial_recovery_and_swapped_positions) ... ok
+test_saved_history_is_bound_to_topic_generation_cluster_and_tenant (tests.test_inbox.SignedPositions.test_saved_history_is_bound_to_topic_generation_cluster_and_tenant) ... ok
+test_signed_records_match_exact_sender_order (tests.test_inbox.SignedPositions.test_signed_records_match_exact_sender_order) ... ok
+test_topic_uuid_uses_signed_bits_and_urlsafe_alphabet (tests.test_inbox.SignedPositions.test_topic_uuid_uses_signed_bits_and_urlsafe_alphabet) ... ok
 test_only_exact_local_endpoint_before_credential_access (tests.test_indexer_access.IndexerIsolation.test_only_exact_local_endpoint_before_credential_access) ... ok
 test_record_must_match_tenant_agent_and_check (tests.test_indexer_access.IndexerIsolation.test_record_must_match_tenant_agent_and_check) ... ok
 test_roles_have_one_index_and_one_action (tests.test_indexer_access.IndexerIsolation.test_roles_have_one_index_and_one_action) ... ok
@@ -525,6 +532,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 525 tests in 92.824s
+Ran 532 tests in 135.214s
 
 OK

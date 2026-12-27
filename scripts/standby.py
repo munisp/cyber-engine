@@ -9,7 +9,7 @@ from scripts.delivery import setup
 from scripts.lab import HOST,port,require,wait
 
 
-def exercise(lab):
+def pair(lab):
     root=lab.root
     lab.pg=dict(host=HOST,port=port(),user='engine_owner',dbname='postgres',
                 password=secrets.token_hex(32),connect_timeout=5)
@@ -44,6 +44,17 @@ def exercise(lab):
         db.execute('SELECT pg_reload_conf()')
         wait(lambda:db.execute("SELECT state,sync_state FROM pg_stat_replication WHERE application_name='mirror'").fetchall()
              ==[('streaming','sync')],'synchronous standby',30)
+    return roles,standby
+
+
+def promote(lab):
+    lab.run(['pg_ctl','stop','-D','primary','-m','immediate','-w','-t','20'])
+    require(lab.jobs['primary'].wait(5) is not None,'unfenced primary')
+    lab.run(['pg_ctl','promote','-D','standby','-w','-t','30'])
+
+
+def exercise(lab):
+    roles,standby=pair(lab)
     expected={t:[receipt(t,dict(id=digest([t,i]),p=1,created=now())) for i in range(32)] for t in TENANTS}
     for t,items in expected.items():
         with psycopg.connect(**roles[t]) as db:
@@ -54,9 +65,7 @@ def exercise(lab):
             require(db.execute('SELECT pg_is_in_recovery()').fetchone()==(True,),'standby mode')
             require(all(load_receipt(db,t,item['ref'])==item for item in items),'remote apply')
     started=monotonic()
-    lab.run(['pg_ctl','stop','-D','primary','-m','immediate','-w','-t','20'])
-    require(lab.jobs['primary'].wait(5) is not None,'unfenced primary')
-    lab.run(['pg_ctl','promote','-D','standby','-w','-t','30'])
+    promote(lab)
     results={}
     for t,items in expected.items():
         other,=[name for name in TENANTS if name!=t]

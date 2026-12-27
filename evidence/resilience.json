@@ -2,6 +2,36 @@
   "customer_acceptance": "pending",
   "kafka": {
     "brokers": 3,
+    "inbox": {
+      "harbor": {
+        "changed_generation_denied": true,
+        "committed": 36,
+        "concurrent_first_delivery": true,
+        "gap_denied": true,
+        "peer_denied": true,
+        "redeliveries": 2,
+        "rollback_verified": true,
+        "start_positions": [
+          0,
+          7,
+          24
+        ]
+      },
+      "summit": {
+        "changed_generation_denied": true,
+        "committed": 36,
+        "concurrent_first_delivery": true,
+        "gap_denied": true,
+        "peer_denied": true,
+        "redeliveries": 2,
+        "rollback_verified": true,
+        "start_positions": [
+          0,
+          10,
+          24
+        ]
+      }
+    },
     "leader_loss": true,
     "minimum_in_sync": 2,
     "replicas_after_rejoin": 3,
@@ -31,7 +61,7 @@
       "leader_loss",
       "rejoined"
     ],
-    "write_recovery_ms": 15028
+    "write_recovery_ms": 11057
   },
   "keycloak": {
     "current": 200,
@@ -49,7 +79,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 324,
+    "recovery_ms": 278,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

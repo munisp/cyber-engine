@@ -91,3 +91,22 @@ register were refreshed. The separate Kubernetes audit-file, detection and
 framework checks reproduced their existing aggregates. The other service,
 resilience, stream, custody, financial and browser measurements are historical.
 No exercise measures customer acceptance or independent control effectiveness.
+
+### Coupled broker and database recovery
+
+The change from `92ee540cd7c8e7465ed65a70f74f68fe1ec73848` adds an
+[interrupted delivery exercise](resilience.md#resuming-kafka-delivery-after-postgresql-promotion)
+to the native resilience suite. This run used a subset of the general
+distribution manifest, including Kafka 4.0.0, PostgreSQL 17.12, pgAudit
+17.1 and Keycloak 26.4.7. Downloads were checked against the repository
+hashes before extraction. All test identities and records were synthetic.
+PostgreSQL ran two separate primary and standby pairs in succession.
+The standalone promotion time excludes Kafka recovery. The broker write
+measurement excludes database promotion and catch-up.
+
+The resilience, stream, loopback and regression records and acceptance
+table were refreshed. The standalone detection environment reproduced
+the existing aggregate. Other measurements, including the four-provider
+and full service reports, remain historical. The two-tenant stream test
+measures the HTTPS API separately from Kafka. Its throughput does not
+describe the PostgreSQL inbox.

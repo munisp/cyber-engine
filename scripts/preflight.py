@@ -275,7 +275,7 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'brokers','topic_setup_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'inbox','brokers','topic_setup_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
     require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
     require(type(kafka['topic_setup_attempts']) is int and kafka['topic_setup_attempts'] in (1,2))
     require(kafka['verified_topology']==['initial','leader_loss','rejoined'])
@@ -291,6 +291,10 @@ def check_resilience(report):
         require(set(provider['tenants'])=={'harbor','summit'})
         for result in provider['tenants'].values():
             require(result==target and all(type(result[k]) is type(v) for k,v in target.items()))
+    exact(kafka['inbox'],{
+        t:dict(start_positions=[0,first,24],committed=36,redeliveries=2,rollback_verified=True,
+               concurrent_first_delivery=True,gap_denied=True,peer_denied=True,changed_generation_denied=True)
+        for t,first in [('harbor',7),('summit',10)]})
     kc=report['keycloak']
     require(kc==dict(issuer='local Keycloak re-import',new_before_pin=401,overlap=[200,200],
                      retired=401,current=200,other_tenant=403,disabled=403,human_mfa=False)

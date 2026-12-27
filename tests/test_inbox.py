@@ -1,0 +1,92 @@
+"""Independent position, signed delivery and recovery report checks."""
+from dataclasses import replace
+import json
+from pathlib import Path
+import secrets
+from types import SimpleNamespace
+import unittest
+
+from cyberengine.bridge import receipt, seal
+from cyberengine.inbox import Stream, decode, validate_prefix
+from cyberengine.store import digest
+from scripts.preflight import check_resilience
+
+
+class SignedPositions(unittest.TestCase):
+    def setUp(self):
+        self.route=Stream('harbor','c'*21+'A','g'*22)
+        self.key=secrets.token_bytes(32)
+        self.items=[receipt('harbor',dict(id=digest(n),p=1,created=20+n)) for n in range(3)]
+        self.manifest=tuple(map(digest,self.items))
+        self.rows=[('harbor',self.route.pin,i,x['ref'],x['priority'],x['created'])
+                   for i,x in enumerate(self.items)]
+
+    def read(self,n=0,**changes):
+        item=self.items[n]
+        parts=dict(topic=self.route.topic,partition=0,offset=n,error=None,
+                   key=item['ref'].encode(),value=seal(item,self.key))
+        message=SimpleNamespace(**{k:lambda v=v:v for k,v in (parts|changes).items()})
+        return decode(self.route,self.manifest,self.key,message)
+
+    def test_topic_uuid_uses_signed_bits_and_urlsafe_alphabet(self):
+        from cyberengine.inbox import topic_generation
+        self.assertEqual(topic_generation(-1,-1),'_'*21+'w')
+        self.assertEqual(topic_generation(1,2),'AAAAAAAAAAEAAAAAAAAAAg')
+        self.assertNotEqual(topic_generation(1,2),topic_generation(2,1))
+        for pair in ((0,0),(False,1),(-2**63-1,0),(2**63,3)):
+            with self.assertRaises(ValueError):
+                topic_generation(*pair)
+
+    def test_signed_records_match_exact_sender_order(self):
+        for i,item in enumerate(self.items):
+            self.assertEqual(self.read(i),(i,item))
+        for n in range(4):
+            self.assertEqual(validate_prefix(self.route,self.rows[:n],self.manifest),n)
+
+    def test_known_signature_at_wrong_position_or_key_is_rejected(self):
+        for changes in (dict(topic='receipts.summit'),dict(key=self.items[1]['ref'].encode()),
+                        dict(offset=1),dict(offset=-1),dict(offset=3),dict(offset=False),
+                        dict(partition=1),dict(partition=False),dict(error='unavailable'),
+                        dict(value=seal(self.items[0]|dict(priority=2),self.key)),
+                        dict(value=seal(self.items[0],secrets.token_bytes(32)))):
+            with self.subTest(fields=list(changes)),self.assertRaises(ValueError):
+                self.read(**changes)
+
+    def test_saved_history_is_bound_to_topic_generation_cluster_and_tenant(self):
+        for change in (dict(tenant='summit'),dict(cluster='D'*21+'Q'),dict(generation='E'*21+'g')):
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                validate_prefix(replace(self.route,**change),self.rows,self.manifest)
+        for change in (dict(tenant='other'),dict(cluster=''),dict(generation=None),
+                       dict(generation='A'*22),dict(cluster='*'*22)):
+            with self.assertRaises(ValueError):
+                replace(self.route,**change)
+
+    def test_damaged_prefix_or_missing_reference_blocks_resume(self):
+        for field,value in enumerate(('summit','0'*64,False,'a'*64,2,None)):
+            rows=[list(row) for row in self.rows]
+            rows[0][field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                validate_prefix(self.route,rows,self.manifest)
+        for rows in (self.rows[1:],self.rows[::-1],self.rows[:1]*2,self.rows+self.rows):
+            with self.assertRaises(ValueError):
+                validate_prefix(self.route,rows,self.manifest)
+
+    def test_mutable_or_unbounded_sender_history_is_rejected(self):
+        for manifest in (list(self.manifest),self.manifest*1400):
+            with self.assertRaises(ValueError):
+                validate_prefix(self.route,[],manifest)
+
+    def test_preflight_rejects_partial_recovery_and_swapped_positions(self):
+        for tenant in ('harbor','summit'):
+            for key,value in dict(start_positions=[0,24],committed=36.0,redeliveries=1,
+                                  peer_denied=1,concurrent_first_delivery=False,gap_denied=False,
+                                  rollback_verified=False,changed_generation_denied=False).items():
+                report=json.loads(Path('evidence/resilience.json').read_bytes())
+                report['kafka']['inbox'][tenant][key]=value
+                with self.subTest(tenant=tenant,key=key),self.assertRaises(ValueError):
+                    check_resilience(report)
+        report=json.loads(Path('evidence/resilience.json').read_bytes())
+        inbox=report['kafka']['inbox']
+        inbox['harbor'],inbox['summit']=inbox['summit'],inbox['harbor']
+        with self.assertRaises(ValueError):
+            check_resilience(report)

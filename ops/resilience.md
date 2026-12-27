@@ -17,6 +17,45 @@ The Kafka setup refuses pre-existing receipt topics on first contact. A lost bro
 
 PostgreSQL timing starts before the primary stop and includes promotion, all verification reads, replay and new writes. Kafka timing starts before leader termination and ends when all degraded writes have been acknowledged. Catch-up is verified separately. Both use a monotonic clock on one machine. These results do not set service objectives.
 
+## Resuming Kafka delivery after PostgreSQL promotion
+
+The Kafka drill opens a second disposable PostgreSQL pair. Its results are
+in `kafka.inbox`, separate from the standalone 32-receipt standby exercise.
+No broker or database outside the lab is used.
+
+| Phase | Kafka state | Database action | Expected committed positions (next offsets) |
+|---|---|---|---|
+| Initial | Three replicas, 12 records per tenant | Consume different prefixes and verify them on the synchronous replica | Harbor 7, Summit 10 |
+| Leader loss | Two replicas, 24 records per tenant | Stop the primary, confirm exit and promote the replica. Reconnect clients to the promoted port. | Both 24 |
+| Rejoin | Three replicas, 36 records per tenant | Reopen database connections and consumers. Reconcile each projection against the sender. | Both 36 |
+
+The sender keeps a separate ordered tuple of receipt digests for each tenant.
+The reader checks the cluster ID, topic UUID, partition, offset, broker key,
+authenticated receipt and sender commitment. It normalizes the topic UUID
+from the two signed 64-bit halves. The consumer uses explicit assignment and
+disables automatic Kafka offset storage and commits. PostgreSQL holds the
+resume position. Each new consumer deliberately re-reads the previous record
+when one exists. A replay must agree with the saved prefix and the sender.
+
+The tenant role can select and insert its own rows. Each transaction locks
+one tenant, checks its contiguous history, then writes the receipt and its
+position together. The first attempt at offset one must be rejected while
+zero is missing. Withholding permission for the position insert must roll
+back the receipt. After permission is granted, two connections race at
+offset zero. Only one may record a new delivery. Each phase must also reject
+a peer role, a cross-tenant position insert and a changed generation pin.
+The generation rejection uses an altered local pin without replacing a topic.
+
+The example assumes fresh single-partition topics beginning at zero and
+a trusted sender manifest in the same process. The reader rechecks up to
+4,096 positions on each write. It is a bounded recovery exercise. It cannot
+establish independent evidence custody, prevent whole-store rollback or
+guarantee continuity after sender loss, Kafka retention or another failure
+after promotion. No replacement standby is installed during this drill.
+Stop on a missing prefix, a different generation or a mismatched receipt.
+Preserve both stores and the sender manifest for review. Never reset a
+cursor or skip data to clear the error.
+
 ## Local source monitor
 
 Create a new private directory per tenant and source. Supply the local TLS certificate and a scoped analyst token from the [runbook](runbook.md). In the following example the monitor watches the inventory source without fetching events or making changes.
