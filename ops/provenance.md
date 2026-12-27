@@ -445,3 +445,68 @@ The local browser exercise reproduced the retained results for five
 synthetic accounts across 16 capabilities. It used the pinned Keycloak
 release and Chromium Headless Shell verified against the signed Debian
 package index. Release remains held and customer acceptance pending.
+
+### Per-request metrics evidence and Kafka metadata propagation
+
+Starting from [acb117c](https://github.com/munisp/cyber-engine/commit/acb117c1be6b12feab1d3558b36da92e34613fd4),
+the local HTTPS drills reconcile each metrics response with its own new
+tenant audit record. The summary retains counts and the five slowest
+durations per tenant. Review can reconstruct both tenant percentiles and
+the pooled percentile. The private ledger and request IDs are discarded.
+The summary alone cannot authenticate the original observations.
+
+For a separate read comparison, the earlier code created one synthetic
+Harbor ledger with 200 batches of 50 inventory events for app. Event age
+in seconds was the zero-based batch number modulo 60 at fixture creation.
+Eight pairs of fresh Python processes used the same ledger, reversing
+order each pair. Each process timed full verification followed by metrics
+in one read transaction with a monotonic clock. All 16 digests over the
+verified head and metrics agreed. Median verification time went from
+253.070 to 240.438 ms and median metrics time from 14.820 to 8.433 ms.
+Median combined time went from 267.979 to 250.995 ms. The host was shared
+with other staging work. These measurements exclude HTTP and scheduling.
+
+The first stream assertion expected both totals to stay at 10,000 after
+assessment. Summit's missing decision adds a review event. The revised
+check requires the exact event types in each ledger and compares the
+resulting counts and case states with each response.
+
+The initial Kafka run stopped on an unknown topic during description
+after creation. The recovery drill now counts bounded read attempts before
+the first write. Separate synthetic tests cover partial results, changing
+identities and exhaustion. They do not establish whether a live run
+needed a retry.
+
+The three-broker rerun took two topic setup rounds and three initial
+metadata reads. It verified 36 distinct receipts per tenant through
+leader loss and rejoin. Writes recovered in 10,752 ms. The separate
+PostgreSQL promotion exercise verified 32 committed receipts per tenant
+and new writes in 252 ms. Neither drill reported missing or duplicate
+records. These are single-host observations.
+
+The paced API run recovered all 20,000 inventory events after two clean
+restarts and one stop after acknowledgment. Over 120 seconds, 400
+batch requests had a pooled p95 of 102.05 ms. The subsequent 16 metrics
+responses matched eight new receipts per tenant. The longest took
+1,857.76 ms. Both cross-tenant requests and both revoked sessions were
+denied. The two signed assessments stayed distinct after recovery.
+Harbor passed and Summit remained unknown with a review case.
+
+The separate Keycloak and headless Chromium exercise reproduced the
+browser record for five synthetic accounts and 16 capabilities. The
+isolated Kubernetes API and Falco audit file produced one alert and ran
+zero workloads. The detection and reference exercises reproduced 60
+synthetic links across 61 mapped identifiers and 55 D3FEND references.
+One mapping supplied context only. Control effectiveness remains
+unassessed. The combined general services record is historical. This
+host lacks the documented 12 GiB each of scratch space and RAM and
+the specified Go toolchain. Customer acceptance is pending and the
+release remains held.
+
+The provider rerun reproduced 307 grant checks for four original
+observations. MISP Core and Wazuh Indexer returned the intended adverse
+synthetic results. OpenCTI passed. Velero remained unknown on the
+disposable Kubernetes API. The drill used Velero resources without a
+controller or restored data. Wazuh used no manager or host agent.
+Eight interrupted deliveries preserved pending state. Sixteen recovery
+attempts with missing or incorrectly pinned inputs were rejected.

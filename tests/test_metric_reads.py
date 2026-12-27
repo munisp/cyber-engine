@@ -130,3 +130,97 @@ class MetricReadTests(unittest.TestCase):
             db.execute("UPDATE audit SET actor='edited' WHERE seq=1")
         self.request('analyst','metrics',code=503)
         self.assertEqual(self.request('analyst','metrics',t='summit')['events'],0)
+
+    def test_nearest_rank_matches_independent_sort_at_boundaries(self):
+        from cyberengine.engine import metrics
+        from math import ceil
+        with txn(self.cfg,'harbor') as db:
+            lags=[]
+            size=0
+            for n in range(102):
+                if n in (0,1,2,18,19,20,21,39,40,41,99,100,101):
+                    result=metrics(db)
+                    self.assertEqual(result['events'],n)
+                    self.assertEqual(result['event_bytes'],size)
+                    self.assertEqual(result['p95_seconds'],sorted(lags)[ceil(n*.95)-1] if n else None)
+                lag=(n*29)%43-7
+                body='x'*(1+n%13)
+                db.execute('INSERT INTO event(uid,at,received,body) VALUES(?,?,?,?)',
+                           (str(n),100,100+lag,body))
+                size+=len(body)
+                lags.append(max(0,lag))
+
+    def test_event_hash_and_canonical_form_remain_mandatory(self):
+        import hashlib,json
+        self.emit(base.ev('inventory'))
+        with txn(self.cfg,'harbor') as db:
+            body,tag=db.execute('SELECT body,hash FROM event').fetchone()
+            self.assertEqual(tag,hashlib.sha256(body.encode()).hexdigest())
+            pretty=json.dumps(json.loads(body),indent=1)
+            for raw,signature in [(body,'0'*64),(pretty,tag),
+                                  (pretty,hashlib.sha256(pretty.encode()).hexdigest())]:
+                db.execute('UPDATE event SET body=?,hash=?',(raw,signature))
+                with self.assertRaisesRegex(ValueError,'event integrity'):
+                    verify(db,self.cfg,'harbor')
+            db.execute('UPDATE event SET body=?,hash=?',(body,tag))
+            verify(db,self.cfg,'harbor')
+
+    def paired_samples(self):
+        from scripts.metric_evidence import TENANTS,position,measure
+        positions={t:position(self.cfg,t) for t in TENANTS}
+        samples=[]
+        for t in TENANTS:
+            for _ in range(2):
+                # TestClient executes in process and ignores the network timeout.
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.filterwarnings('ignore',message="You should not use the 'timeout' argument with the TestClient.*")
+                    data,row=measure(self.c,'',t,self.token('analyst',t))
+                self.assertEqual(data['events'],0)
+                samples.append(row)
+        return positions,samples
+
+    def test_identical_responses_have_separate_request_receipts(self):
+        from scripts.metric_evidence import reconcile
+        positions,samples=self.paired_samples()
+        self.assertEqual(reconcile(self.cfg,positions,samples[::-1],2),dict(harbor=2,summit=2))
+        self.assertEqual(len(set(r[2] for r in samples)),4)
+        for a,b in [(0,1),(0,2)]:
+            changed=samples.copy()
+            for i,j in ((a,b),(b,a)):
+                t,tag,ref,ms=samples[i]
+                changed[i]=(t,samples[j][1],ref,ms)
+            with self.assertRaises(RuntimeError):
+                reconcile(self.cfg,positions,changed,2)
+
+    def test_sample_verification_rejects_reuse_gaps_and_extra_reads(self):
+        from scripts.metric_evidence import reconcile
+        positions,samples=self.paired_samples()
+        for rows in [samples[1:],samples[1:]+[samples[1]]]:
+            with self.assertRaises(RuntimeError):
+                reconcile(self.cfg,positions,rows,2)
+        self.request('analyst','metrics')
+        with self.assertRaises(RuntimeError):
+            reconcile(self.cfg,positions,samples,2)
+
+    def test_metrics_compare_the_exact_verified_prefix(self):
+        from scripts.metric_evidence import reconcile
+        self.request('analyst','metrics')
+        positions,samples=self.paired_samples()
+        count,_=positions['harbor']
+        positions['harbor']=(count,'0'*64)
+        with self.assertRaisesRegex(RuntimeError,'prefix changed'):
+            reconcile(self.cfg,positions,samples,2)
+
+    def test_latency_tail_reconstructs_pooled_and_tenant_percentiles(self):
+        from scripts.metric_evidence import summarize
+        checked=dict(harbor=40,summit=40)
+        samples=[('harbor' if i<=40 else 'summit',None,None,float(i)) for i in range(1,81)]
+        stats=summarize(samples,checked)
+        self.assertEqual(stats['p95_ms'],76.0)
+        self.assertEqual(stats['tenants']['harbor']['p95_ms'],38.0)
+        self.assertEqual(stats['tenants']['summit']['p95_ms'],78.0)
+        for invalid in [float('nan'),float('inf'),-1.,True]:
+            samples[0]=('harbor',None,None,invalid)
+            with self.assertRaises(RuntimeError):
+                summarize(samples,checked)

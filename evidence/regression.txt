@@ -277,6 +277,7 @@ test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hol
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
+test_sample_receipts_and_pooled_rank_survive_rehash (tests.test_hold.PreflightTests.test_sample_receipts_and_pooled_rank_survive_rehash) ... ok
 test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightTests.test_signed_review_requires_real_denial_observations) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
@@ -319,10 +320,16 @@ test_projection (tests.test_integrations.Receipts.test_projection) ... ok
 test_sbom_file_is_not_a_versioned_dependency (tests.test_integrations.Receipts.test_sbom_file_is_not_a_versioned_dependency) ... ok
 test_changed_role_in_queue_is_not_grandfathered (tests.test_metric_reads.MetricReadTests.test_changed_role_in_queue_is_not_grandfathered) ... ok
 test_commit_failure_never_returns_an_unwitnessed_read (tests.test_metric_reads.MetricReadTests.test_commit_failure_never_returns_an_unwitnessed_read) ... ok
+test_event_hash_and_canonical_form_remain_mandatory (tests.test_metric_reads.MetricReadTests.test_event_hash_and_canonical_form_remain_mandatory) ... ok
+test_identical_responses_have_separate_request_receipts (tests.test_metric_reads.MetricReadTests.test_identical_responses_have_separate_request_receipts) ... ok
+test_latency_tail_reconstructs_pooled_and_tenant_percentiles (tests.test_metric_reads.MetricReadTests.test_latency_tail_reconstructs_pooled_and_tenant_percentiles) ... ok
 test_logout_expiry_and_wrong_tenant_deny_only_the_affected_callers (tests.test_metric_reads.MetricReadTests.test_logout_expiry_and_wrong_tenant_deny_only_the_affected_callers) ... ok
+test_metrics_compare_the_exact_verified_prefix (tests.test_metric_reads.MetricReadTests.test_metrics_compare_the_exact_verified_prefix) ... ok
 test_mixed_roles_receive_only_their_own_receipt (tests.test_metric_reads.MetricReadTests.test_mixed_roles_receive_only_their_own_receipt) ... ok
+test_nearest_rank_matches_independent_sort_at_boundaries (tests.test_metric_reads.MetricReadTests.test_nearest_rank_matches_independent_sort_at_boundaries) ... ok
 test_new_transaction_detects_interior_audit_edit_without_head_change (tests.test_metric_reads.MetricReadTests.test_new_transaction_detects_interior_audit_edit_without_head_change) ... ok
 test_overlapping_reads_are_bounded_and_individually_witnessed (tests.test_metric_reads.MetricReadTests.test_overlapping_reads_are_bounded_and_individually_witnessed) ... ok
+test_sample_verification_rejects_reuse_gaps_and_extra_reads (tests.test_metric_reads.MetricReadTests.test_sample_verification_rejects_reuse_gaps_and_extra_reads) ... ok
 test_expiry_and_generic_errors_cannot_count_as_revocation (tests.test_misp_reader.MispReaderTests.test_expiry_and_generic_errors_cannot_count_as_revocation) ... ok
 test_module_receives_only_import_fields_and_returns_one_matching_result (tests.test_misp_reader.MispReaderTests.test_module_receives_only_import_fields_and_returns_one_matching_result) ... ok
 test_only_the_selected_private_fixture_can_reach_import (tests.test_misp_reader.MispReaderTests.test_only_the_selected_private_fixture_can_reach_import) ... ok
@@ -438,10 +445,12 @@ test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_o
 test_service_overclaims_and_incomplete_runs (tests.test_resilience.Operations.test_service_overclaims_and_incomplete_runs) ... ok
 test_signer_and_reviewed_file_set (tests.test_resilience.Operations.test_signer_and_reviewed_file_set) ... ok
 test_all_eight_synthetic_reviews_and_withdrawal (tests.test_resilience.Reviews.test_all_eight_synthetic_reviews_and_withdrawal) ... ok
+test_limit_metadata_reads_and_propagate_permanent_failure (tests.test_resilience.TopologyContracts.test_limit_metadata_reads_and_propagate_permanent_failure) ... ok
 test_partition_geometry_survives_leader_change (tests.test_resilience.TopologyContracts.test_partition_geometry_survives_leader_change) ... ok
 test_registration_requires_the_original_cluster_and_bound_endpoints (tests.test_resilience.TopologyContracts.test_registration_requires_the_original_cluster_and_bound_endpoints) ... ok
 test_setup_never_adopts_existing_topics_or_retries_permanent_errors (tests.test_resilience.TopologyContracts.test_setup_never_adopts_existing_topics_or_retries_permanent_errors) ... ok
 test_topic_setup_after_ambiguous_ack_uses_only_missing_names (tests.test_resilience.TopologyContracts.test_topic_setup_after_ambiguous_ack_uses_only_missing_names) ... ok
+test_wait_for_same_snapshot_and_keep_partial_identities (tests.test_resilience.TopologyContracts.test_wait_for_same_snapshot_and_keep_partial_identities) ... ok
 test_full_history_is_checked_even_when_signed_tag_survives (tests.test_restart.GuardedRestart.test_full_history_is_checked_even_when_signed_tag_survives) ... ok
 test_missing_database_cannot_trigger_fresh_bootstrap (tests.test_restart.GuardedRestart.test_missing_database_cannot_trigger_fresh_bootstrap) ... ok
 test_receipt_encoding_scope_and_signature_checked_before_start (tests.test_restart.GuardedRestart.test_receipt_encoding_scope_and_signature_checked_before_start) ... ok
@@ -594,6 +603,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 594 tests in 107.340s
+Ran 603 tests in 132.450s
 
 OK

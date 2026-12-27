@@ -1,7 +1,7 @@
 """Three disposable Kafka brokers. Recover two authenticated tenant streams after leader loss."""
 from concurrent.futures import ThreadPoolExecutor
 import secrets
-from time import monotonic
+from time import monotonic,sleep
 from cyberengine.bridge import TENANTS,receipt,seal,unpack
 from cyberengine.store import digest,now
 from scripts.lab import address,require,wait
@@ -22,6 +22,22 @@ def partition_ready(topic,expected,leader):
             len(p.replicas)==3 and set(p.replicas)=={1,2,3} and
             len(p.isrs)==len(expected) and set(p.isrs)==expected and
             (leader is None or p.leader==leader))
+
+
+def initial_descriptions(topics,read,pause=sleep):
+    """Allow propagation only before the first write. Pin every observed identity."""
+    pinned={}
+    for attempt in range(1,5):
+        current=read()
+        require(current.keys()<=topics.keys(),'unknown receipt stream')
+        for tenant,stream in current.items():
+            require(pinned.setdefault(tenant,stream)==stream,'topic changed during startup')
+        # Never combine partial responses into a successful snapshot.
+        if current.keys()==topics.keys():
+            return current,attempt
+        if attempt<4:
+            pause(0.25*2**(attempt-1))
+    raise RuntimeError('incomplete initial topic metadata')
 
 
 class BrokerLost(RuntimeError):
@@ -193,5 +209,6 @@ group.initial.rebalance.delay.ms=0
                            duplicates=0,wrong_binding='denied')
         finally:
             client.close()
-    return dict(inbox=recovery.report(),brokers=3,topic_setup_attempts=attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
+    return dict(inbox=recovery.report(),brokers=3,topic_setup_attempts=attempts,
+                initial_metadata_attempts=recovery.metadata_attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
                 tenants=result,write_recovery_ms=elapsed)

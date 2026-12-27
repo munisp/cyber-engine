@@ -21,6 +21,7 @@ from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
+from scripts import metric_evidence
 
 TENANTS = ('harbor','summit')
 SIZE = 50
@@ -179,13 +180,21 @@ def loaded_metrics(lab,tokens):
     cfg=load(lab.path)
     jobs=[]
     heads={}
+    expected_counts={}
     for tenant in TENANTS:
+        # Only the unknown result creates an assessment event for review.
+        kinds={'inventory':SIZE*ROUNDS}
+        if tenant=='summit':
+            kinds['assessment_gap']=1
+        with txn(cfg,tenant,False) as db:
+            require(dict(db.execute('SELECT kind,count(*) FROM event GROUP BY kind'))==kinds,
+                    'unexpected post-assessment events')
+        expected_counts[tenant]=sum(kinds.values())
         retired=issue(lab.path,tenant,'analyst')
         url=lab.api+'/v1/'+tenant
         denied=lab.client.post(url+'/logout',headers={'Authorization':'Bearer '+retired},json={})
         require(denied.status_code==200,'revoke metrics session')
-        with txn(cfg,tenant,False) as db:
-            heads[tenant]=db.execute('SELECT max(seq) FROM audit').fetchone()[0]
+        heads[tenant]=metric_evidence.position(cfg,tenant)
         peer=next(t for t in TENANTS if t!=tenant)
         jobs.extend([(tenant,retired,401),(tenant,tokens[peer,'analyst'],403)])
     for _ in range(8):
@@ -193,32 +202,20 @@ def loaded_metrics(lab,tokens):
 
     def request(job):
         t,token,status=job
-        start=time.monotonic()
+        if status==200:
+            data,sample=metric_evidence.measure(lab.client,lab.api,t,token)
+            require(data['events']==expected_counts[t] and data['by_state']==({'open':1} if t=='summit' else {}),
+                    'metrics crossed tenants')
+            return sample
         reply=lab.client.get(lab.api+'/v1/'+t+'/metrics',
                              headers={'Authorization':'Bearer '+token},timeout=30)
-        elapsed=(time.monotonic()-start)*1000
         require(reply.status_code==status,'loaded metrics access')
-        if status!=200:
-            require('audit_tag' not in reply.json() and 'data' not in reply.json(),'denial leaked data')
-            return None
-        result=reply.json()
-        data=result['data']
-        require(result['tenant']==t and data['by_state']==({'open':1} if t=='summit' else {}),
-                'metrics crossed tenants')
-        return t,result['audit_tag'],digest([{},None,data]),elapsed
+        require('audit_tag' not in reply.json() and 'data' not in reply.json(),'denial leaked data')
+        return None
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         reads=[r for r in pool.map(request,jobs) if r]
-    require(len(set(r[1] for r in reads))==len(reads)==16,'missing or reused receipt')
-    checked={}
-    for tenant in TENANTS:
-        with txn(cfg,tenant,False) as db:
-            verify(db,cfg,tenant)
-            actual=sorted(tuple(r) for r in db.execute(
-                "SELECT actor,tag,ref FROM audit WHERE seq>? AND verb='metrics'",(heads[tenant],)))
-            expected=sorted((t+'-analyst',tag,ref) for t,tag,ref,_ in reads if t==tenant)
-            require(actual==expected and len(actual)==8,'metrics receipt mismatch')
-            checked[tenant]=len(actual)
+    checked=metric_evidence.reconcile(cfg,heads,reads,8)
     return dict(verified_receipts=checked,revoked_denials=2,cross_tenant_denials=2,
                 concurrency=8,max_ms=round(max(r[3] for r in reads),2))
 

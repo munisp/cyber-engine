@@ -312,8 +312,9 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'inbox','brokers','topic_setup_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'inbox','brokers','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
     require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
+    require(type(kafka['initial_metadata_attempts']) is int and kafka['initial_metadata_attempts'] in range(1,5))
     require(type(kafka['topic_setup_attempts']) is int and kafka['topic_setup_attempts'] in (1,2))
     require(kafka['verified_topology']==['initial','leader_loss','rejoined'])
     require(kafka['leader_loss'] is True and kafka['brokers']==kafka['replicas_after_rejoin']==3 and
@@ -435,6 +436,18 @@ def inspect(files):
             stale_replay=409,other_tenant='unreviewed',release='held'))
     recovery=loop['business_recovery'].copy()
     reads=loop['sampled_reads'].copy()
+    groups=reads.pop('tenants',None)
+    require(type(groups) is dict and set(groups)=={'harbor','summit'})
+    combined=[]
+    for group in groups.values():
+        require(type(group) is dict)
+        tail=group.get('slowest_ms')
+        require(type(tail) is list and len(tail)==5 and
+                all(type(v) is float and math.isfinite(v) and v>0 for v in tail)
+                and tail==sorted(tail,reverse=True))
+        exact(group,dict(verified_receipts=40,slowest_ms=tail,p95_ms=tail[2]))
+        combined.extend(tail)
+    require(reads.get('p95_ms')==sorted(combined,reverse=True)[4])
     for duration in (recovery.pop('restore_seconds'),reads.pop('p95_ms')):
         require(type(duration) is float and math.isfinite(duration) and duration>0)
     exact(recovery,dict(lost_committed_rows=0,totals=dict(STN=[1,990],USD=[2,2480]),

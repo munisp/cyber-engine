@@ -115,6 +115,8 @@ class Operations(unittest.TestCase):
         baseline=json.loads(Path('evidence/resilience.json').read_bytes())
         check_resilience(baseline)
         for area,key,value in [('kafka','leader_loss',False),('postgres','recovery_ms',True),
+                               ('kafka','initial_metadata_attempts',0),('kafka','initial_metadata_attempts',5),
+                               ('kafka','initial_metadata_attempts',True),('kafka','initial_metadata_attempts',1.0),
                                ('kafka','topic_setup_attempts',0),('kafka','topic_setup_attempts',3),
                                ('kafka','topic_setup_attempts',True),('kafka','topic_setup_attempts',1.0),
                                ('kafka','verified_topology',['initial','rejoined']),
@@ -141,6 +143,33 @@ class Operations(unittest.TestCase):
 
 class TopologyContracts(unittest.TestCase):
     """Metadata shapes only. The native recovery drill supplies live Kafka evidence."""
+
+    def test_wait_for_same_snapshot_and_keep_partial_identities(self):
+        from scripts.quorum import initial_descriptions
+        topics={'harbor':'a','summit':'b'}
+        complete={'harbor':'h1','summit':'s1'}
+        reads=iter([{'harbor':'h1'},{'summit':'s1'},complete])
+        delays=[]
+        self.assertEqual(initial_descriptions(topics,reads.__next__,delays.append),(complete,3))
+        self.assertEqual(delays,[0.25,0.5])
+        for changed in (complete|{'harbor':'h2'},complete|{'other':'x'}):
+            reads=iter([{'harbor':'h1'},{'summit':'s1'},changed,complete])
+            with self.assertRaises(RuntimeError):
+                initial_descriptions(topics,reads.__next__,lambda _:None)
+            self.assertEqual(next(reads),complete)
+
+    def test_limit_metadata_reads_and_propagate_permanent_failure(self):
+        from scripts.quorum import initial_descriptions
+        delays=[]
+        reads=iter([{}]*4+[{'tenant':'late'}])
+        with self.assertRaisesRegex(RuntimeError,'incomplete'):
+            initial_descriptions({'tenant':'topic'},reads.__next__,delays.append)
+        self.assertEqual(delays,[0.25,0.5,1])
+        self.assertEqual(next(reads),{'tenant':'late'})
+        def denied():
+            raise PermissionError
+        with self.assertRaises(PermissionError):
+            initial_descriptions({'tenant':'topic'},denied,self.fail)
 
     def test_topic_setup_after_ambiguous_ack_uses_only_missing_names(self):
         from types import SimpleNamespace as Row

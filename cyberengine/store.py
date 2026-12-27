@@ -7,8 +7,12 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 def canonical(x):
     return json.dumps(x, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
+def digest_canonical(text):
+    """Hash JSON already produced or byte-checked by canonical()."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
 def digest(x):
-    return hashlib.sha256(canonical(x).encode()).hexdigest()
+    return digest_canonical(canonical(x))
 
 def now():
     return int(time.time())
@@ -368,11 +372,12 @@ def verify(db, cfg, t, *, workflow_only=False):
     referenced = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessment'").fetchone():
         for identifier,plan,stamp,generation,results in db.execute('SELECT * FROM assessment'):
-            receipt = digest([identifier,stamp,json.loads(results)])
+            items = json.loads(results)
+            receipt = digest([identifier,stamp,items])
             if digest([t,plan,generation])!=identifier or receipt not in signed_runs:
                 raise ValueError('assessment history integrity')
             signed_runs.remove(receipt)
-            for item in json.loads(results):
+            for item in items:
                 if item.get('incident') is not None:
                     case_seen = True
                 if 'report_ref' in item:
@@ -422,7 +427,7 @@ def verify(db, cfg, t, *, workflow_only=False):
         e = json.loads(body)
         witness = digest([source,kind,e,received])
         if ((uid,at,asset,principal)!=(e['uid'],e['at'],e['asset'],e['principal'])
-                or canonical(e)!=body or digest(e)!=tag or witness not in signed_events):
+                or canonical(e)!=body or digest_canonical(body)!=tag or witness not in signed_events):
             raise ValueError('event integrity')
         signed_events.remove(witness)
     if signed_events:

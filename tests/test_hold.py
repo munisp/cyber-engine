@@ -733,6 +733,15 @@ class PreflightTests(unittest.TestCase):
             (['assessments','overview','compliant'],True),
             (['assessments','profiles'],['access-policy']*19)])
 
+    def test_sample_receipts_and_pooled_rank_survive_rehash(self):
+        path=['sampled_reads']
+        self.assert_evidence_rejected('loopback',[
+            (path+['tenants',t,k],v) for t in ('harbor','summit') for k,v in (
+                ('verified_receipts',40.0),('verified_receipts',39),('p95_ms',-1.0),
+                ('slowest_ms',[4.,3.,2.,1.]),('slowest_ms',[1.,3.,2.,4.,5.]),
+                ('slowest_ms',[5.,4.,3.,2.,True]))]+[
+            (path+['p95_ms'],1e90),(path+['tenants'],{})])
+
     def test_incomplete_loopback_or_recovery_claims_fail_review(self):
         self.assert_evidence_rejected('loopback',[
             (['live_vendor_services'],False),(['sampled_reads','completed'],0),

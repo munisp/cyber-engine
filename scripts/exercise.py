@@ -17,6 +17,7 @@ from tests.test_assessment import fixtures
 from tests.test_exports import exports
 from tests.test_posture import extracts
 from scripts.dashboard import render
+from scripts import metric_evidence
 from scripts import anchor,review_packet
 from scripts.onboarding_exercise import exercise as onboarding
 from scripts.signed_intake import deliver as signed_delivery
@@ -397,23 +398,24 @@ def run(root):
         require(proof['unanchored']>0,'signed prefix after new events')
         custody=dict(local_packets=len(packets),rejected_packets=denials,distinct_keys_required=True,
                      audit_prefix_checked=True,independent_custody=False,production_approved=False)
-        timings = []
+        positions={t:metric_evidence.position(cfg,t) for t in metric_evidence.TENANTS}
+        analyst={t:token('analyst',t) for t in positions}
 
         def call(i):
-            start = time.perf_counter()
             t = 'summit' if i % 2 else 'harbor'
-            answer = api('analyst', 'metrics', t=t)
-            require((answer['events'] == 1) == (t == 'summit'), 'wrong scope')
-            return round((time.perf_counter() - start) * 1000, 2)
+            answer,sample=metric_evidence.measure(client,base,t,analyst[t])
+            require(answer['events']==(1 if t=='summit' else 35),'wrong scope')
+            return sample
         with ThreadPoolExecutor(8) as pool:
-            timings = list(pool.map(call, range(80)))
+            read_samples=list(pool.map(call,range(80)))
+        checked=metric_evidence.reconcile(cfg,positions,read_samples,40)
         readiness=api('owner','readiness')
         require(readiness['scope_version']==digest(scope),'scope differs from local tenant policy')
         return dict(custody=custody,stakeholders=membership,release_review=review_summary,assessments=summary,environment='isolated TLS loopback',tenants=2,local_integrations=['filesystem changes','package inventory','API','SQLite backup','TLS policy contract fixture'],
            synthetic_profiles=sorted(payloads),live_vendor_services=[],paired_rules=4,metrics=api('analyst','metrics'),capabilities=len(NAMES),
            policy='test decision, approved local effect, replay, rollback, verified close',
            workflow=workflow,recovery=recovered,business_recovery=reconcile(root/'business',scope),readiness=readiness,
-           sampled_reads={'concurrency':8,'completed':len(timings),'p95_ms':sorted(timings)[75],'errors':0})
+           sampled_reads=metric_evidence.summarize(read_samples,checked))
     finally:
         client.close()
         proc.terminate()

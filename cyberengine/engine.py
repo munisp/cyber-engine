@@ -3,7 +3,7 @@ from collections import Counter
 from fastapi import HTTPException
 from .catalog import RULES, PAIRS, ATTESTATIONS, CLEARANCES
 from .assurance import supplier_active
-from .store import now, digest, canonical, rows, audit, record_sources
+from .store import now, digest, digest_canonical, canonical, rows, audit, record_sources
 
 def check(condition, code=422):
     if not condition:
@@ -107,7 +107,8 @@ def ingest(db, cfg, t, who, source, batch, kev):
         check(not db.execute('SELECT 1 FROM event WHERE uid=?', (e['uid'],)).fetchone(), 409)
         k, p = classify(e, scope, kev)
         delay = max(delay, stamp - e['at'])
-        db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)', (e['uid'], e['at'], e['asset'], e['principal'], k, source, stamp, canonical(e), digest(e)))
+        body = canonical(e)
+        db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)', (e['uid'], e['at'], e['asset'], e['principal'], k, source, stamp, body, digest_canonical(body)))
         if p:
             open_case(db, scope, e, [e['uid']], p, k)
         correlate(db, scope, e, k)
@@ -260,9 +261,16 @@ def decide(db, scope, who, role, x):
     return {'state': state}
 
 def metrics(db):
-    e = rows(db, 'SELECT received-at lag,length(body) size FROM event')
-    lags = sorted((max(0, r['lag']) for r in e))
-    return {'events':len(e),'event_bytes':sum(r['size'] for r in e),'p95_seconds':lags[math.ceil(len(e)*.95)-1] if lags else None,
+    # Both statements use the caller's verified transaction. Keep the sort
+    # in SQLite and return just the nearest-rank value, even on large ledgers.
+    count, size = db.execute('SELECT count(*),coalesce(sum(length(body)),0) FROM event').fetchone()
+    lag = None
+    if count:
+        # ceil(0.95 * count) - 1, using only integer arithmetic.
+        offset = count - count // 20 - 1
+        lag = db.execute('SELECT max(0,received-at) FROM event ORDER BY received-at LIMIT 1 OFFSET ?',
+                         (offset,)).fetchone()[0]
+    return {'events':count,'event_bytes':size,'p95_seconds':lag,
         'by_state':dict(db.execute('SELECT state,count(*) FROM incident GROUP BY state')),
         'p1_ack_missed':db.execute('SELECT count(*) FROM incident WHERE p=1 AND COALESCE(ack,?)>due',(now(),)).fetchone()[0],
         'pending':db.execute("SELECT count(*) FROM operation WHERE (state='uncertain' OR (state IN ('pending','approved') AND expires>?))",(now(),)).fetchone()[0]}

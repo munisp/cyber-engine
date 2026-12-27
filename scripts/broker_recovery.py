@@ -3,12 +3,13 @@ from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 import psycopg
 from psycopg import sql
-from confluent_kafka import Consumer,TopicCollection,TopicPartition
+from confluent_kafka import Consumer,KafkaError,KafkaException,TopicCollection,TopicPartition
 from cyberengine.bridge import TENANTS
 from cyberengine.inbox import Stream,position,apply,topic_generation
 from cyberengine.store import digest
 from scripts.lab import require
 from scripts import standby
+from scripts.quorum import initial_descriptions
 
 
 def install(owner):
@@ -41,19 +42,26 @@ def check_failure(db,owner,stream,manifest,key,msg):
         admin.execute(sql.SQL('GRANT INSERT ON receipt_positions TO {}').format(sql.Identifier(stream.tenant)))
 
 
-def describe(admin,cluster,topics):
+def describe(admin,cluster,topics,*,initial=False):
     meta=admin.list_topics(timeout=10)
     require(meta.cluster_id==cluster,'broker cluster changed')
     futures=admin.describe_topics(TopicCollection(list(topics.values())),request_timeout=15)
+    require(set(futures)==set(topics.values()),'incomplete broker description response')
     result={}
     for tenant,name in topics.items():
-        info=futures[name].result(20)
+        try:
+            info=futures[name].result(20)
+        except KafkaException as exc:
+            if initial and exc.args and isinstance(exc.args[0],KafkaError) and (
+                    exc.args[0].code()==KafkaError.UNKNOWN_TOPIC_OR_PART):
+                continue
+            raise
         require(info.name==name and not info.is_internal and
                 [p.id for p in info.partitions]==[0],'changed partition assignment')
         uid=info.topic_id
         result[tenant]=Stream(tenant,cluster,topic_generation(uid.get_most_significant_bits(),
                                                              uid.get_least_significant_bits()))
-    require(len({s.generation for s in result.values()})==len(topics),'shared topic identity')
+    require(len({s.generation for s in result.values()})==len(result),'shared topic identity')
     return result
 
 
@@ -134,7 +142,8 @@ class Recovery:
     def __init__(self,lab,settings,admin,cluster,topics,keys):
         self.lab,self.settings,self.admin=lab,settings,admin
         self.cluster,self.topics,self.keys=cluster,topics,keys
-        self.streams=describe(admin,cluster,topics)
+        self.streams,self.metadata_attempts=initial_descriptions(
+            topics,lambda:describe(admin,cluster,topics,initial=True))
         self.roles,self.replica=standby.pair(lab)
         install(lab.pg)
         self.records={t:dict(start_positions=[],committed=0,redeliveries=0) for t in TENANTS}

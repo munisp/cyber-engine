@@ -32,6 +32,7 @@
         ]
       }
     },
+    "initial_metadata_attempts": 3,
     "leader_loss": true,
     "minimum_in_sync": 2,
     "replicas_after_rejoin": 3,
@@ -55,13 +56,13 @@
         "wrong_binding": "denied"
       }
     },
-    "topic_setup_attempts": 1,
+    "topic_setup_attempts": 2,
     "verified_topology": [
       "initial",
       "leader_loss",
       "rejoined"
     ],
-    "write_recovery_ms": 10263
+    "write_recovery_ms": 10752
   },
   "keycloak": {
     "current": 200,
@@ -79,7 +80,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 253,
+    "recovery_ms": 252,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

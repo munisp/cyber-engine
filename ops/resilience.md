@@ -15,6 +15,14 @@ Run `make resilience` with the same SVC and Python environment as `make services
 
 The Kafka setup refuses pre-existing receipt topics on first contact. A lost broker handle during topic creation can leave either topic committed without an acknowledgement. Only that error allows one fresh connection and a new cluster, endpoint and controller check. The drill requests only missing topics and tolerates a concurrent completion on that retry. Both partitions must still match the expected leaders and replicas. Offsets must begin at zero. The evidence field `topic_setup_attempts` counts setup rounds within the measured run. Separate tests simulate missing acknowledgements and permanent errors.
 
+Before the first write, the reader can repeat the read-only topic description
+when a newly created topic returns `UNKNOWN_TOPIC_OR_PART`. The drill records
+`initial_metadata_attempts` separately from creation attempts. It allows four
+reads with delays of 250, 500 and 1,000 ms. Each read checks the cluster and
+retains previously seen topic IDs. Both topics must appear together with their
+original identities. Missing futures, changed partitions and other errors stop
+the drill. After initialization even an unknown topic stops delivery.
+
 PostgreSQL timing starts before the primary stop and includes promotion, all verification reads, replay and new writes. Kafka timing starts before leader termination and ends when all degraded writes have been acknowledged. Catch-up is verified separately. Both use a monotonic clock on one machine. These results do not set service objectives.
 
 ## Resuming Kafka delivery after PostgreSQL promotion

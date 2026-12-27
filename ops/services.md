@@ -174,6 +174,29 @@ The bearer API groups up to 16 waiting metrics calls for the same tenant in one 
 
 After recovery, the stream exercise runs 16 authorized reads with eight concurrent clients across two tenants. It matches every response to the corresponding tenant audit row, checks distinct tags, and expects a denial for each logged-out token and each cross-tenant request. The recorded maximum covers the authorized requests in this small sample. Compare it separately from the lighter 80-request exercise. Neither measurement establishes a production latency objective.
 
+### Checking latency against receipts
+
+Both the 80-read HTTPS exercise and the post-recovery stream sample use a
+fresh random query ID per authorized metrics request. The ordinary API
+audit entry binds this parameter to the response data. The verifier records
+each tenant’s authenticated audit position before sampling, verifies that
+prefix again afterwards, and compares all subsequent metrics receipts
+with the expected actor, response digest and tag for every request.
+Swapping two tags for equal response bodies must fail. An unrelated metrics
+read during the sample also invalidates the run. Use an isolated process.
+Only aggregate results and the five slowest rounded timings per tenant
+are published. Query IDs, tags, identities and response bodies stay local.
+
+The 80 reads alternate between two tenants using eight worker threads.
+Durations include the HTTPS request and JSON parsing. They exclude token
+preparation and offline reconciliation. The nearest-rank p95 of 40 reads
+is the third slowest. The pooled p95 of 80 reads is the fifth slowest.
+The release review recomputes both ranks from the two sorted tails.
+This checks consistency. Independent review still requires access to the
+private ledger and sampling records. A small latency sample cannot prove
+a production service level. Earlier exercises used different timing
+boundaries and did not perform this request-specific comparison.
+
 ### Same-host read comparison
 
 The comparison used the unmodified exercise from [69ab04e](https://github.com/munisp/cyber-engine/commit/69ab04ee3a9372369a4c9e2a64d7ebc929d1d4d4) in two disposable copies. The second copy changed only `api.py`, `store.py`, `workflow.py` and the new `metric_reads.py` in `cyberengine`. Run `make exercise` in the previous and updated copies, reverse the order for the second pair and use the initial order for the third. Each trial makes 80 requests using eight threads across two tenants. All 480 requests succeeded.
