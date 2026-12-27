@@ -556,3 +556,38 @@ reconciliation. MISP and Wazuh carried adverse synthetic reports. OpenCTI
 passed and Velero remained unknown. The Velero CLI and Kubernetes API
 exercised metadata only. No controller restored data. No Wazuh manager
 or endpoint agent was run.
+
+### Tenant permissions during Kafka failover
+
+Starting from [5c60edf](https://github.com/munisp/cyber-engine/commit/5c60edff2056e92ab48830d4cad4b1ceb7839120),
+the three-node recovery exercise uses separate client identities and
+mutual TLS on loopback. The first local attempt showed that manual
+assignment still performs a coordinator lookup. Each identity now has
+describe permission for its own named group only. A second attempt
+stopped before publishing because rule creation and visibility differed.
+The drill checks bounded propagation without allowing additional rules.
+A third attempt showed that a consumer may keep waiting when topic
+metadata is denied. The drill now checks the broker's explicit reply
+to a metadata request. It never counts a timeout as a denial.
+
+Both the focused run and the full resilience run verified 36 distinct
+signed receipts per tenant. Each run checked 24 denials across the initial,
+leader-loss and rejoined phases. After removing Harbor's topic read
+permission, a fresh client could no longer read its topic metadata. A
+fresh Summit reader still authenticated its first receipt. These checks
+use one disposable host and one operator.
+
+The retained full run took one setup round and one initial topic
+description. Kafka writes resumed in 12,709 ms. The two tenant consumers
+resumed at positions 7 and 10 after database promotion and later at 24.
+Four deliberate redeliveries produced no duplicate stored receipts.
+The separate PostgreSQL promotion check took 282 ms. Keycloak rollover
+and outage monitoring ran locally. These timings are observations from a
+single exercise.
+
+The standalone detection and pinned reference checks reproduced 60
+synthetic signal links across 61 mapped IDs and 55 D3FEND references.
+Control effectiveness is unassessed. The general services, four providers,
+stream, browser, custody, financial and cluster reports are historical for
+this change. The general single-broker suite does not use this transport
+configuration. Independent review and customer acceptance remain open.

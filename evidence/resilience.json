@@ -1,6 +1,50 @@
 {
   "customer_acceptance": "pending",
   "kafka": {
+    "broker_denials": {
+      "initial": {
+        "harbor": [
+          "reader_peer_metadata",
+          "publisher_peer_metadata",
+          "publisher_read",
+          "reader_write"
+        ],
+        "summit": [
+          "reader_peer_metadata",
+          "publisher_peer_metadata",
+          "publisher_read",
+          "reader_write"
+        ]
+      },
+      "leader_loss": {
+        "harbor": [
+          "reader_peer_metadata",
+          "publisher_peer_metadata",
+          "publisher_read",
+          "reader_write"
+        ],
+        "summit": [
+          "reader_peer_metadata",
+          "publisher_peer_metadata",
+          "publisher_read",
+          "reader_write"
+        ]
+      },
+      "rejoined": {
+        "harbor": [
+          "reader_peer_metadata",
+          "publisher_peer_metadata",
+          "publisher_read",
+          "reader_write"
+        ],
+        "summit": [
+          "reader_peer_metadata",
+          "publisher_peer_metadata",
+          "publisher_read",
+          "reader_write"
+        ]
+      }
+    },
     "brokers": 3,
     "inbox": {
       "harbor": {
@@ -32,9 +76,13 @@
         ]
       }
     },
-    "initial_metadata_attempts": 3,
+    "initial_metadata_attempts": 1,
     "leader_loss": true,
     "minimum_in_sync": 2,
+    "reader_withdrawal": {
+      "harbor": "metadata_denied",
+      "summit": "receipt_verified"
+    },
     "replicas_after_rejoin": 3,
     "tenants": {
       "harbor": {
@@ -56,13 +104,13 @@
         "wrong_binding": "denied"
       }
     },
-    "topic_setup_attempts": 2,
+    "topic_setup_attempts": 1,
     "verified_topology": [
       "initial",
       "leader_loss",
       "rejoined"
     ],
-    "write_recovery_ms": 10752
+    "write_recovery_ms": 12709
   },
   "keycloak": {
     "current": 200,
@@ -80,7 +128,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 252,
+    "recovery_ms": 282,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

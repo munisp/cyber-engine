@@ -5,6 +5,7 @@ from time import monotonic,sleep
 from cyberengine.bridge import TENANTS,receipt,seal,unpack
 from cyberengine.store import digest,now
 from scripts.lab import address,require,wait
+from scripts import broker_access
 
 
 def same_cluster(meta,cluster,brokers,required):
@@ -64,6 +65,7 @@ def exercise(lab):
     from scripts.broker_recovery import Recovery
     from confluent_kafka import Consumer,Producer,TopicPartition,KafkaException,KafkaError
     from confluent_kafka.admin import AdminClient,NewTopic
+    nodes,setup,clients=broker_access.credentials(lab.root)
     brokers={}
     endpoints=set()
     while len(endpoints)<6:
@@ -82,9 +84,10 @@ def exercise(lab):
         path.write_text(f"""process.roles=broker,controller
 node.id={i}
 controller.quorum.voters={voters}
-listeners=PLAINTEXT://{data},CONTROLLER://{control}
-advertised.listeners=PLAINTEXT://{data},CONTROLLER://{control}
+listeners=SSL://{data},CONTROLLER://{control}
+advertised.listeners=SSL://{data},CONTROLLER://{control}
 controller.listener.names=CONTROLLER
+{nodes[i]}
 log.dirs={lab.root}/storage-{i}
 offsets.topic.replication.factor=3
 offsets.topic.num.partitions=1
@@ -107,9 +110,12 @@ group.initial.rebalance.delay.ms=0
         lab.ready(f'broker-{i}',lambda:lab.connected(brokers[i][0]))
     settings={'bootstrap.servers':','.join(p[0] for p in brokers.values()),
               'socket.timeout.ms':6000,'log_level':0}
+    for identities in clients.values():
+        for identity in identities.values():
+            identity.update(settings)
     topics={t:'receipts.'+t for t in TENANTS}
     def connect():
-        client=AdminClient(settings)
+        client=AdminClient(settings|setup)
         meta=None
         def ready():
             nonlocal meta
@@ -153,7 +159,13 @@ group.initial.rebalance.delay.ms=0
     stages.append('initial')
     keys={t:secrets.token_bytes(32) for t in TENANTS}
     expected={t:[] for t in TENANTS}
-    producer=Producer(settings|{'enable.idempotence':True,'acks':'all','message.timeout.ms':30000})
+    broker_access.policy(admin,topics,install=True)
+    producers={t:Producer(clients['publisher'][t]|{'enable.idempotence':True,'acks':'all',
+                                                   'message.timeout.ms':30000}) for t in TENANTS}
+    denials={}
+    def check_access():
+        broker_access.policy(admin,topics)
+        denials[stages[-1]]=broker_access.isolation(clients,topics)
     def publish():
         delivered=[]
         def ack(err,msg):
@@ -164,13 +176,14 @@ group.initial.rebalance.delay.ms=0
             for _ in range(12):
                 n=len(expected[t])
                 item=receipt(t,dict(id=digest([t,n]),p=2,created=now()))
-                producer.produce(topic,partition=0,key=item['ref'].encode(),value=seal(item,keys[t]),on_delivery=ack)
+                producers[t].produce(topic,partition=0,key=item['ref'].encode(),value=seal(item,keys[t]),on_delivery=ack)
                 expected[t].append(item)
                 scheduled.append((topic,n))
-        require(producer.flush(35)==0 and sorted(delivered)==sorted(scheduled),'missing broker acknowledgement')
-    recovery=Recovery(lab,settings,admin,cluster,topics,keys)
+        require(all(p.flush(35)==0 for p in producers.values()) and sorted(delivered)==sorted(scheduled),'missing broker acknowledgement')
+    recovery=Recovery(lab,clients['reader'],admin,cluster,topics,keys)
     publish()
     recovery.drain(expected,0)
+    check_access()
     started=monotonic()
     # Terminate only the disposable child that holds both partition leaders.
     lab.jobs['broker-1'].kill()
@@ -181,14 +194,16 @@ group.initial.rebalance.delay.ms=0
     elapsed=round((monotonic()-started)*1000)
     recovery.promote()
     recovery.drain(expected,1)
+    check_access()
     start(1)
     wait(lambda:healthy({1,2,3}),'rejoin and replica catch-up',60)
     stages.append('rejoined')
     publish()
     recovery.drain(expected,2)
+    check_access()
     result={}
     for t,topic in topics.items():
-        client=Consumer(settings|{'group.id':'verify-'+t,'enable.auto.commit':False})
+        client=Consumer(clients['reader'][t]|{'group.id':broker_access.group(t,'reader'),'enable.auto.commit':False})
         try:
             client.assign([TopicPartition(topic,0,0)])
             low,high=client.get_watermark_offsets(TopicPartition(topic,0),timeout=15)
@@ -209,6 +224,13 @@ group.initial.rebalance.delay.ms=0
                            duplicates=0,wrong_binding='denied')
         finally:
             client.close()
-    return dict(inbox=recovery.report(),brokers=3,topic_setup_attempts=attempts,
+    broker_access.policy(admin,topics,withdraw=True)
+    broker_access.hidden(clients['reader']['harbor'],topics['harbor'])
+    key,value=broker_access.first(clients['reader']['summit'],topics['summit'],'inbox-summit',denied=False)
+    original=expected['summit'][0]
+    require(key==original['ref'].encode() and unpack(value,keys['summit'],'summit')==original,
+            'withdrawal affected retained tenant')
+    return dict(inbox=recovery.report(),broker_denials=denials,
+                reader_withdrawal=dict(harbor='metadata_denied',summit='receipt_verified'),brokers=3,topic_setup_attempts=attempts,
                 initial_metadata_attempts=recovery.metadata_attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
                 tenants=result,write_recovery_ms=elapsed)

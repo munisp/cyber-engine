@@ -446,6 +446,11 @@ test_revocation_remains_available_for_expired_enrollment (tests.test_request_dea
 test_subject_expires_while_waiting_for_tenant_lock (tests.test_request_deadlines.Deadlines.test_subject_expires_while_waiting_for_tenant_lock) ... ok
 test_append_and_whole_chain_rollback (tests.test_resilience.Anchors.test_append_and_whole_chain_rollback) ... ok
 test_wrong_scope_signer_and_changed_payload (tests.test_resilience.Anchors.test_wrong_scope_signer_and_changed_payload) ... ok
+test_bounded_grant_propagation_never_accepts_extra_permissions (tests.test_resilience.BrokerAccess.test_bounded_grant_propagation_never_accepts_extra_permissions) ... ok
+test_grants_are_literal_separate_and_tenant_specific (tests.test_resilience.BrokerAccess.test_grants_are_literal_separate_and_tenant_specific) ... ok
+test_missing_phase_or_claimed_denial_fails_review (tests.test_resilience.BrokerAccess.test_missing_phase_or_claimed_denial_fails_review) ... ok
+test_only_named_withdrawal_may_lag (tests.test_resilience.BrokerAccess.test_only_named_withdrawal_may_lag) ... ok
+test_temporary_certificates_and_node_policies (tests.test_resilience.BrokerAccess.test_temporary_certificates_and_node_policies) ... ok
 test_durable_monitored_scope (tests.test_resilience.Operations.test_durable_monitored_scope) ... ok
 test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_only_and_bad_responses) ... ok
 test_service_overclaims_and_incomplete_runs (tests.test_resilience.Operations.test_service_overclaims_and_incomplete_runs) ... ok
@@ -609,6 +614,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 609 tests in 124.860s
+Ran 614 tests in 119.758s
 
 OK

@@ -313,7 +313,7 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'inbox','brokers','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'inbox','broker_denials','reader_withdrawal','brokers','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
     require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
     require(type(kafka['initial_metadata_attempts']) is int and kafka['initial_metadata_attempts'] in range(1,5))
     require(type(kafka['topic_setup_attempts']) is int and kafka['topic_setup_attempts'] in (1,2))
@@ -330,6 +330,10 @@ def check_resilience(report):
         require(set(provider['tenants'])=={'harbor','summit'})
         for result in provider['tenants'].values():
             require(result==target and all(type(result[k]) is type(v) for k,v in target.items()))
+    exact(kafka['broker_denials'],{
+        phase:{t:['reader_peer_metadata','publisher_peer_metadata','publisher_read','reader_write'] for t in ('harbor','summit')}
+        for phase in ('initial','leader_loss','rejoined')})
+    exact(kafka['reader_withdrawal'],dict(harbor='metadata_denied',summit='receipt_verified'))
     exact(kafka['inbox'],{
         t:dict(start_positions=[0,first,24],committed=36,redeliveries=2,rollback_verified=True,
                concurrent_first_delivery=True,gap_denied=True,peer_denied=True,changed_generation_denied=True)

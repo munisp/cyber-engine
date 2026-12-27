@@ -139,8 +139,8 @@ def consume(settings,db_options,stream,key,manifest,start,end,owner=None):
 
 
 class Recovery:
-    def __init__(self,lab,settings,admin,cluster,topics,keys):
-        self.lab,self.settings,self.admin=lab,settings,admin
+    def __init__(self,lab,readers,admin,cluster,topics,keys):
+        self.lab,self.readers,self.admin=lab,readers,admin
         self.cluster,self.topics,self.keys=cluster,topics,keys
         self.streams,self.metadata_attempts=initial_descriptions(
             topics,lambda:describe(admin,cluster,topics,initial=True))
@@ -159,7 +159,7 @@ class Recovery:
             target=dict(self.roles[t])
             if phase:
                 target['port']=self.replica
-            cursor,committed,replays=consume(self.settings,target,self.streams[t],self.keys[t],manifest,start,
+            cursor,committed,replays=consume(self.readers[t],target,self.streams[t],self.keys[t],manifest,start,
                            limits[phase],self.lab.pg if not phase else None)
             record=self.records[t]
             record['start_positions'].append(cursor)

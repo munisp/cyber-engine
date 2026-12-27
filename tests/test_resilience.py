@@ -291,3 +291,116 @@ class Reviews(unittest.TestCase):
             self.request('owner','release-review',submission|dict(action='withdraw',previous=response['tag']))
             with self.assertRaises(ValueError):
                 review(first,second)
+
+
+class BrokerAccess(unittest.TestCase):
+    def test_grants_are_literal_separate_and_tenant_specific(self):
+        from scripts.broker_access import permissions
+        topics={'harbor':'receipts.harbor','summit':'receipts.summit'}
+        rows=permissions(topics)
+        self.assertEqual(len(rows),8)
+        for t,topic in topics.items():
+            self.assertEqual({r[1:] for r in rows if r[0]=='User:CN='+t+'-reader'},
+                             {('TOPIC',topic,'READ'),('GROUP','inbox-'+t,'DESCRIBE')})
+            self.assertEqual({r[1:] for r in rows if r[0]=='User:CN='+t+'-publisher'},
+                             {('TOPIC',topic,'WRITE'),('GROUP','check-publisher-'+t,'DESCRIBE')})
+        for invalid in ({},topics|{'harbor':'*'},topics|{'summit':'receipts.harbor'},
+                        topics|{'other':'receipts.other'}):
+            with self.assertRaises(RuntimeError):
+                permissions(invalid)
+
+    def test_bounded_grant_propagation_never_accepts_extra_permissions(self):
+        from scripts.broker_access import reconcile
+        expected={'one','two'}
+        snapshots=iter([[],['two'],['one','two']])
+        delays=[]
+        reconcile(snapshots.__next__,expected,install=True,pause=delays.append)
+        self.assertEqual(delays,[.25,.5])
+        for active in (['extra'],['one','one'],['one','two','extra']):
+            with self.assertRaises(RuntimeError):
+                reconcile(lambda:active,expected,install=True,pause=self.fail)
+        with self.assertRaises(RuntimeError):
+            reconcile(lambda:['one'],expected,pause=self.fail)
+        delays.clear()
+        with self.assertRaisesRegex(RuntimeError,'converge'):
+            reconcile(lambda:[],expected,install=True,pause=delays.append)
+        self.assertEqual(delays,[.25,.5,1.,2.])
+
+    def test_only_named_withdrawal_may_lag(self):
+        from scripts.broker_access import reconcile
+        remaining={'reader','publisher'}
+        active=iter([['reader','retired','publisher'],['reader','publisher']])
+        reconcile(active.__next__,remaining,removed='retired',pause=lambda _:None)
+        for changed in (['reader'],['retired','publisher'],['reader','publisher','other']):
+            with self.assertRaises(RuntimeError):
+                reconcile(lambda:changed,remaining,removed='retired',pause=self.fail)
+
+    def test_temporary_certificates_and_node_policies(self):
+        import ipaddress
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.serialization import pkcs12
+        from cryptography.x509.oid import ExtendedKeyUsageOID as Usage,NameOID
+        from scripts.broker_access import credentials
+
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            nodes,setup,clients=credentials(root)
+            ca=x509.load_pem_x509_certificate(Path(setup['ssl.ca.location']).read_bytes())
+            identities=set()
+            def verify_identity(cert,cn,key,server=False):
+                cert.verify_directly_issued_by(ca)
+                self.assertEqual(cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value,cn)
+                self.assertEqual(cert.public_key(),key.public_key())
+                self.assertFalse(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
+                usages=set(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value)
+                self.assertEqual(usages,{Usage.CLIENT_AUTH,Usage.SERVER_AUTH} if server else {Usage.CLIENT_AUTH})
+                self.assertLessEqual((cert.not_valid_after_utc-cert.not_valid_before_utc).total_seconds(),3660)
+                identities.add(cert.public_key().public_numbers())
+            self.assertEqual(set(nodes),{1,2,3})
+            for i,properties in nodes.items():
+                cfg=dict(s.split('=',1) for s in properties.splitlines())
+                self.assertEqual(cfg['ssl.client.auth'],'required')
+                self.assertEqual(cfg['ssl.endpoint.identification.algorithm'],'https')
+                self.assertEqual(cfg['listener.security.protocol.map'],'SSL:SSL,CONTROLLER:SSL')
+                self.assertEqual(cfg['allow.everyone.if.no.acl.found'],'false')
+                self.assertEqual(set(cfg['super.users'].split(';')),{'User:CN='+s for s in
+                                   ['setup','broker-1','broker-2','broker-3']})
+                key,cert,_=pkcs12.load_key_and_certificates(Path(cfg['ssl.keystore.location']).read_bytes(),
+                                                          cfg['ssl.keystore.password'].encode())
+                verify_identity(cert,'broker-'+str(i),key,True)
+                san=cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+                self.assertEqual(list(san),[x509.IPAddress(ipaddress.ip_address('127.0.0.1'))])
+            accounts={t+'-'+role:v for role,values in clients.items() for t,v in values.items()}
+            for cn,settings in (accounts|{'setup':setup}).items():
+                self.assertEqual(settings['security.protocol'],'ssl')
+                self.assertIs(settings['enable.ssl.certificate.verification'],True)
+                self.assertEqual(settings['ssl.endpoint.identification.algorithm'],'https')
+                cert=x509.load_pem_x509_certificate(Path(settings['ssl.certificate.location']).read_bytes())
+                key=serialization.load_pem_private_key(Path(settings['ssl.key.location']).read_bytes(),
+                                                        settings['ssl.key.password'].encode())
+                verify_identity(cert,cn,key)
+            self.assertEqual(len(identities),8)
+            self.assertTrue(all(path.stat().st_mode & 0o077==0 for path in root.iterdir()))
+            with self.assertRaises(FileExistsError):
+                credentials(root)
+
+    def test_missing_phase_or_claimed_denial_fails_review(self):
+        baseline=json.loads(Path('evidence/resilience.json').read_bytes())
+        check_resilience(baseline)
+        for phase in ('initial','leader_loss','rejoined'):
+            for tenant in ('harbor','summit'):
+                for index in range(4):
+                    row=copy.deepcopy(baseline)
+                    row['kafka']['broker_denials'][phase][tenant][index]='timeout'
+                    with self.assertRaises(ValueError):
+                        check_resilience(row)
+            row=copy.deepcopy(baseline)
+            del row['kafka']['broker_denials'][phase]
+            with self.assertRaises(ValueError):
+                check_resilience(row)
+        for tenant in ('harbor','summit'):
+            row=copy.deepcopy(baseline)
+            row['kafka']['reader_withdrawal'][tenant]=True
+            with self.assertRaises(ValueError):
+                check_resilience(row)
