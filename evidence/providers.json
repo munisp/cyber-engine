@@ -612,7 +612,7 @@
     "wazuh": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 12,
+      "bound_grants": 58,
       "case_fault": {
         "cases": 503,
         "cases_restored": true,
@@ -633,7 +633,7 @@
         "acknowledged_rows": 1,
         "customer_acceptance": "pending",
         "grant_history": {
-          "matched_grants": 12,
+          "matched_grants": 58,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -672,7 +672,14 @@
         "isolation": {
           "document_denials": 4,
           "fields": 6,
+          "generation_bound_reads": 8,
           "generation_checks": 4,
+          "identical_recreations": 1,
+          "mid_read_rejections": 1,
+          "observer_document_denials": 4,
+          "observer_retired_denials": 2,
+          "observer_tenant_denials": 4,
+          "reader_settings_denials": 4,
           "remaining_reader": 200,
           "replacement_rejections": 1,
           "restarts": 2,
@@ -681,6 +688,7 @@
           "revoked": 403,
           "scoped_reads": 4,
           "search_denials": 4,
+          "stale_generation_rejections": 1,
           "tenant_denials": 4,
           "tls_denials": 2,
           "unassigned_denials": 2
@@ -736,7 +744,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 12,
+              "matched_grants": 58,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -759,7 +767,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 12,
+              "matched_grants": 58,
               "ordered": true,
               "packets": 1,
               "release": "held"

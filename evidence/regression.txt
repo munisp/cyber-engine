@@ -266,6 +266,7 @@ test_rehashed_workflow_restore_and_scope_claims_are_rejected (tests.test_hold.Pr
 test_renewal_evidence_distinguishes_growth_from_idle_peers (tests.test_hold.PreflightTests.test_renewal_evidence_distinguishes_growth_from_idle_peers) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
+test_resealed_index_evidence_requires_distinct_observer_checks (tests.test_hold.PreflightTests.test_resealed_index_evidence_requires_distinct_observer_checks) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
 test_resealed_misp_module_restart_needs_both_imports (tests.test_hold.PreflightTests.test_resealed_misp_module_restart_needs_both_imports) ... ok
 test_resealed_offline_review_must_match_the_entire_archive (tests.test_hold.PreflightTests.test_resealed_offline_review_must_match_the_entire_archive) ... ok
@@ -295,10 +296,15 @@ test_roles_have_one_index_and_one_action (tests.test_indexer_access.IndexerIsola
 test_short_lived_identities_and_transport (tests.test_indexer_access.IndexerIsolation.test_short_lived_identities_and_transport) ... ok
 test_duplicate_metadata_or_nested_result_fails_closed (tests.test_indexer_access.ScaContinuity.test_duplicate_metadata_or_nested_result_fails_closed) ... ok
 test_exclusion_is_a_document_specific_negative_response (tests.test_indexer_access.ScaContinuity.test_exclusion_is_a_document_specific_negative_response) ... ok
+test_grant_loss_around_settings_stops_further_reads (tests.test_indexer_access.ScaContinuity.test_grant_loss_around_settings_stops_further_reads) ... ok
 test_grant_must_survive_the_read (tests.test_indexer_access.ScaContinuity.test_grant_must_survive_the_read) ... ok
 test_identity_includes_every_revision_component_and_tenant (tests.test_indexer_access.ScaContinuity.test_identity_includes_every_revision_component_and_tenant) ... ok
+test_observer_unavailable_does_not_fall_back_to_revision (tests.test_indexer_access.ScaContinuity.test_observer_unavailable_does_not_fall_back_to_revision) ... ok
 test_recovery_rejects_new_index_with_same_name (tests.test_indexer_access.ScaContinuity.test_recovery_rejects_new_index_with_same_name) ... ok
 test_rejects_projection_expansion_and_missing_nested_fields (tests.test_indexer_access.ScaContinuity.test_rejects_projection_expansion_and_missing_nested_fields) ... ok
+test_same_document_in_new_generation_is_discarded (tests.test_indexer_access.ScaContinuity.test_same_document_in_new_generation_is_discarded) ... ok
+test_settings_must_name_one_exact_index_and_one_field (tests.test_indexer_access.ScaContinuity.test_settings_must_name_one_exact_index_and_one_field) ... ok
+test_stable_generation_brackets_projection_and_rechecks_grant (tests.test_indexer_access.ScaContinuity.test_stable_generation_brackets_projection_and_rechecks_grant) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_no_local_fallback_for_unknown_external_key (tests.test_integrations.Issuer.test_no_local_fallback_for_unknown_external_key) ... ok
 test_previous_pin_cutoff_and_validity (tests.test_integrations.Issuer.test_previous_pin_cutoff_and_validity) ... ok
@@ -588,6 +594,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 588 tests in 115.776s
+Ran 594 tests in 107.340s
 
 OK

@@ -18,6 +18,7 @@ from cyberengine.store import digest
 from scripts.lab import HOST,require
 
 TENANTS=('harbor','summit')
+OBSERVERS=tuple('generation_'+t for t in TENANTS)
 SCA_ID=digest(['app','synthetic-sca'])
 SCA_FIELDS=('timestamp','agent.id','data.sca.type','data.sca.policy_id','data.sca.check.id','data.sca.check.result')
 CTI_INDEX='opencti_stix_domain_objects-000001'
@@ -47,7 +48,7 @@ def credentials(root,conf):
     def save(path,builder):
         write_private(path,builder.sign(ca,hashes.SHA256()).public_bytes(serialization.Encoding.PEM))
     save(conf/'issuer.pem',issue(ca,issuer).add_extension(x509.BasicConstraints(ca=True,path_length=0),True))
-    for who in ('node','setup','unassigned','cti_reader',*TENANTS):
+    for who in ('node','setup','unassigned','cti_reader',*TENANTS,*OBSERVERS):
         key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
         cert=issue(key,x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,who)]))
         folder=root
@@ -81,6 +82,11 @@ def policies(directory,active,*,service_hash=None,indicator=None):
                                                 authc=dict(cert_auth=domain)))},
           'roles':roles(active),'rolesmapping':{'read_'+t:dict(users=[t]) for t in active},
           'internalusers':{},'actiongroups':{},'tenants':{},'nodesdn':{}}
+    for tenant in active:
+        observer='generation_'+tenant
+        data['rolesmapping'][observer]=dict(users=[observer])
+        data['roles'][observer]=dict(index_permissions=[dict(
+            index_patterns=[index(tenant)],allowed_actions=['indices:monitor/settings/get'])])
     if indicator is not None:
         require(not active and service_hash is None,'mixed evidence policy')
         identifier(indicator)
@@ -127,7 +133,7 @@ def loopback_port(base):
 
 def client(root,base,who):
     loopback_port(base)
-    require(who in (None,'setup','unassigned','cti_reader',*TENANTS),'unknown client')
+    require(who in (None,'setup','unassigned','cti_reader',*TENANTS,*OBSERVERS),'unknown client')
     ctx=ssl.create_default_context(cafile=str(root/'indexer/issuer.pem'))
     if who:
         ctx.load_cert_chain(root/(who+'.pem'),root/(who+'.key'))

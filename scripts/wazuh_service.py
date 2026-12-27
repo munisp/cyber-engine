@@ -1,5 +1,7 @@
 """Dedicated secured SCA and OpenCTI search nodes. No manager, agent, live feeds or host monitoring."""
 from collections import Counter
+from contextlib import contextmanager
+import re
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -132,15 +134,89 @@ def read(reader,tenant,authorized,expected,pin):
     return row
 
 
+class GenerationChanged(RuntimeError):
+    """The fixed index name no longer describes the approved generation."""
+
+
 def generation(setup,tenant):
     name=access.index(tenant)
     settings=payload(setup.get('/'+name+'/_settings/index.uuid').raise_for_status())
-    uuid=settings[name]['settings']['index']['uuid']
-    require(type(uuid) is str and uuid.strip() and uuid!='_na_','missing index generation')
-    return uuid
+    for key in (name,'settings','index','uuid'):
+        require(type(settings) is dict and set(settings)=={key},'unexpected index settings')
+        settings=settings[key]
+    require(type(settings) is str and re.fullmatch('[a-zA-Z0-9_-]{22}',settings),'invalid index generation')
+    return settings
 
 
-def check_readers(root,base,fixtures,pins,authorized,counts):
+@contextmanager
+def stable_index(observer,tenant,expected,authorized):
+    """Recheck the pinned index independently of the document revision."""
+    def verify():
+        authorized()
+        current=generation(observer,tenant)
+        authorized()
+        if current!=expected:
+            raise GenerationChanged('index generation changed')
+    verify()
+    yield
+    verify()
+
+
+def scoped_read(observer,reader,tenant,authorized,fixtures,pins,generations,counts):
+    with stable_index(observer,tenant,generations[tenant],authorized):
+        row=read(reader,tenant,authorized,fixtures[tenant],pins[tenant])
+    counts['generation_bound_reads']+=1
+    return row
+
+
+def isolation_control(lab,base,fixtures,pins,generations,authorized,counts):
+    # Only setup can replace this disposable, unassessed fixture. A new
+    # index can repeat the document ID, primary term, sequence and version.
+    name=access.index('summit')
+    path='/'+name+'/_doc/'+UID
+    prior=generations['summit']
+    with (access.client(lab.root,base,'setup') as setup,
+          access.client(lab.root,base,'generation_summit') as observer,
+          access.client(lab.root,base,'summit') as reader):
+        authorized()
+        original=payload(setup.get(path).raise_for_status())
+        check_revision(original,'summit',pins['summit'])
+        full=original['_source']
+        new=None
+        try:
+            with stable_index(observer,'summit',prior,authorized):
+                before=read(reader,'summit',authorized,fixtures['summit'],pins['summit'])
+                authorized()
+                require(generation(setup,'summit')==prior,'unexpected control generation')
+                require(payload(setup.delete('/'+name).raise_for_status()).get('acknowledged') is True,
+                        'control index replacement')
+                for uid in (UID,EXCLUDED):
+                    response=setup.put('/'+name+'/_create/'+uid,params={'refresh':'wait_for'},json=full)
+                    require(response.status_code==201,'control recreation')
+                    if uid==UID:
+                        check_revision(payload(response),'summit',pins['summit'])
+                new=generation(setup,'summit')
+                require(new!=prior,'control generation unchanged')
+        except GenerationChanged:
+            require(new is not None and generation(observer,'summit')==new,'unexpected control generation after read')
+            counts['mid_read_rejections']+=1
+        else:
+            raise RuntimeError('index changed during read')
+        try:
+            scoped_read(observer,reader,'summit',authorized,fixtures,pins,generations,counts)
+        except GenerationChanged:
+            counts['stale_generation_rejections']+=1
+        else:
+            raise RuntimeError('retired generation accepted')
+        # Only the isolation control is repinned. Never refresh Harbor's pin.
+        generations['summit']=new
+        after=scoped_read(observer,reader,'summit',authorized,fixtures,pins,generations,counts)
+        require(after==before,'control projection changed')
+        check_hidden(reader.get('/'+name+'/_doc/'+EXCLUDED),'summit')
+        counts['identical_recreations']+=1
+
+
+def check_readers(root,base,fixtures,pins,generations,authorized,counts):
     # The node log is new on every start. A connection failure alone proves nothing.
     def handshake_denied():
         with (root/'wazuh.log').open('rb') as log:
@@ -165,7 +241,8 @@ def check_readers(root,base,fixtures,pins,authorized,counts):
                         and full['note']=='excluded','missing unfiltered SCA fixture')
     results={}
     for tenant,other in [('harbor','summit'),('summit','harbor')]:
-        with access.client(root,base,tenant) as reader:
+        with (access.client(root,base,tenant) as reader,
+              access.client(root,base,'generation_'+tenant) as observer):
             path='/'+access.index(tenant)
             require(reader.get('/'+access.index(other)+'/_doc/'+UID).status_code==403,'tenant isolation')
             require(reader.get(path+'/_search').status_code==403,'search must be denied')
@@ -174,7 +251,15 @@ def check_readers(root,base,fixtures,pins,authorized,counts):
             check_hidden(reader.get(path+'/_doc/'+EXCLUDED),tenant)
             counts['document_denials']+=1
             # Summit is an independent isolation fixture, never submitted for assessment.
-            results[tenant]=read(reader,tenant,authorized,fixtures[tenant],pins[tenant])
+            authorized()
+            require(reader.get(path+'/_settings/index.uuid').status_code==403,'reader sees settings')
+            require(observer.get(path+'/_doc/'+UID).status_code==403,'observer sees document')
+            require(observer.get('/'+access.index(other)+'/_settings/index.uuid').status_code==403,
+                    'observer crossed tenant')
+            counts['reader_settings_denials']+=1
+            counts['observer_document_denials']+=1
+            counts['observer_tenant_denials']+=1
+            results[tenant]=scoped_read(observer,reader,tenant,authorized,fixtures,pins,generations,counts)
             counts['scoped_reads']+=1
     return results
 
@@ -199,7 +284,7 @@ def recover(lab,home,generations,authorized,counts):
     return base
 
 
-def withdraw(lab,base,fixtures,pins,authorized,counts):
+def withdraw(lab,base,fixtures,pins,generations,authorized,counts):
     # Rewrite only the independent synthetic control. The old pin must fail
     # even though all six visible fields, the index and the ID still match.
     path='/'+access.index('summit')+'/_doc/'+UID
@@ -217,13 +302,15 @@ def withdraw(lab,base,fixtures,pins,authorized,counts):
             counts['replacement_rejections']+=1
         else:
             raise RuntimeError('stale SCA revision accepted')
-        read(reader,'summit',authorized,fixtures['summit'],replacement)
+        with access.client(lab.root,base,'generation_summit') as observer:
+            scoped_read(observer,reader,'summit',authorized,fixtures,
+                        pins|{'summit':replacement},generations,counts)
         access.configure(lab,base,('harbor',))
         wait(lambda:reader.get(path).status_code==403,'retired role')
     return replacement
 
 
-def retained(root,base,fixtures,pins,replacement,authorized,counts):
+def retained(root,base,fixtures,pins,generations,replacement,authorized,counts):
     path='/'+access.index('summit')+'/_doc/'+UID
     with access.client(root,base,'setup') as setup:
         doc=payload(setup.get(path).raise_for_status())
@@ -236,7 +323,13 @@ def retained(root,base,fixtures,pins,replacement,authorized,counts):
         counts['retired_denials']+=1
         require(reader.get(path).status_code==403,'retained reader crossed tenant')
         check_hidden(reader.get('/'+access.index('harbor')+'/_doc/'+EXCLUDED),'harbor')
-        result=read(reader,'harbor',authorized,fixtures['harbor'],pins['harbor'])
+        with (access.client(root,base,'generation_summit') as withdrawn,
+              access.client(root,base,'generation_harbor') as observer):
+            authorized()
+            require(withdrawn.get('/'+access.index('summit')+'/_settings/index.uuid').status_code==403,
+                    'retired observer restored')
+            counts['observer_retired_denials']+=1
+            result=scoped_read(observer,reader,'harbor',authorized,fixtures,pins,generations,counts)
         counts['retained_reads']+=1
         return result
 
@@ -268,14 +361,15 @@ def observe(lab,home,authorized):
                     'same-index control')
             require(writer.put(path+UID,json=full).status_code==409,'duplicate document')
     counts=Counter()
-    previous=check_readers(lab.root,base,fixtures,pins,authorized,counts)
+    previous=check_readers(lab.root,base,fixtures,pins,generations,authorized,counts)
+    isolation_control(lab,base,fixtures,pins,generations,authorized,counts)
     base=recover(lab,home,generations,authorized,counts)
-    current=check_readers(lab.root,base,fixtures,pins,authorized,counts)
+    current=check_readers(lab.root,base,fixtures,pins,generations,authorized,counts)
     require(current==previous,'restart changed evidence')
-    replacement=withdraw(lab,base,fixtures,pins,authorized,counts)
-    retained(lab.root,base,fixtures,pins,replacement,authorized,counts)
+    replacement=withdraw(lab,base,fixtures,pins,generations,authorized,counts)
+    retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
     base=recover(lab,home,generations,authorized,counts)
-    result=retained(lab.root,base,fixtures,pins,replacement,authorized,counts)
+    result=retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
     return result,dict(engine=version,duplicate=409,agent=False,manager=False,
         plugins=['job-scheduler','index-management','security'],
         isolation=dict(**counts,fields=len(access.SCA_FIELDS),revoked=403,remaining_reader=200))

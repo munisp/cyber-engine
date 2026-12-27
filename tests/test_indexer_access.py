@@ -37,12 +37,15 @@ class IndexerIsolation(unittest.TestCase):
             return data
         for active in [('harbor','summit'),('harbor',),()]:
             access.policies(self.root,active)
-            self.assertEqual(config('roles_mapping'),{'read_'+t:{'users':[t]} for t in active})
+            self.assertEqual(config('roles_mapping'),{'read_'+t:{'users':[t]} for t in active} |
+                             {'generation_'+t:{'users':['generation_'+t]} for t in active})
             self.assertEqual(config('roles'),{'read_'+t:{'index_permissions':[
                 {'index_patterns':['wazuh-alerts-4.x-'+t],'allowed_actions':['indices:data/read/get'],
                 'fls':['timestamp','agent.id','data.sca.type','data.sca.policy_id','data.sca.check.id','data.sca.check.result'],
                 'dls':json.dumps({'ids':{'values':[UID]}})}]}
-                for t in active})
+                for t in active} | {'generation_'+t:{'index_permissions':[
+                    {'index_patterns':['wazuh-alerts-4.x-'+t],
+                     'allowed_actions':['indices:monitor/settings/get']}]} for t in active})
             self.assertEqual(config('internal_users'),{})
             dynamic=config('config')['config']['dynamic']
             self.assertIs(dynamic['http']['anonymous_auth_enabled'],False)
@@ -63,7 +66,7 @@ class IndexerIsolation(unittest.TestCase):
         issuer=read(conf/'issuer.pem')
         subjects=set()
         keys=set()
-        for who in ('node','setup','unassigned','cti_reader','harbor','summit'):
+        for who in ('node','setup','unassigned','cti_reader','harbor','summit','generation_harbor','generation_summit'):
             folder=conf if who=='node' else self.root
             cert=read(folder/(who+'.pem'))
             cert.verify_directly_issued_by(issuer)
@@ -78,8 +81,8 @@ class IndexerIsolation(unittest.TestCase):
                 self.assertEqual(names.get_values_for_type(x509.IPAddress),[ip_address('127.0.0.1')])
             subjects.add(cert.subject)
             keys.add(cert.public_key().public_numbers().n)
-        self.assertEqual(len(keys),6)
-        self.assertEqual(len(subjects),6)
+        self.assertEqual(len(keys),8)
+        self.assertEqual(len(subjects),8)
         settings=access.settings()
         self.assertEqual(settings['plugins.security.authcz.admin_dn'],['CN=setup'])
         self.assertEqual(settings['plugins.security.nodes_dn'],['CN=node'])
@@ -187,6 +190,76 @@ class ScaContinuity(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 read(reader,'harbor',lambda:None,self.expected,self.pin)
 
+    def test_settings_must_name_one_exact_index_and_one_field(self):
+        from scripts.wazuh_service import generation
+        name=self.doc['_index']
+        body={name:dict(settings=dict(index=dict(uuid='A'*22)))}
+        def get(obj):
+            def response(req):
+                self.assertEqual(req.url.path,'/'+name+'/_settings/index.uuid')
+                return httpx.Response(200,json=obj)
+            with httpx.Client(base_url='https://127.0.0.1:8443',trust_env=False,
+                              transport=httpx.MockTransport(response)) as client:
+                return generation(client,'harbor')
+        self.assertEqual(get(body),'A'*22)
+        for obj in [{}, {access.index('summit'):body[name]},body|{'other':{}},
+                    {name:dict(settings=dict(index=dict(uuid='A'*22,extra=True)))}]:
+            with self.assertRaises(RuntimeError):
+                get(obj)
+        for uuid in [None,1,True,[],{},'_na_',' ','x'*21,'a'*23,'A'*21+'!']:
+            with self.subTest(uuid=uuid),self.assertRaises(RuntimeError):
+                get({name:dict(settings=dict(index=dict(uuid=uuid)))})
+
+    def checked(self,answers,events,grant):
+        from scripts.wazuh_service import stable_index
+        name=self.doc['_index']
+        responses=iter(answers)
+        def respond(req):
+            events.append('settings')
+            value=next(responses)
+            if isinstance(value,int):
+                return httpx.Response(value)
+            return httpx.Response(200,json={name:dict(settings=dict(index=dict(uuid=value)))})
+        with httpx.Client(base_url='https://127.0.0.1:8443',trust_env=False,
+                          transport=httpx.MockTransport(respond)) as observer:
+            with stable_index(observer,'harbor','A'*22,grant):
+                events.append('document')
+                return self.expected
+
+    def test_stable_generation_brackets_projection_and_rechecks_grant(self):
+        events=[]
+        self.assertEqual(self.checked(['A'*22]*2,events,lambda:events.append('grant')),self.expected)
+        self.assertEqual(events,['grant','settings','grant','document','grant','settings','grant'])
+
+    def test_same_document_in_new_generation_is_discarded(self):
+        from scripts.wazuh_service import GenerationChanged
+        for replies,order in [(['B'*22],['settings']),
+                              (['A'*22,'B'*22],['settings','document','settings'])]:
+            events=[]
+            with self.assertRaises(GenerationChanged):
+                self.checked(replies,events,lambda:None)
+            self.assertEqual(events,order)
+
+    def test_observer_unavailable_does_not_fall_back_to_revision(self):
+        for status in (403,404,503):
+            for replies in [[status],['A'*22,status]]:
+                events=[]
+                with self.subTest(replies=replies),self.assertRaises(httpx.HTTPStatusError):
+                    self.checked(replies,events,lambda:None)
+                self.assertEqual(events.count('document'),len(replies)-1)
+
+    def test_grant_loss_around_settings_stops_further_reads(self):
+        for i,expected in enumerate([[],['settings'],['settings','document'],
+                                     ['settings','document','settings']]):
+            events=[]
+            valid=iter(range(i))
+            def grant():
+                if next(valid,None) is None:
+                    raise PermissionError
+            with self.subTest(i=i),self.assertRaises(PermissionError):
+                self.checked(['A'*22]*2,events,grant)
+            self.assertEqual(events,expected)
+
     def test_recovery_rejects_new_index_with_same_name(self):
         from collections import Counter
         from unittest.mock import Mock,patch
@@ -195,7 +268,7 @@ class ScaContinuity(unittest.TestCase):
             if request.url.path.startswith('/_cluster/health/'):
                 return httpx.Response(200,json=dict(status='yellow',active_primary_shards=1,initializing_shards=0))
             name=request.url.path.split('/')[1]
-            return httpx.Response(200,json={name:{'settings':{'index':{'uuid':'new'}}}})
+            return httpx.Response(200,json={name:{'settings':{'index':{'uuid':'B'*22}}}})
         lab=Mock()
         counts=Counter()
         url='https://127.0.0.1:8443'
@@ -203,5 +276,5 @@ class ScaContinuity(unittest.TestCase):
         with (patch('scripts.wazuh_service.start_indexer',return_value=(url,'2.19.8')),
              patch.object(access,'client',return_value=client),
              self.assertRaisesRegex(RuntimeError,'index generation changed')):
-            recover(lab,None,{'harbor':'old','summit':'new'},lambda:None,counts)
+            recover(lab,None,{'harbor':'A'*22,'summit':'B'*22},lambda:None,counts)
         self.assertEqual(counts,Counter())

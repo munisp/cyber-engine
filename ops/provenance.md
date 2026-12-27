@@ -395,3 +395,53 @@ The local browser drill reproduced the retained results for five synthetic
 accounts and 16 capabilities using the pinned Keycloak release and Chromium
 Headless Shell verified against the signed Debian package index.
 Release remains held.
+
+### Wazuh Indexer identity during SCA reads
+
+This checkpoint builds on `43ce24e93c6aba802487a4b3097c65e8d23bcb55`.
+The local stream run recovered 10,000 events per synthetic tenant across
+two minutes with no missing or extra rows. The 400 batches of 50 had a
+p95 latency of 92.65 ms. Four mixed batches were refused. The separate
+custody drill verified 64 receipts per tenant. Four financial receipts
+were recovered using synthetic extracts with no external actions.
+
+The isolated detection and framework checks reproduced the retained
+evidence. Sixty of 61 mapped IDs had synthetic signal links. The reference
+check also counted 55 D3FEND IDs. Effectiveness remains unassessed. The
+local Kubernetes exercise used no workloads. Falco processed one alert
+from an audit file. No host runtime monitoring took place.
+
+Single-host PostgreSQL promotion recovered in 253 ms with 32 receipts per
+tenant. Kafka verified 36 records per tenant and measured 10,263 ms to
+write recovery after leader loss. Neither check reported missing or
+duplicate records. The Keycloak rollover and local monitor drills ran too.
+
+The standalone Wazuh Indexer exercise completed eight reads with observer
+checks on both sides. Setup recreated the unassessed control index while
+retaining the six projected fields, document ID, version, sequence number
+and primary term. The observer rejected the changed UUID during the read
+and again before a subsequent read. Each of three access boundaries
+produced four denials. Observers could read neither the selected document
+nor another tenant's settings. Document readers could not read settings.
+The withdrawn observer was refused both before and after restart.
+Only the authorized synthetic Harbor report entered assessment.
+
+The lab used separate temporary certificates under one operator. Index
+settings permission extends beyond the requested UUID. Independent
+identity custody, host monitoring, Wazuh manager and agent operation,
+Velero controller restores and cross-host recovery remain open.
+The combined general service report is historical. This host lacks the
+documented scratch space, RAM and compatible Go toolchain for that suite.
+
+The four-provider suite reproduced the standalone Wazuh checks. It
+matched 307 grant receipts to four original observations (113 MISP, 18
+OpenCTI, 58 Wazuh and 118 Velero). MISP and Wazuh reported deliberate
+synthetic failures. OpenCTI reported a pass and Velero remained unknown.
+Eight interrupted deliveries preserved the empty local receipt. Sixteen
+restores with omitted proof or the wrong digest were rejected. Grant
+counts describe authorization checks for the same four observations.
+
+The local browser exercise reproduced the retained results for five
+synthetic accounts across 16 capabilities. It used the pinned Keycloak
+release and Chromium Headless Shell verified against the signed Debian
+package index. Release remains held and customer acceptance pending.

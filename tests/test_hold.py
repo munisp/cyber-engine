@@ -459,6 +459,14 @@ class PreflightTests(unittest.TestCase):
             for field,bad in [('module_restarts',True),('module_restarts',0),
                               ('import_checks',1),('empty_checks',1)]])
 
+    def test_resealed_index_evidence_requires_distinct_observer_checks(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks','wazuh','provider','isolation',key],wrong)
+            for key,wrong in [('generation_bound_reads',6),('mid_read_rejections',True),
+                              ('stale_generation_rejections',0),('identical_recreations',1.0),
+                              ('reader_settings_denials',3),('observer_retired_denials',1),
+                              ('observer_document_denials',0),('observer_tenant_denials',None)]])
+
     def test_indexer_evidence_after_rehash(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'

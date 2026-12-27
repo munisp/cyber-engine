@@ -61,7 +61,7 @@
       "leader_loss",
       "rejoined"
     ],
-    "write_recovery_ms": 10444
+    "write_recovery_ms": 10263
   },
   "keycloak": {
     "current": 200,
@@ -79,7 +79,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 301,
+    "recovery_ms": 253,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

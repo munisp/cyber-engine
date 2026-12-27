@@ -163,7 +163,7 @@ def check_providers(report):
     # Two outer confirmations plus mandatory checks inside each adapter.
     # Polling can add checks. The 600-second grant intersects at most 11
     # minute windows, each limited to 600 requests by the staging API.
-    minimum = {'misp':13,'opencti':8,'wazuh':8,'velero':80}
+    minimum = {'misp':13,'opencti':8,'wazuh':40,'velero':80}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -241,7 +241,10 @@ def check_providers(report):
     isolation=indexer['isolation']
     expected=dict(document_denials=4,fields=6,tls_denials=2,unassigned_denials=2,tenant_denials=4,search_denials=4,
                   scoped_reads=4,restarts=2,revoked=403,remaining_reader=200,generation_checks=4,
-                  replacement_rejections=1,retired_denials=2,retained_reads=2)
+                  replacement_rejections=1,retired_denials=2,retained_reads=2,
+                  generation_bound_reads=8,mid_read_rejections=1,stale_generation_rejections=1,
+                  identical_recreations=1,reader_settings_denials=4,observer_retired_denials=2,
+                  observer_document_denials=4,observer_tenant_denials=4)
     require(isolation==expected and integers(isolation.values()))
     require(indexer['agent'] is False and indexer['manager'] is False and
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
