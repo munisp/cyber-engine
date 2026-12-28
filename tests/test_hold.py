@@ -579,6 +579,16 @@ class PreflightTests(unittest.TestCase):
                               ('reader_settings_denials',3),('observer_retired_denials',1),
                               ('observer_document_denials',0),('observer_tenant_denials',None)]])
 
+    def test_resealed_rotation_requires_every_phase_and_recovery(self):
+        root=['checks','wazuh']
+        path=root+['provider','rotation']
+        self.assert_evidence_rejected('providers',[(path,None),(root+['bound_grants'],58),
+            (root+['provider','isolation','restarts'],2),(root+['provider','isolation','generation_checks'],4)]
+            +[(path+['denied_pairs',phase],bad) for phase,bad in
+              [('before',True),('gap',2),('switched',1),('restarted',1),('closed',2)]]
+            +[(path+[key],bad) for key,bad in [('cutover_ms',True),('restart_ms',0),('restart_ms',600000),
+               ('scoped_reads',1),('excluded_documents',1),('permission_denials',9),('pki_revoked',True)]])
+
     def test_indexer_evidence_after_rehash(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'
@@ -1210,6 +1220,18 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 publish_window(pool, send, 0, 5, lambda: 100, 1)
         self.assertEqual(sent,[0,1,2])
+
+    def test_late_batch_accounting_uses_finite_schedule_and_exact_boundaries(self):
+        from scripts.scorecard import receipt_backlog
+        # Exact-deadline receipts are on time. A start at deadline is too late.
+        self.assertEqual(receipt_backlog([[0,10],[20,21],[21,30]],10),
+                         dict(peak=1,at_send=1,in_flight=0,on_time_tail=1))
+        # Two deadlines pass during the first batch, then a late final batch
+        # must not invent future work after the schedule has ended.
+        self.assertEqual(receipt_backlog([[0,21],[21,22],[22,29],[30,500]],10),
+                         dict(peak=2,at_send=1,in_flight=2,on_time_tail=0))
+        self.assertEqual(receipt_backlog([[0,10],[10,20]],10),
+                         dict(peak=0,at_send=0,in_flight=0,on_time_tail=2))
 
     def test_deadlines_include_checkpoint_time_and_unresolved_backlog(self):
         from scripts.preflight import check_stream

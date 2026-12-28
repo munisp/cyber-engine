@@ -13,7 +13,7 @@ import yaml
 
 from scripts import indexer_access as access
 from scripts.wazuh_service import (UID,EXCLUDED,RevisionChanged,check_hidden,
-    check_revision,payload,read,revision,selected)
+    check_revision,payload,read,revision,selected,check_inactive,start_indexer)
 
 
 class IndexerIsolation(unittest.TestCase):
@@ -58,6 +58,64 @@ class IndexerIsolation(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 access.roles([name])
 
+    def test_successors_replace_only_harbor_mappings(self):
+        def policy():
+            return {f.name:f.read_bytes() for f in self.root.glob('*.yml')}
+        access.policies(self.root,('harbor',))
+        previous=policy()
+        access.policies(self.root,())
+        self.assertEqual(set(yaml.safe_load((self.root/'roles_mapping.yml').read_text())),{'_meta'})
+        access.policies(self.root,('harbor',),rotated=True)
+        changed=policy()
+        self.assertEqual(set(changed),set(previous))
+        self.assertEqual([name for name in changed if changed[name]!=previous[name]],['roles_mapping.yml'])
+        mapping=yaml.safe_load(changed['roles_mapping.yml'])
+        del mapping['_meta']
+        self.assertEqual(mapping,{'read_harbor':{'users':['next_harbor']},
+                                  'generation_harbor':{'users':['next_generation_harbor']}})
+        access.policies(self.root,())
+        self.assertEqual(set(yaml.safe_load((self.root/'roles_mapping.yml').read_text())),{'_meta'})
+
+    def test_rotation_rejects_mixed_profiles_before_writing(self):
+        for active,options in [((),{}),(('summit',),{}),(access.TENANTS,{}),
+                               (('harbor',),{'indicator':'sample'}),(('harbor',),{'service_hash':'sample'}),
+                               (('harbor',),{'position_for':'sample'}),(('harbor',),{'rotated':1})]:
+            with self.subTest(active=active,options=options),self.assertRaisesRegex(RuntimeError,'rotation'):
+                access.policies(self.root,active,**({'rotated':True}|options))
+            self.assertFalse(list(self.root.iterdir()))
+        for options in ({},{'restart':True,'cti_restart':True},{'restart':True,'service_hash':'sample'}):
+            with self.subTest(options=options),self.assertRaisesRegex(RuntimeError,'rotation'):
+                start_indexer(None,None,rotated=True,**options)
+
+    def test_withdrawal_requires_two_explicit_denials(self):
+        def check(first,second):
+            with (httpx.Client(base_url='https://127.0.0.1',transport=httpx.MockTransport(
+                      lambda r:httpx.Response(first))) as reader,
+                  httpx.Client(base_url='https://127.0.0.1',transport=httpx.MockTransport(
+                      lambda r:httpx.Response(second))) as observer):
+                check_inactive(reader,observer,'harbor',lambda:None)
+        check(403,403)
+        for code in (200,401,404,429,503):
+            for first,second in [(code,403),(403,code)]:
+                with self.subTest(first=first,second=second),self.assertRaisesRegex(RuntimeError,'denial'):
+                    check(first,second)
+
+    def test_grant_loss_stops_withdrawal_at_each_boundary(self):
+        events=[]
+        class Local:
+            def get(self,path):
+                events.append(path)
+                return httpx.Response(403)
+        for limit in range(3):
+            events.clear()
+            def grant():
+                if len(events)==limit:
+                    raise PermissionError('expired')
+            with self.assertRaises(PermissionError):
+                check_inactive(Local(),Local(),'harbor',grant)
+            prefix='/wazuh-alerts-4.x-harbor/'
+            self.assertEqual(events,[prefix+'_doc/'+UID,prefix+'_settings/index.uuid'][:limit])
+
     def test_short_lived_identities_and_transport(self):
         conf=self.root/'indexer'
         conf.mkdir()
@@ -66,7 +124,7 @@ class IndexerIsolation(unittest.TestCase):
         issuer=read(conf/'issuer.pem')
         subjects=set()
         keys=set()
-        for who in ('node','setup','unassigned','cti_reader','cti_observer','cti_epoch','cti_position','harbor','summit','generation_harbor','generation_summit'):
+        for who in ('node','setup','unassigned','cti_reader','cti_observer','cti_epoch','cti_position','harbor','summit','generation_harbor','generation_summit',*access.ROTATED):
             folder=conf if who=='node' else self.root
             cert=read(folder/(who+'.pem'))
             cert.verify_directly_issued_by(issuer)
@@ -81,8 +139,8 @@ class IndexerIsolation(unittest.TestCase):
                 self.assertEqual(names.get_values_for_type(x509.IPAddress),[ip_address('127.0.0.1')])
             subjects.add(cert.subject)
             keys.add(cert.public_key().public_numbers().n)
-        self.assertEqual(len(keys),11)
-        self.assertEqual(len(subjects),11)
+        self.assertEqual(len(keys),13)
+        self.assertEqual(len(subjects),13)
         settings=access.settings()
         self.assertEqual(settings['plugins.security.authcz.admin_dn'],['CN=setup'])
         self.assertEqual(settings['plugins.security.nodes_dn'],['CN=node'])

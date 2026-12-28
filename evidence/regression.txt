@@ -279,6 +279,7 @@ test_indexer_evidence_after_rehash (tests.test_hold.PreflightTests.test_indexer_
 test_interrupted_grant_checks_require_evidence_at_both_stages (tests.test_hold.PreflightTests.test_interrupted_grant_checks_require_evidence_at_both_stages) ... ok
 test_interrupted_senders_cannot_be_promoted_to_complete_deliveries (tests.test_hold.PreflightTests.test_interrupted_senders_cannot_be_promoted_to_complete_deliveries) ... ok
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
+test_late_batch_accounting_uses_finite_schedule_and_exact_boundaries (tests.test_hold.PreflightTests.test_late_batch_accounting_uses_finite_schedule_and_exact_boundaries) ... ok
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
 test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree (tests.test_hold.PreflightTests.test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree) ... ok
 test_opencti_recovery_time_must_include_the_last_launch (tests.test_hold.PreflightTests.test_opencti_recovery_time_must_include_the_last_launch) ... ok
@@ -331,6 +332,7 @@ test_resealed_provider_checks_require_internal_authorization (tests.test_hold.Pr
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
+test_resealed_rotation_requires_every_phase_and_recovery (tests.test_hold.PreflightTests.test_resealed_rotation_requires_every_phase_and_recovery) ... ok
 test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_hold.PreflightTests.test_resealed_shutdown_requires_completion_and_exact_phase_totals) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
@@ -355,10 +357,14 @@ test_preflight_rejects_partial_recovery_and_swapped_positions (tests.test_inbox.
 test_saved_history_is_bound_to_topic_generation_cluster_and_tenant (tests.test_inbox.SignedPositions.test_saved_history_is_bound_to_topic_generation_cluster_and_tenant) ... ok
 test_signed_records_match_exact_sender_order (tests.test_inbox.SignedPositions.test_signed_records_match_exact_sender_order) ... ok
 test_topic_uuid_uses_signed_bits_and_urlsafe_alphabet (tests.test_inbox.SignedPositions.test_topic_uuid_uses_signed_bits_and_urlsafe_alphabet) ... ok
+test_grant_loss_stops_withdrawal_at_each_boundary (tests.test_indexer_access.IndexerIsolation.test_grant_loss_stops_withdrawal_at_each_boundary) ... ok
 test_only_exact_local_endpoint_before_credential_access (tests.test_indexer_access.IndexerIsolation.test_only_exact_local_endpoint_before_credential_access) ... ok
 test_record_must_match_tenant_agent_and_check (tests.test_indexer_access.IndexerIsolation.test_record_must_match_tenant_agent_and_check) ... ok
 test_roles_have_one_index_and_one_action (tests.test_indexer_access.IndexerIsolation.test_roles_have_one_index_and_one_action) ... ok
+test_rotation_rejects_mixed_profiles_before_writing (tests.test_indexer_access.IndexerIsolation.test_rotation_rejects_mixed_profiles_before_writing) ... ok
 test_short_lived_identities_and_transport (tests.test_indexer_access.IndexerIsolation.test_short_lived_identities_and_transport) ... ok
+test_successors_replace_only_harbor_mappings (tests.test_indexer_access.IndexerIsolation.test_successors_replace_only_harbor_mappings) ... ok
+test_withdrawal_requires_two_explicit_denials (tests.test_indexer_access.IndexerIsolation.test_withdrawal_requires_two_explicit_denials) ... ok
 test_duplicate_metadata_or_nested_result_fails_closed (tests.test_indexer_access.ScaContinuity.test_duplicate_metadata_or_nested_result_fails_closed) ... ok
 test_exclusion_is_a_document_specific_negative_response (tests.test_indexer_access.ScaContinuity.test_exclusion_is_a_document_specific_negative_response) ... ok
 test_grant_loss_around_settings_stops_further_reads (tests.test_indexer_access.ScaContinuity.test_grant_loss_around_settings_stops_further_reads) ... ok
@@ -719,6 +725,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 719 tests in 227.702s
+Ran 725 tests in 212.582s
 
 OK

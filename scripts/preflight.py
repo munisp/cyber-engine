@@ -247,7 +247,7 @@ def check_providers(report):
     # minute windows, each limited to 600 requests by the staging API.
     # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
     # seals and a scope control, ten paired fences and six restart grants.
-    minimum = {'misp':174,'opencti':117,'wazuh':40,'velero':179}
+    minimum = {'misp':174,'opencti':117,'wazuh':125,'velero':179}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -349,13 +349,22 @@ def check_providers(report):
                         recovered_ms=recovered)
     exact(intel,expected_intel)
     indexer = checks['wazuh']['provider']
-    require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation'})
+    require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation','rotation'})
+    # The SCA adapter has no grant-bearing readiness polls.
+    exact(checks['wazuh']['bound_grants'],125)
+    rotation=indexer['rotation']
+    require(type(rotation) is dict)
+    durations=[rotation.get(name) for name in ('cutover_ms','restart_ms')]
+    require(integers(durations) and min(durations)>0 and sum(durations)<600_000)
+    exact(rotation,dict(denied_pairs=dict(before=1,gap=3,switched=2,restarted=2,closed=3),
+                        permission_denials=10,excluded_documents=2,scoped_reads=2,
+                        cutover_ms=durations[0],restart_ms=durations[1]))
     require(indexer['plugins']==['job-scheduler','index-management','security'])
     isolation=indexer['isolation']
     expected=dict(document_denials=4,fields=6,tls_denials=2,unassigned_denials=2,tenant_denials=4,search_denials=4,
-                  scoped_reads=4,restarts=2,revoked=403,remaining_reader=200,generation_checks=4,
+                  scoped_reads=4,restarts=3,revoked=403,remaining_reader=200,generation_checks=6,
                   replacement_rejections=1,retired_denials=2,retained_reads=2,
-                  generation_bound_reads=8,mid_read_rejections=1,stale_generation_rejections=1,
+                  generation_bound_reads=11,mid_read_rejections=1,stale_generation_rejections=1,
                   identical_recreations=1,reader_settings_denials=4,observer_retired_denials=2,
                   observer_document_denials=4,observer_tenant_denials=4)
     require(isolation==expected and integers(isolation.values()))

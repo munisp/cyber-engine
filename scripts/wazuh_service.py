@@ -1,6 +1,7 @@
 """Dedicated secured SCA and OpenCTI search nodes. No manager, agent, live feeds or host monitoring."""
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack,contextmanager
+from time import monotonic_ns
 import re
 from copy import deepcopy
 import json
@@ -17,7 +18,9 @@ from scripts.lab import HOST,address,port,require,wait
 from cyberengine.store import digest,now
 
 
-def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False):
+def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False,rotated=False):
+    require(type(rotated) is bool and (not rotated or (restart and not cti_restart and service_hash is None)),
+            'invalid rotation restart')
     root = lab.root
     src = home/'wz/etc/wazuh-indexer'
     conf = root/'indexer'
@@ -57,13 +60,14 @@ def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False):
         if service:
             return base,version
         # An admin can read the root before the role database has loaded.
-        with access.client(root,base,'harbor') as reader:
+        who=access.ROTATED[0] if rotated else 'harbor'
+        with access.client(root,base,who) as reader:
             def ready():
                 auth=reader.get('/_plugins/_security/authinfo')
                 if auth.status_code==503:
                     return False
                 info=auth.raise_for_status().json()
-                return info['user_name']=='harbor' and 'read_harbor' in info['roles']
+                return info['user_name']==who and 'read_harbor' in info['roles']
             wait(ready,'certificate roles')
         return base,version
 
@@ -264,10 +268,10 @@ def check_readers(root,base,fixtures,pins,generations,authorized,counts):
     return results
 
 
-def recover(lab,home,generations,authorized,counts):
+def recover(lab,home,generations,authorized,counts,*,rotated=False):
     lab.stop('wazuh')
     authorized()
-    base,_=start_indexer(lab,home,restart=True)
+    base,_=start_indexer(lab,home,restart=True,rotated=rotated)
     with access.client(lab.root,base,'setup') as setup:
         for tenant in AGENTS:
             def available():
@@ -334,6 +338,76 @@ def retained(root,base,fixtures,pins,generations,replacement,authorized,counts):
         return result
 
 
+def check_inactive(reader,observer,tenant,authorized):
+    """A transport failure or a missing record cannot prove role withdrawal."""
+    path='/'+access.index(tenant)
+    authorized()
+    require(reader.get(path+'/_doc/'+UID).status_code==403,'inactive reader denial required')
+    authorized()
+    require(observer.get(path+'/_settings/index.uuid').status_code==403,'inactive observer denial required')
+    authorized()
+
+
+def rotation(lab,home,base,fixtures,pins,generations,authorized,counts):
+    """Move both grants through a verified blackout and reopen from durable role state."""
+    names={'original':('harbor','generation_harbor'),'successor':access.ROTATED,
+           'peer':('summit','generation_summit')}
+    denied={}
+    stats=Counter()
+
+    def clients(stack):
+        return {key:tuple(stack.enter_context(access.client(lab.root,base,who)) for who in pair)
+                for key,pair in names.items()}
+
+    def inactive(phase,pairs,keys):
+        denied[phase]=0
+        for key in keys:
+            check_inactive(*pairs[key],'summit' if key=='peer' else 'harbor',authorized)
+            denied[phase]+=1
+
+    def confirm(phase,pairs):
+        inactive(phase,pairs,('original','peer'))
+        reader,observer=pairs['successor']
+        own='/'+access.index('harbor')
+        other='/'+access.index('summit')
+        settings='/_settings/index.uuid'
+        for client,path in ((reader,own+settings),(reader,other+'/_doc/'+UID),(reader,own+'/_search'),
+                            (observer,own+'/_doc/'+UID),(observer,other+settings)):
+            authorized()
+            require(client.get(path).status_code==403,'successor role exceeded scope')
+            stats['permission_denials']+=1
+        authorized()
+        check_hidden(reader.get(own+'/_doc/'+EXCLUDED),'harbor')
+        stats['excluded_documents']+=1
+        scoped_read(observer,reader,'harbor',authorized,fixtures,pins,generations,counts)
+        stats['scoped_reads']+=1
+
+    with ExitStack() as stack:
+        pairs=clients(stack)
+        reader,observer=pairs['original']
+        scoped_read(observer,reader,'harbor',authorized,fixtures,pins,generations,counts)
+        inactive('before',pairs,('successor',))
+        started=monotonic_ns()
+        authorized()
+        access.configure(lab,base,())
+        inactive('gap',pairs,names)
+        authorized()
+        access.configure(lab,base,('harbor',),rotated=True)
+        confirm('switched',pairs)
+        cutover_ms=(monotonic_ns()-started)//1_000_000
+
+    started=monotonic_ns()
+    base=recover(lab,home,generations,authorized,counts,rotated=True)
+    with ExitStack() as stack:
+        pairs=clients(stack)
+        confirm('restarted',pairs)
+        restart_ms=(monotonic_ns()-started)//1_000_000
+        authorized()
+        access.configure(lab,base,())
+        inactive('closed',pairs,names)
+    return dict(**stats,denied_pairs=denied,cutover_ms=cutover_ms,restart_ms=restart_ms)
+
+
 def observe(lab,home,authorized):
     base,version=start_indexer(lab,home)
     fixtures={}
@@ -370,6 +444,7 @@ def observe(lab,home,authorized):
     retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
     base=recover(lab,home,generations,authorized,counts)
     result=retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
-    return result,dict(engine=version,duplicate=409,agent=False,manager=False,
+    rotated=rotation(lab,home,base,fixtures,pins,generations,authorized,counts)
+    return result,dict(engine=version,rotation=rotated,duplicate=409,agent=False,manager=False,
         plugins=['job-scheduler','index-management','security'],
         isolation=dict(**counts,fields=len(access.SCA_FIELDS),revoked=403,remaining_reader=200))

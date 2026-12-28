@@ -19,6 +19,7 @@ from scripts.lab import HOST,require
 
 TENANTS=('harbor','summit')
 OBSERVERS=tuple('generation_'+t for t in TENANTS)
+ROTATED=('next_harbor','next_generation_harbor')
 SCA_ID=digest(['app','synthetic-sca'])
 SCA_FIELDS=('timestamp','agent.id','data.sca.type','data.sca.policy_id','data.sca.check.id','data.sca.check.result')
 CTI_INDEX='opencti_stix_domain_objects-000001'
@@ -48,7 +49,7 @@ def credentials(root,conf):
     def save(path,builder):
         write_private(path,builder.sign(ca,hashes.SHA256()).public_bytes(serialization.Encoding.PEM))
     save(conf/'issuer.pem',issue(ca,issuer).add_extension(x509.BasicConstraints(ca=True,path_length=0),True))
-    for who in ('node','setup','unassigned','cti_reader','cti_observer','cti_position','cti_epoch',*TENANTS,*OBSERVERS):
+    for who in ('node','setup','unassigned','cti_reader','cti_observer','cti_position','cti_epoch',*TENANTS,*OBSERVERS,*ROTATED):
         key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
         cert=issue(key,x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,who)]))
         folder=root
@@ -73,7 +74,9 @@ def settings(*,service=False):
     return config
 
 
-def policies(directory,active,*,service_hash=None,indicator=None,position_for=None):
+def policies(directory,active,*,service_hash=None,indicator=None,position_for=None,rotated=False):
+    require(type(rotated) is bool and (not rotated or (active==('harbor',) and service_hash is None
+            and indicator is None and position_for is None)),'invalid rotation policy')
     directory.mkdir(mode=0o700,exist_ok=True)
     domain=dict(http_enabled=True,transport_enabled=True,order=0,
                 http_authenticator=dict(type='clientcert',challenge=False,config=dict(username_attribute='cn')),
@@ -87,6 +90,9 @@ def policies(directory,active,*,service_hash=None,indicator=None,position_for=No
         data['rolesmapping'][observer]=dict(users=[observer])
         data['roles'][observer]=dict(index_permissions=[dict(
             index_patterns=[index(tenant)],allowed_actions=['indices:monitor/settings/get'])])
+    if rotated:
+        data['rolesmapping']['read_harbor']=dict(users=[ROTATED[0]])
+        data['rolesmapping']['generation_harbor']=dict(users=[ROTATED[1]])
     if position_for is not None:
         require(not active and service_hash is not None and indicator is None,'mixed position policy')
         identifier(position_for)
@@ -146,18 +152,18 @@ def loopback_port(base):
 
 def client(root,base,who):
     loopback_port(base)
-    require(who in (None,'setup','unassigned','cti_reader','cti_observer','cti_position','cti_epoch',*TENANTS,*OBSERVERS),'unknown client')
+    require(who in (None,'setup','unassigned','cti_reader','cti_observer','cti_position','cti_epoch',*TENANTS,*OBSERVERS,*ROTATED),'unknown client')
     ctx=ssl.create_default_context(cafile=str(root/'indexer/issuer.pem'))
     if who:
         ctx.load_cert_chain(root/(who+'.pem'),root/(who+'.key'))
     return httpx.Client(base_url=base,verify=ctx,trust_env=False,timeout=12)
 
 
-def configure(lab,base,active,*,service_hash=None,indicator=None,position_for=None):
+def configure(lab,base,active,*,service_hash=None,indicator=None,position_for=None,rotated=False):
     root=lab.root
     conf=root/'indexer'
     directory=root/'roles'
-    policies(directory,active,service_hash=service_hash,indicator=indicator,position_for=position_for)
+    policies(directory,active,service_hash=service_hash,indicator=indicator,position_for=position_for,rotated=rotated)
     tool=root/'secured/plugins/opensearch-security/tools/securityadmin.sh'
     lab.run(['bash',tool,'-h',HOST,'-p',loopback_port(base),'-cn','staging-indexer',
              '-cacert',conf/'issuer.pem','-cert',root/'setup.pem','-key',root/'setup.key',
