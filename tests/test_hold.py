@@ -1364,7 +1364,10 @@ class PreflightTests(unittest.TestCase):
         for tenant in ('harbor','summit'):
             partial=['interrupted_senders','tenants',tenant]
             complete=['crash_recovery','sender_history',tenant]
+            changes.extend((partial+['paired_loss_rejected'], value) for value in (False, None, 1))
             for path,count in [(partial+['preserved_captures'],2),
+                               (partial+['review','verified_capture_seals'],3),
+                               (complete+['verified_capture_seals'],200),
                                (partial+['appended_after_restart'],1),
                                (partial+['review','verified_capture_pins'],3),
                                (complete+['verified_capture_pins'],200)]:

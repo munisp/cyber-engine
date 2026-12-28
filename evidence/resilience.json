@@ -98,10 +98,6 @@
           "visible"
         ],
         [
-          3,
-          "visible"
-        ],
-        [
           1,
           "visible"
         ],
@@ -113,6 +109,10 @@
       "summit": [
         [
           2,
+          "visible"
+        ],
+        [
+          3,
           "visible"
         ],
         [
@@ -132,8 +132,8 @@
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
-        3,
-        1
+        1,
+        2
       ]
     ],
     "tenants": {
@@ -165,27 +165,7 @@
     "withdrawal_observations": {
       "after": [
         [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
           3,
-          "denied"
-        ],
-        [
-          2,
           "denied"
         ],
         [
@@ -194,12 +174,20 @@
         ],
         [
           1,
+          "denied"
+        ],
+        [
+          1,
+          "denied"
+        ],
+        [
+          2,
           "denied"
         ]
       ],
       "before": [
         [
-          2,
+          1,
           "visible"
         ],
         [
@@ -213,17 +201,37 @@
         [
           3,
           "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 12105
+    "write_recovery_ms": 15316
   },
   "keycloak": {
     "current": 200,
     "disabled": 403,
     "handoff_ms": {
-      "initial": 70405,
-      "rollover": 59435
+      "initial": 50178,
+      "rollover": 63217
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
@@ -238,7 +246,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 780,
+    "recovery_ms": 1335,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

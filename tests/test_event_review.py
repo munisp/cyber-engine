@@ -126,6 +126,13 @@ class CollectorReview(unittest.TestCase):
             valid = subprocess.run(args+opts,capture_output=True,timeout=25,check=True)
             report = json.loads(valid.stdout)
             self.assertEqual(report['verified_capture_pins'],2)
+            self.assertEqual(report['verified_capture_seals'],2)
+            seal_path = paths[2]/'1.seal'
+            original = seal_path.read_bytes()
+            seal_path.write_bytes((paths[2]/'0.seal').read_bytes())
+            blocked = subprocess.run(args+opts,capture_output=True,timeout=25)
+            self.assertEqual((blocked.returncode,blocked.stdout),(2,b''))
+            seal_path.write_bytes(original)
             self.assertFalse(report['resume_authorized'])
             for option in ([], ['--capture-pins',paths[2]], opts):
                 if option==opts:
@@ -134,6 +141,81 @@ class CollectorReview(unittest.TestCase):
                     blocked = subprocess.run(args+option,capture_output=True,timeout=25)
                     self.assertEqual((blocked.returncode,blocked.stdout),(2,b''))
                     self.assertNotIn(folder.encode(),blocked.stderr)
+
+    def test_interrupted_review_requires_signature_even_on_the_unsent_tail(self):
+        from scripts.event_spool import WitnessedOutbox
+        from scripts.inventory_review import review
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
+            captures = root/'captures'
+            for path in (*paths, captures):
+                path.mkdir(mode=0o700)
+            witness = Ed25519PrivateKey.generate()
+            batches = self.batches + [dict(events=[base.ev('inventory', 'unsent')])]
+            packet = self.sign(batches)
+            source = root/'manifest'
+            source.write_bytes(canonical(packet).encode())
+            source.chmod(0o600)
+            sender = source, self.sender.public_key(), digest(packet)
+            box = WitnessedOutbox(*paths, self.cfg, 'harbor', sender, witness, create=True, captures=captures)
+            for i, batch in enumerate(batches):
+                box.capture(i, batch)
+            box.reserve(0)
+            box.record(0, self.tags[0])
+            box.reserve(1)
+            args = (self.cfg, 'harbor', sender, self.receipt, self.auditor.public_key(),
+                    digest(self.receipt), paths, witness.public_key())
+            result = review(*args, interrupted_at=2, captures=captures)
+            self.assertEqual((result['verified_capture_seals'], result['matched_receipts'],
+                              result['committed_batches']), (3, 1, 2))
+            self.assertFalse(result['resume_authorized'])
+            (paths[2]/'2.seal').write_bytes((paths[2]/'1.seal').read_bytes())
+            with self.assertRaises(InvalidSignature):
+                review(*args, interrupted_at=2, captures=captures)
+            self.assertFalse((paths[0]/'2.claim').exists())
+
+    def test_digest_only_journal_is_reviewable_but_cannot_resume_as_sealed(self):
+        from scripts.event_spool import WitnessedOutbox
+        from scripts.inventory_review import review
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
+            captures = root/'captures'
+            for path in (*paths, captures):
+                path.mkdir(mode=0o700)
+            witness = Ed25519PrivateKey.generate()
+            source = root/'manifest'
+            source.write_bytes(canonical(self.packet).encode())
+            source.chmod(0o600)
+            sender = source, self.sender.public_key(), digest(self.packet)
+            box = WitnessedOutbox(*paths, self.cfg, 'harbor', sender, witness, create=True, captures=captures)
+            for i,batch in enumerate(self.batches):
+                box.capture(i,batch)
+                box.reserve(i)
+                box.record(i,self.tags[i])
+            args = (self.cfg, 'harbor', sender, self.receipt, self.auditor.public_key(),
+                    digest(self.receipt), paths, witness.public_key())
+            for p in paths[2].glob('*.seal'):
+                p.unlink()
+            with self.assertRaises(ValueError):
+                review(*args, captures=captures)
+            previous = sender[2]
+            for i in range(box.sequence):
+                path = paths[1]/f'{i}.witness'
+                body = json.loads(path.read_bytes())['body']
+                del body['capture_seals']
+                body['previous'] = previous
+                doc = dict(body=body, signature=witness.sign(canonical(body).encode()).hex())
+                path.write_bytes(canonical(doc).encode())
+                previous = digest(doc)
+                (paths[2]/f'{i}.pin').write_text(previous)
+            report = review(*args, captures=captures)
+            self.assertEqual(report['verified_capture_seals'],0)
+            self.assertEqual(report['verified_capture_pins'],len(self.batches))
+            self.assertFalse(report['resume_authorized'])
+            with self.assertRaises(ValueError):
+                WitnessedOutbox(*paths, self.cfg, 'harbor', sender, witness, captures=captures)
 
     def test_public_witness_review_matches_acknowledged_and_unresolved_batches(self):
         from scripts.event_spool import WitnessedOutbox

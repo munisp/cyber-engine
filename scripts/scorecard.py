@@ -222,9 +222,10 @@ def main(target):
             html_out += (f"<tr><td>{escape(tenant)}</td><td>{start}–{start+row['batches']-1}</td>"
                          f"<td>{row['p95_ms']:.2f}</td><td>{row['max_ms']:.2f}</td>"
                          f"<td>{row['above_interval']}</td></tr>")
-    html_out += """</tbody></table><p>The sender scheduled one batch per tenant every 600 ms.
+    html_out += f"""</tbody></table><p>The sender scheduled one batch per tenant every 600 ms.
 Batch duration includes local readback, claim and receipt storage. It excludes restart downtime. The interval describes the test schedule. Production targets remain open.</p>
 <h3>Local capture while delivery pauses</h3>
+<p>Offline review verified {sum(t['verified_capture_seals'] for t in stream['crash_recovery']['sender_history'].values())} capture signatures. In a separate interruption drill, {sum(t['paired_loss_rejected'] for t in stream['interrupted_senders']['tenants'].values())} tenants rejected recovery when an unsent batch and its digest were removed together from a copy. The original files survived restart. The operator retained all signing keys. A capture signature cannot confirm delivery or approve a retry.</p>
 <p>Capture time starts at the scheduled slot and ends after the local file and directory sync. Peak unconfirmed batches include requests in flight. The final columns count batches saved during each restart check.</p>
 <table><thead><tr><th>Tenant</th><th>Capture p95 (ms)</th><th>Late captures</th><th>Peak unconfirmed</th><th>First pause</th><th>Second pause</th></tr></thead><tbody>"""
     for tenant, row in stream['capture'].items():

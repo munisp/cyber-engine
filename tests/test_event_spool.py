@@ -317,6 +317,87 @@ class CaptureRecovery(unittest.TestCase):
         self.assertFalse((self.data/'2.batch').exists())
         self.assertFalse((self.captures/'2.pin').exists())
 
+    def test_lost_pair_cannot_be_recreated_by_either_capture_path(self):
+        box = self.open()
+        (self.data/'1.batch').unlink()
+        (self.captures/'1.pin').unlink()
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+        with self.assertRaises(ValueError):
+            box.capture(1, self.export[1])
+        self.assertFalse((self.data/'1.batch').exists())
+        self.assertFalse((self.captures/'1.pin').exists())
+        self.assertFalse((self.data/'2.batch').exists())
+
+    def test_signature_binds_the_manifest_index_and_exact_stored_digest(self):
+        # Construct the verifier's message independently of the writer.
+        from hashlib import sha256
+        from cyberengine.store import canonical
+        ref = sha256((self.data/'1.batch').read_bytes()).hexdigest()
+        body = dict(purpose='cyber-engine/inventory-capture/v1', manifest=self.sender[2],
+                    index=1, sha256=ref)
+        path = self.pins/'1.seal'
+        self.key.public_key().verify(path.read_bytes(), canonical(body).encode())
+        for change in [dict(index=0), dict(manifest=digest('other tenant')),
+                       dict(sha256=digest('other batch')), dict(purpose='delivery')]:
+            path.write_bytes(self.key.sign(canonical(body | change).encode()))
+            with self.subTest(change=change), self.assertRaises(InvalidSignature):
+                self.open().resume_capture(self.export)
+            with self.assertRaises(InvalidSignature):
+                self.open().reserve(1)
+        self.assertFalse((self.journal/'3.witness').exists())
+        self.assertFalse((self.data/'1.claim').exists())
+        self.assertFalse((self.data/'2.batch').exists())
+
+    def test_missing_or_truncated_seal_stops_before_append(self):
+        path = self.pins/'1.seal'
+        path.write_bytes(path.read_bytes()[:32])
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+        path.unlink()
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+        with self.assertRaises(FileNotFoundError):
+            self.open().reserve(1)
+        self.assertFalse((self.data/'2.batch').exists())
+
+    def test_confirmed_seal_is_required_on_delivery_restart(self):
+        path = self.pins/'0.seal'
+        path.write_bytes((self.pins/'1.seal').read_bytes())
+        with self.assertRaises(InvalidSignature):
+            self.open()
+
+    def test_interrupted_signature_publication_prevents_resume(self):
+        from unittest.mock import patch
+        box = self.open()
+        with patch('scripts.event_spool.publish_capture', side_effect=OSError):
+            with self.assertRaises(OSError):
+                box.capture(2, self.export[2])
+        self.assertTrue((self.captures/'2.pin').exists())
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+        self.assertFalse((self.data/'3.batch').exists())
+
+    def test_signature_changed_after_intent_blocks_claim_and_replay(self):
+        from unittest.mock import patch
+        box = self.open()
+        write = box._append
+        def change_after_intent(phase, position):
+            write(phase, position)
+            (self.pins/'1.seal').write_bytes((self.pins/'0.seal').read_bytes())
+        with patch.object(box, '_append', side_effect=change_after_intent):
+            with self.assertRaises(InvalidSignature):
+                box.reserve(1)
+        self.assertFalse((self.data/'1.claim').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_capture_signature_files_are_excluded_from_release(self):
+        with self.assertRaises(ValueError):
+            check_source('example.seal', b'0'*64)
+        with self.assertRaises(ValueError):
+            check_source('example.json', b'{"purpose":"cyber-engine/inventory-capture/v1"}')
+
     def test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled(self):
         for path in (self.data/'1.batch', self.captures/'1.pin'):
             moved = self.root/'saved'

@@ -176,6 +176,7 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
 def interruption_drill(lab):
     """Separate small histories so partial delivery never counts toward paced throughput."""
     import multiprocessing
+    import shutil
     lab.engine()
     cfg = load(lab.path)
     prepared = {}
@@ -218,7 +219,22 @@ def interruption_drill(lab):
                 retained = set(captures.iterdir()) - {captures/'manifest.pin'}
                 require(stored == {folder/'0.batch', folder/'1.batch'} and
                         retained == {captures/'0.pin', captures/'1.pin'}, 'wrong capture prefix')
-                saved = {path: identity(path) for path in stored | retained}
+                seals = set(paths[2].glob('*.seal'))
+                require(seals == {paths[2]/'0.seal', paths[2]/'1.seal'}, 'wrong signed prefix')
+                # Exercise loss on a stopped copy without touching the original evidence.
+                with tempfile.TemporaryDirectory() as scratch:
+                    copies = [shutil.copytree(p, Path(scratch)/p.name) for p in (*paths, captures)]
+                    (copies[0]/'1.batch').unlink()
+                    (copies[3]/'1.pin').unlink()
+                    damaged = WitnessedOutbox(*copies[:3],cfg,tenant,sender,witness,captures=copies[3])
+                    try:
+                        damaged.resume_capture(batches)
+                    except ValueError:
+                        require(not (copies[0]/'1.batch').exists() and not (copies[3]/'1.pin').exists()
+                                and not (copies[0]/'2.batch').exists(), 'damaged export modified')
+                    else:
+                        raise RuntimeError('paired capture loss undetected')
+                saved = {path: identity(path) for path in stored | retained | seals}
                 preserved[tenant] = len(stored)
         require(all(identity(path) == original for path,original in saved.items()),
                 'saved capture replaced during recovery')
@@ -256,7 +272,7 @@ def interruption_drill(lab):
                 review['resume_authorized'] is False, 'unexpected interruption status')
         outcomes[tenant] = dict(sender_exit=code, review=review, replay_blocked=True,
                                 first_exit=72, recovered_prefix=1, position_handoff=False,
-                                preserved_captures=preserved[tenant],
+                                preserved_captures=preserved[tenant], paired_loss_rejected=True,
                                 appended_after_restart=review['verified_capture_pins']-preserved[tenant])
 
     guarded = lab.engine(proofs)

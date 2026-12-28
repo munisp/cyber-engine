@@ -26,3 +26,4 @@ journal.id
 *.pin
 *.tag
 *.witness
+*.seal

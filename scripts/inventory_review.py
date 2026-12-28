@@ -16,7 +16,7 @@ from cyberengine.store import canonical, digest, load
 from cyberengine.types import Batch
 from legacy.defense import unique_keys
 from scripts.event_review import reconcile, require
-from scripts.event_spool import PURPOSE, WITNESS, entries
+from scripts.event_spool import PURPOSE, WITNESS, entries, verify_capture
 
 
 def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures=None):
@@ -36,6 +36,14 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
     confirmed = attempted - int(interrupted_at is not None)
     size = 1 + attempted + confirmed
 
+    # The signed genesis selects a single format for the whole history.
+    # Legacy digests remain reviewable, but never count as signed captures.
+    first = json.loads(read_file(journal/'0.witness', 2048), object_pairs_hook=unique_keys)
+    sealed = captures is not None and 'capture_seals' in first['body']
+    expected_pins = {f'{i}.pin' for i in range(size)}
+    if sealed:
+        expected_pins.update(f'{i}.seal' for i in range(len(rows)))
+
     def files():
         if captures is not None:
             pins_expected = {'manifest.pin'} | {f'{i}.pin' for i in range(len(rows))}
@@ -46,7 +54,7 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
         expected.update(f'{i}.tag' for i in range(confirmed))
         require({p.name for p in data.iterdir()} == expected)
         require({p.name for p in journal.iterdir()} == {f'{i}.witness' for i in range(size)})
-        require({p.name for p in pins.iterdir()} == {f'{i}.pin' for i in range(size)})
+        require({p.name for p in pins.iterdir()} == expected_pins)
         require(read_file(data/'manifest.pin', 64) == sender_pin.encode())
 
     def verify(number, phase, previous, position):
@@ -58,6 +66,8 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
                     position=position, phase=phase)
         if captures is not None:
             body['capture_pins'] = True
+            if sealed:
+                body['capture_seals'] = True
         require(raw == canonical(dict(body=body, signature=signature)).encode())
         public.verify(bytes.fromhex(signature), canonical(body).encode())
         tip = digest(doc)
@@ -71,7 +81,10 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
     for i, (count, ref) in enumerate(rows):
         raw = read_file(data/f'{i}.batch', 1_048_576)
         if captures is not None:
-            require(read_file(captures/f'{i}.pin', 64) == sha256(raw).hexdigest().encode())
+            observed = sha256(raw).hexdigest()
+            require(read_file(captures/f'{i}.pin', 64) == observed.encode())
+            if sealed:
+                verify_capture(pins, public, sender_pin, i, observed)
         request = Batch.model_validate(json.loads(raw, object_pairs_hook=unique_keys)['request']).model_dump()
         require(raw == canonical(dict(purpose=PURPOSE, pin=sender_pin, index=i, request=request)).encode())
         require(all(event['kind']=='inventory' and event['asset'] in assets for event in request['events']))
@@ -89,7 +102,7 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
             position = [i+1, digest([claim, tag])]
             previous = verify(2*i+2, 'receipt', previous, position)
     files()
-    return tags, previous, size
+    return tags, previous, size, sealed
 
 
 def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, interrupted_at=None, *, captures=None):
@@ -97,14 +110,15 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
     require(len({k.public_bytes_raw() for k in (producer, auditor, witness)}) == 3)
     rows = entries(cfg, tenant, sender)
     assets = cfg["tenants"][tenant]["assets"]
-    tags, tip, size = transcript(paths, pin, rows, witness, interrupted_at, assets, captures)
+    tags, tip, size, sealed = transcript(paths, pin, rows, witness, interrupted_at, assets, captures)
     packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
     result = reconcile(cfg, tenant, 'inventory', packet, producer, pin, receipt, auditor,
                        checkpoint, tags=tags, retention=True, interrupted_at=interrupted_at)
     require(entries(cfg, tenant, sender) == rows)
-    require(transcript(paths, pin, rows, witness, interrupted_at, assets, captures) == (tags, tip, size))
+    require(transcript(paths, pin, rows, witness, interrupted_at, assets, captures) == (tags, tip, size, sealed))
     if captures is not None:
         result['verified_capture_pins'] = len(rows)
+        result['verified_capture_seals'] = len(rows) if sealed else 0
     return dict(result, verified_witness_records=size, captured_batches=len(rows), resume_authorized=False)
 
 

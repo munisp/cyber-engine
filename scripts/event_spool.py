@@ -43,9 +43,38 @@ def entries(cfg, tenant, sender):
     return tuple((count, ref) for count, ref in rows)
 
 
+def capture_message(manifest, index, ref):
+    return canonical(dict(purpose='cyber-engine/inventory-capture/v1',
+                          manifest=manifest, index=index, sha256=ref)).encode()
+
+
+def verify_capture(pins, public, manifest, index, ref):
+    signature = read_file(pins / f'{index}.seal', 64)
+    require(len(signature) == 64)
+    public.verify(signature, capture_message(manifest, index, ref))
+
+
+def publish_capture(pins, key, manifest, index, ref):
+    # A single final filename lets a concurrent sender enumerate the journal.
+    # A partial signature blocks recovery. Only signal readiness after both syncs.
+    signature = key.sign(capture_message(manifest, index, ref))
+    path = pins / f'{index}.seal'
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as stream:
+        stream.write(signature)
+        stream.flush()
+        os.fsync(stream.fileno())
+    directory = os.open(pins, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 class Outbox:
     """The supervisor retains the expected manifest pin and acknowledged prefix."""
-    def __init__(self, folder, cfg, tenant, sender, expected=None, *, captures=None):
+    def __init__(self, folder, cfg, tenant, sender, expected=None, *, captures=None, seals=None):
+        self.seals = seals
+        require(seals is None or captures is not None)
         self.entries = entries(cfg, tenant, sender)
         self.assets = frozenset(cfg["tenants"][tenant]["assets"])
         self.pin = sender[2]
@@ -75,12 +104,16 @@ class Outbox:
 
     def read(self, index, *, captures=None):
         raw = read_file(self.folder / f'{index}.batch', 1_048_576)
+        require(captures is not None or self.seals is None)
         if captures is not None:
+            ref = sha256(raw).hexdigest()
             require(read_file(captures / 'manifest.pin', 64) == self.pin.encode())
-            require(read_file(captures / f'{index}.pin', 64) == sha256(raw).hexdigest().encode())
+            require(read_file(captures / f'{index}.pin', 64) == ref.encode())
         item = json.loads(raw, object_pairs_hook=unique_keys)
         request = self.checked(index, item['request'])
         require(raw == canonical(dict(purpose=PURPOSE, pin=self.pin, index=index, request=request)).encode())
+        if self.seals is not None:
+            verify_capture(*self.seals, self.pin, index, ref)
         return request['events']
 
     def claim(self, index):
@@ -173,6 +206,7 @@ class WitnessedOutbox:
         self.pending = False
         require(key.public_key().public_bytes_raw() != sender[1].public_bytes_raw())
         self.captures = captures
+        self.seals = None if captures is None else (pins, key.public_key())
         directories = (folder, journal, pins) + (() if captures is None else (captures,))
         self.directories = directories
         self.identities = self._identities()
@@ -181,7 +215,7 @@ class WitnessedOutbox:
             a not in b.parents for a in locations for b in locations))
         if create:
             require(all(not any(directory.iterdir()) for directory in directories))
-            self.box = Outbox(folder, cfg, tenant, sender)
+            self.box = Outbox(folder, cfg, tenant, sender, captures=captures, seals=self.seals)
             if captures is not None:
                 record_tag(captures / 'manifest.pin', self.pin)
             self._append('begin', self.position)
@@ -205,6 +239,7 @@ class WitnessedOutbox:
                     sequence=self.sequence, phase=phase, position=list(position))
         if self.captures is not None:
             body['capture_pins'] = True
+            body['capture_seals'] = True
         return body
 
     def _advance(self, phase, position, tip):
@@ -224,6 +259,10 @@ class WitnessedOutbox:
     def _recover(self, folder, cfg, tenant, sender):
         rows = entries(cfg, tenant, sender)
         names = {p.name for p in self.pins.iterdir()}
+        if self.captures is not None:
+            # Capture may continue during a delivery restart. Only the stopped
+            # writer can require an exact inventory of the unsent tail.
+            names -= {f'{i}.seal' for i in range(len(rows))}
         length = len(names)
         require(1 <= length <= 2*len(rows)+1)
         require(names == {f'{i}.pin' for i in range(length)})
@@ -250,7 +289,7 @@ class WitnessedOutbox:
             self._advance(phase, position, tip)
         if self.pending:
             raise ReviewRequired('unresolved signed inventory intent')
-        self.box = Outbox(folder, cfg, tenant, sender, self.position, captures=self.captures)
+        self.box = Outbox(folder, cfg, tenant, sender, self.position, captures=self.captures, seals=self.seals)
 
     def capture(self, index, batch):
         require(self.identities == self._identities())
@@ -260,17 +299,22 @@ class WitnessedOutbox:
         require(type(index) is int and 0 <= index < len(self.box.entries))
         require(read_file(self.captures / 'manifest.pin', 64) == self.pin.encode())
         require(not os.path.lexists(self.captures / f'{index}.pin'))
+        require(not os.path.lexists(self.pins / f'{index}.seal'))
         if index:
-            require(len(read_file(self.captures / f'{index-1}.pin', 64)) == 64)
+            previous = read_file(self.captures / f'{index-1}.pin', 64).decode('ascii')
+            require(re.fullmatch('[0-9a-f]{64}', previous))
+            verify_capture(*self.seals, self.pin, index-1, previous)
         ref = self.box.capture(index, batch)
         require(self.identities == self._identities())
         record_tag(self.captures / f'{index}.pin', ref)
+        require(self.identities == self._identities())
+        publish_capture(self.pins, self.key, self.pin, index, ref)
 
     def resume_capture(self, export):
         """Recover a stopped writer from the original frozen export, without sending.
 
         Require a fresh, successfully recovered sender and exclusive capture
-        access. Both evidence copies must agree before appending anything.
+        access. All three stores must agree before appending anything.
         """
         require(self.captures is not None and not self.pending)
         require(type(export) is list and len(export) == len(self.box.entries))
@@ -291,7 +335,7 @@ class WitnessedOutbox:
             require({p.name for p in self.journal.iterdir()} ==
                     {f'{i}.witness' for i in range(self.sequence)})
             require({p.name for p in self.pins.iterdir()} ==
-                    {f'{i}.pin' for i in range(self.sequence)})
+                    {f'{i}.pin' for i in range(self.sequence)} | {f'{i}.seal' for i in range(count)})
 
         inventory()
         for i, batch in enumerate(export):
