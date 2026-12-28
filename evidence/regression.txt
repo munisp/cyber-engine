@@ -334,6 +334,7 @@ test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hol
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_rotation_requires_every_phase_and_recovery (tests.test_hold.PreflightTests.test_resealed_rotation_requires_every_phase_and_recovery) ... ok
 test_resealed_sca_receipt_requires_scope_and_fresh_process_checks (tests.test_hold.PreflightTests.test_resealed_sca_receipt_requires_scope_and_fresh_process_checks) ... ok
+test_resealed_sca_writer_must_lose_each_process_in_order (tests.test_hold.PreflightTests.test_resealed_sca_writer_must_lose_each_process_in_order) ... ok
 test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_hold.PreflightTests.test_resealed_shutdown_requires_completion_and_exact_phase_totals) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
@@ -579,6 +580,13 @@ test_independent_digests_key_scope_and_private_image (tests.test_restore_deliver
 test_missing_originals_and_unevaluated_failure (tests.test_restore_delivery.Recovery.test_missing_originals_and_unevaluated_failure) ... ok
 test_one_tenant_image_with_separate_archives_for_all_report_profiles (tests.test_restore_delivery.Recovery.test_one_tenant_image_with_separate_archives_for_all_report_profiles) ... ok
 test_recovered_unknown_and_failure_keep_their_separate_results (tests.test_restore_delivery.Recovery.test_recovered_unknown_and_failure_keep_their_separate_results) ... ok
+test_checkpoint_excluded_from_release_even_without_purpose (tests.test_sca_pins.InterruptedWriter.test_checkpoint_excluded_from_release_even_without_purpose) ... ok
+test_closing_grant_rejects_new_enrollment_and_expiry (tests.test_sca_pins.InterruptedWriter.test_closing_grant_rejects_new_enrollment_and_expiry) ... ok
+test_invalid_revision_and_revocation_prevent_write (tests.test_sca_pins.InterruptedWriter.test_invalid_revision_and_revocation_prevent_write) ... ok
+test_process_loss_on_each_side_of_publication (tests.test_sca_pins.InterruptedWriter.test_process_loss_on_each_side_of_publication) ... ok
+test_repeated_signer_cannot_replace_committed_pair (tests.test_sca_pins.InterruptedWriter.test_repeated_signer_cannot_replace_committed_pair) ... ok
+test_role_change_during_signing_blocks_handoff (tests.test_sca_pins.InterruptedWriter.test_role_change_during_signing_blocks_handoff) ... ok
+test_witness_must_be_private_and_canonical (tests.test_sca_pins.InterruptedWriter.test_witness_must_be_private_and_canonical) ... ok
 test_approval_must_still_match_on_return (tests.test_sca_pins.SourceReceipt.test_approval_must_still_match_on_return) ... ok
 test_certificate_replacement_during_recovery_blocks_use (tests.test_sca_pins.SourceReceipt.test_certificate_replacement_during_recovery_blocks_use) ... ok
 test_every_identity_and_selected_projection_bound (tests.test_sca_pins.SourceReceipt.test_every_identity_and_selected_projection_bound) ... ok
@@ -734,6 +742,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 734 tests in 176.064s
+Ran 742 tests in 188.929s
 
 OK

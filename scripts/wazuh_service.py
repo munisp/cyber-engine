@@ -10,9 +10,8 @@ import shutil
 import yaml
 import httpx
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from legacy.defense import unique_keys
-from scripts import sca_pins
+from scripts import sca_pins,sca_writer
 from scripts import indexer_access as access
 from datetime import datetime, timezone
 
@@ -442,18 +441,25 @@ def observe(lab,home,authorized):
     # Retain only the selected tenant's original revision. The unassessed
     # control index is deliberately replaced later and cannot supply this pin.
     receipt=lab.root/'sca.receipt'
-    signer=Ed25519PrivateKey.generate()
-    public=signer.public_key()
-    certs=sca_pins.identities(lab.root)
-    expected=sca_pins.seal(receipt,signer,authorized(),certs,digest(previous['harbor']),
-                           generations['harbor'],pins['harbor'])
-    del signer
+    (lab.root/'witness').mkdir(mode=0o700)
+    args=authorized,digest(previous['harbor']),generations['harbor'],pins['harbor']
+    incomplete=lab.root/'unfinished.receipt'
+    prior,early=sca_writer.interrupt(incomplete,*args,'before_receipt')
+    trusted,late=sca_writer.interrupt(receipt,*args,'after_receipt')
+    del args
     evidence=Counter()
+    try:
+        sca_writer.reference(receipt,prior)
+    except sca_writer.CheckpointChanged:
+        evidence['prior_checkpoint_rejections']+=1
+    else:
+        raise RuntimeError('wrong SCA checkpoint accepted')
+    certs=sca_pins.identities(lab.root)
     for key,i,j in [('role_swap',2,3),('premature_rotation',2,4)]:
         swapped=certs.copy()
         swapped[i],swapped[j]=swapped[j],swapped[i]
         try:
-            sca_pins.reopen(receipt,expected,public,authorized(),swapped,digest(previous['harbor']))
+            sca_pins.reopen(receipt,*sca_writer.reference(receipt,trusted),authorized(),swapped,digest(previous['harbor']))
         except sca_pins.BindingChanged:
             evidence[key]+=1
         else:
@@ -462,7 +468,7 @@ def observe(lab,home,authorized):
     def restore():
         del generations['harbor'],pins['harbor']
         generations['harbor'],pins['harbor']=sca_pins.restart(
-            receipt,expected,public,authorized,digest(fixtures['harbor']))
+            receipt,*sca_writer.reference(receipt,trusted),authorized,digest(fixtures['harbor']))
         evidence['verified_restarts']+=1
 
     def restart(*,rotated=False):
@@ -477,9 +483,9 @@ def observe(lab,home,authorized):
     base=restart()
     result=retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
     rotated=rotation(lab,base,fixtures,pins,generations,authorized,counts,restart)
-    sca_pins.reopen(receipt,expected,public,authorized(),sca_pins.identities(lab.root),digest(result))
+    sca_pins.reopen(receipt,*sca_writer.reference(receipt,trusted),authorized(),sca_pins.identities(lab.root),digest(result))
     evidence['closing_checks']+=1
     return result,dict(engine=version,rotation=rotated,
-        receipt=dict(**evidence,independent_custody=False),duplicate=409,agent=False,manager=False,
+        receipt=dict(**evidence,writer_exits=[early,late],independent_custody=False),duplicate=409,agent=False,manager=False,
         plugins=['job-scheduler','index-management','security'],
         isolation=dict(**counts,fields=len(access.SCA_FIELDS),revoked=403,remaining_reader=200))

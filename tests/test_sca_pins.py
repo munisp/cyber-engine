@@ -8,7 +8,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cyberengine.store import canonical,digest,now
-from scripts import indexer_access,sca_pins
+from scripts import indexer_access,sca_pins,sca_writer
 from scripts.release import check_source
 
 
@@ -120,3 +120,101 @@ class SourceReceipt(unittest.TestCase):
                           ('copy.jsonl',b'{}\n'+raw),('copy.yaml',raw)]:
             with self.subTest(name=name),self.assertRaises(ValueError):
                 check_source(name,data)
+
+
+class InterruptedWriter(unittest.TestCase):
+    def setUp(self):
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.root/'indexer').mkdir()
+        (self.root/'witness').mkdir(mode=0o700)
+        for name in sca_pins.IDENTITIES:
+            path=self.root/(name+'.pem')
+            path.write_bytes(('synthetic-'+name).encode())
+            path.chmod(0o600)
+        self.grant=dict(tenant='harbor',expires=now()+180,enrollment=digest('current'),
+                        bindings=[['host-configuration','app']])
+        self.projection=digest('synthetic projection')
+        self.position=('a'*22,('harbor',indexer_access.SCA_ID,1,0,1))
+        self.path=self.root/'sca.receipt'
+        self.early=self.root/'unfinished.receipt'
+
+    def publish(self,phase='after_receipt',grant=None):
+        path=self.path if phase=='after_receipt' else self.early
+        return sca_writer.interrupt(path,grant or (lambda:self.grant),self.projection,*self.position,phase)
+
+    def test_process_loss_on_each_side_of_publication(self):
+        prior,status=self.publish('before_receipt')
+        self.assertEqual(status,73)
+        self.assertFalse(self.early.exists())
+        with self.assertRaisesRegex(RuntimeError,'receipt unavailable'):
+            sca_pins.restart(self.early,*sca_writer.reference(self.early,prior),lambda:self.grant,self.projection)
+        current,status=self.publish()
+        self.assertEqual(status,74)
+        self.assertNotEqual(current,prior)
+        with self.assertRaises(sca_writer.CheckpointChanged):
+            sca_writer.reference(self.path,prior)
+        self.assertEqual(sca_pins.restart(self.path,*sca_writer.reference(self.path,current),
+                                          lambda:self.grant,self.projection),self.position)
+
+    def test_repeated_signer_cannot_replace_committed_pair(self):
+        trusted,_=self.publish()
+        witness=sca_writer.checkpoint(self.path)
+        saved=witness.read_bytes(),self.path.read_bytes()
+        with self.assertRaisesRegex(RuntimeError,'writer exit'):
+            self.publish()
+        self.assertEqual(saved,(witness.read_bytes(),self.path.read_bytes()))
+        witness.unlink()
+        with self.assertRaises(FileNotFoundError):
+            sca_writer.reference(self.path,trusted)
+
+    def test_closing_grant_rejects_new_enrollment_and_expiry(self):
+        for phase,change in [('before_receipt',dict(expires=now())),
+                             ('after_receipt',dict(enrollment=digest('new enrollment')))]:
+            grants=iter([self.grant,self.grant|change])
+            with self.subTest(phase=phase),self.assertRaisesRegex(RuntimeError,'grant|scope changed'):
+                self.publish(phase,lambda:next(grants))
+
+    def test_role_change_during_signing_blocks_handoff(self):
+        def grants():
+            yield self.grant
+            (self.root/'generation_harbor.pem').write_bytes(b'replaced')
+            yield self.grant
+        it=grants()
+        with self.assertRaisesRegex(RuntimeError,'scope changed'):
+            self.publish(grant=lambda:next(it))
+
+    def test_invalid_revision_and_revocation_prevent_write(self):
+        def revoked():
+            raise PermissionError()
+        with self.assertRaises(PermissionError):
+            self.publish(grant=revoked)
+        self.position=('a'*22,('harbor',indexer_access.SCA_ID,True,0,1))
+        with self.assertRaisesRegex(RuntimeError,'invalid SCA position'):
+            self.publish()
+        self.assertFalse(self.path.exists())
+        self.assertFalse(sca_writer.checkpoint(self.path).exists())
+
+    def test_witness_must_be_private_and_canonical(self):
+        trusted,_=self.publish()
+        path=sca_writer.checkpoint(self.path)
+        raw=path.read_bytes()
+        self.assertEqual(set(json.loads(raw)),{'purpose','receipt','verification_key'})
+        self.assertEqual(path.stat().st_mode&0o777,0o600)
+        path.parent.chmod(0o755)
+        with self.assertRaisesRegex(RuntimeError,'private SCA'):
+            sca_writer.reference(self.path,trusted)
+        path.parent.chmod(0o700)
+        for other in (raw+b' ',raw[:-3],b'{"purpose":"other",'+raw[1:],
+                      canonical(json.loads(raw)|dict(receipt=digest('other'))).encode()):
+            path.write_bytes(other)
+            with self.assertRaises((ValueError,RuntimeError)):
+                sca_writer.reference(self.path,trusted)
+
+    def test_checkpoint_excluded_from_release_even_without_purpose(self):
+        self.publish()
+        raw=sca_writer.checkpoint(self.path).read_bytes()
+        item=json.loads(raw)
+        del item['purpose']
+        for value in [raw,canonical(dict(items=[item])).encode(),canonical(dict(purpose=sca_writer.PURPOSE)).encode()]:
+            with self.assertRaises(ValueError):
+                check_source('renamed.json',value)

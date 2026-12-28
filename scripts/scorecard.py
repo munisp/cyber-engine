@@ -136,7 +136,9 @@ def main(target):
     <p>Wazuh Indexer verified the index identity around {providers['checks']['wazuh']['provider']['isolation']['generation_bound_reads']} local reads.
     The reader discarded a control result when the index changed during collection.
     Fresh verifier processes recovered the signed revision {providers['checks']['wazuh']['provider']['receipt']['verified_restarts']} times.
-    The parent retained the original receipt digest and verification key. Independent custody remains open.
+    The first signing process stopped before receipt publication. The second stopped after writing the receipt.
+    The supervisor rejected the earlier checkpoint and used its retained digest to verify the completed attempt.
+    Independent custody remains open.
     The Indexer denied all three certificate pairs before reassignment.
     Verification took {providers['checks']['wazuh']['provider']['rotation']['cutover_ms']} ms for the role change
     and {providers['checks']['wazuh']['provider']['rotation']['restart_ms']} ms for recovery.

@@ -320,21 +320,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 49447
+            "ready_ms": 44897
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 16133
+            "ready_ms": 15083
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 12333
+            "ready_ms": 12961
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 12711,
+        "recovered_ms": 13227,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -754,7 +754,7 @@
     "wazuh": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 135,
+      "bound_grants": 138,
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -778,7 +778,7 @@
         "customer_acceptance": "pending",
         "grant_bound": true,
         "grant_history": {
-          "matched_grants": 135,
+          "matched_grants": 138,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -856,11 +856,16 @@
           "closing_checks": 1,
           "independent_custody": false,
           "premature_rotation": 1,
+          "prior_checkpoint_rejections": 1,
           "role_swap": 1,
-          "verified_restarts": 3
+          "verified_restarts": 3,
+          "writer_exits": [
+            73,
+            74
+          ]
         },
         "rotation": {
-          "cutover_ms": 9758,
+          "cutover_ms": 8025,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -870,7 +875,7 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 31809,
+          "restart_ms": 15205,
           "scoped_reads": 2
         }
       },
@@ -920,7 +925,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 135,
+              "matched_grants": 138,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -944,7 +949,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 135,
+              "matched_grants": 138,
               "ordered": true,
               "packets": 1,
               "release": "held"

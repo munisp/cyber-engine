@@ -579,6 +579,13 @@ class PreflightTests(unittest.TestCase):
                               ('reader_settings_denials',3),('observer_retired_denials',1),
                               ('observer_document_denials',0),('observer_tenant_denials',None)]])
 
+    def test_resealed_sca_writer_must_lose_each_process_in_order(self):
+        prefix=['checks','wazuh']
+        receipt=prefix+['provider','receipt']
+        self.assert_evidence_rejected('providers',[(prefix+['bound_grants'],135),
+            (receipt+['prior_checkpoint_rejections'],0),(receipt+['prior_checkpoint_rejections'],True)]
+            +[(receipt+['writer_exits'],bad) for bad in ([74,73],[73],[0,74],[73.0,74],None)])
+
     def test_resealed_sca_receipt_requires_scope_and_fresh_process_checks(self):
         root=['checks','wazuh']
         path=root+['provider','receipt']

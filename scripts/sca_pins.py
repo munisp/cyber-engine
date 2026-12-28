@@ -48,9 +48,13 @@ def body(scope,generation,revision):
     return dict(purpose=PURPOSE,binding=scope,generation=generation,revision=revision)
 
 
-def seal(path,signer,grant,certificates,projection,generation,revision):
+def signed(signer,grant,certificates,projection,generation,revision):
     data=body(binding(grant,certificates,projection),generation,list(revision))
-    return save(path,dict(body=data,signature=signer.sign(canonical(data).encode()).hex()))
+    return dict(body=data,signature=signer.sign(canonical(data).encode()).hex())
+
+
+def seal(path,signer,grant,certificates,projection,generation,revision):
+    return save(path,signed(signer,grant,certificates,projection,generation,revision))
 
 
 def reopen(path,expected,public,grant,certificates,projection):

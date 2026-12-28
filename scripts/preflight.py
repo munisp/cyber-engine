@@ -247,7 +247,7 @@ def check_providers(report):
     # minute windows, each limited to 600 requests by the staging API.
     # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
     # seals and a scope control, ten paired fences and six restart grants.
-    minimum = {'misp':174,'opencti':117,'wazuh':135,'velero':179}
+    minimum = {'misp':174,'opencti':117,'wazuh':138,'velero':179}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -350,10 +350,11 @@ def check_providers(report):
     exact(intel,expected_intel)
     indexer = checks['wazuh']['provider']
     require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation','rotation','receipt'})
-    exact(indexer['receipt'],dict(role_swap=1,premature_rotation=1,verified_restarts=3,
+    exact(indexer['receipt'],dict(writer_exits=[73,74],prior_checkpoint_rejections=1,
+                                  role_swap=1,premature_rotation=1,verified_restarts=3,
                                   closing_checks=1,independent_custody=False))
     # The SCA adapter has no grant-bearing readiness polls.
-    exact(checks['wazuh']['bound_grants'],135)
+    exact(checks['wazuh']['bound_grants'],138)
     rotation=indexer['rotation']
     require(type(rotation) is dict)
     durations=[rotation.get(name) for name in ('cutover_ms','restart_ms')]
