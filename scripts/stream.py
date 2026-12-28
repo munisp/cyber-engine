@@ -11,18 +11,19 @@ from pathlib import Path
 import tempfile
 import time
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from scripts.signed_intake import deliver
 from scripts.anchor import save, seal
 from cyberengine.collect import submit_batch
-from scripts.event_review import manifest, reconcile, read_tags
+from scripts.event_review import manifest, reconcile
+from scripts.inventory_review import review as review_inventory
 from cyberengine.relay import read_file
 from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
 from scripts import metric_evidence
-from scripts.event_spool import Outbox, ReviewRequired, capture_windows
+from scripts.event_spool import WitnessedOutbox, ReviewRequired, capture_windows
 
 TENANTS = ('harbor','summit')
 SIZE = 50
@@ -133,7 +134,15 @@ def prepare(lab,tenant,batches):
     return path,producer.public_key(),pin
 
 
-def interrupted_sender(api, ca, tenant, token, box, witness, stage):
+def state_paths(root, tenant, *, create=False):
+    paths = (root/tenant, root/(tenant+'.journal'), root/(tenant+'.pins'))
+    if create:
+        for path in paths:
+            path.mkdir(mode=0o700)
+    return paths
+
+
+def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witness, stage):
     """Stop a disposable sender without saving a second acknowledgement."""
     def before(request):
         if stage == 'before_send':
@@ -143,13 +152,17 @@ def interrupted_sender(api, ca, tenant, token, box, witness, stage):
         if stage == 'after_headers' and response.status_code == 200:
             os._exit(74)
 
+    sender = (source[0], Ed25519PublicKey.from_public_bytes(source[1]), pin)
+    box = WitnessedOutbox(*paths, load(config), tenant, sender,
+                          Ed25519PrivateKey.from_private_bytes(witness))
     url = f'{api}/v1/{tenant}/events'
     context = ssl.create_default_context(cafile=str(ca))
     with httpx.Client(verify=context, trust_env=False, timeout=10) as client:
-        _, tag = submit_batch(client, url, token, box.reserve(0))
-        box.record(0, tag)
-        witness.send_bytes(box.position[1].encode('ascii'))
-        witness.close()
+        if stage == 'after_receipt':
+            _, tag = submit_batch(client, url, token, box.reserve(0))
+            box.record(0, tag)
+            os._exit(72)
+        require(box.position[0] == 1, 'wrong recovered position')
         client.event_hooks = {'request': [before], 'response': [after]}
         submit_batch(client, url, token, box.reserve(1))
         raise RuntimeError('sender did not stop at the requested boundary')
@@ -167,33 +180,36 @@ def interruption_drill(lab):
                                      asset='app', at=now(), kind='inventory')]) for n in range(3)]
         sender = prepare(lab, tenant, batches)
         token = issue(lab.path, tenant, 'inventory')
-        folder = lab.root / tenant
-        folder.mkdir(mode=0o700)
-        box = Outbox(folder, cfg, tenant, sender)
+        paths = state_paths(lab.root,tenant,create=True)
+        folder = paths[0]
+        witness = Ed25519PrivateKey.generate()
+        box = WitnessedOutbox(*paths,cfg,tenant,sender,witness,create=True)
         for i,batch in enumerate(batches):
             box.capture(i,batch)
+        del box
         ctx = multiprocessing.get_context('spawn')
-        reader,writer = ctx.Pipe(duplex=False)
-        child = ctx.Process(target=interrupted_sender, args=(lab.api, lab.ca, tenant, token, box, writer, stage))
-        child.start()
-        writer.close()
-        try:
-            child.join(30)
-            require(child.exitcode == code, 'wrong sender interruption')
-            prefix = (1,reader.recv_bytes(64).decode('ascii'))
+        # Only trust inputs cross the process boundary. No position or receipt
+        # is copied from the first writer to its replacement.
+        source = (sender[0], sender[1].public_bytes_raw())
+        args = (lab.api,lab.ca,tenant,token,paths,lab.path,source,sender[2],witness.private_bytes_raw())
+        for stop, expected in [('after_receipt',72),(stage,code)]:
+            child = ctx.Process(target=interrupted_sender, args=(*args,stop))
+            child.start()
             try:
-                Outbox(folder,cfg,tenant,sender,prefix)
-            except ReviewRequired:
-                require(read_file(folder/'1.claim',64) and not (folder/'1.tag').exists(),'wrong reservation')
-            else:
-                raise RuntimeError('ambiguous inventory batch reopened')
-            prepared[tenant] = sender, folder/'0.tag', token, child.exitcode
-        finally:
-            reader.close()
-            if child.is_alive():
-                child.kill()
-                child.join()
-            child.close()
+                child.join(30)
+                require(child.exitcode == expected, 'wrong sender interruption')
+            finally:
+                if child.is_alive():
+                    child.kill()
+                    child.join()
+                child.close()
+        try:
+            WitnessedOutbox(*paths,cfg,tenant,sender,witness)
+        except ReviewRequired:
+            require(read_file(folder/'1.claim',64) and not (folder/'1.tag').exists(),'wrong reservation')
+        else:
+            raise RuntimeError('ambiguous inventory batch reopened')
+        prepared[tenant] = sender, witness.public_key(), token, code
         reply = lab.client.post(f'{lab.api}/v1/{tenant}/logout', json={},
                                 headers={'Authorization': 'Bearer ' + token})
         require(reply.status_code == 200 and reply.json()['data']['revoked'] is True,
@@ -202,7 +218,7 @@ def interruption_drill(lab):
     proofs, _ = lab.checkpoints(None)
     lab.interrupt_engine()
     outcomes = {}
-    for tenant, (sender, tag_path, token, code) in prepared.items():
+    for tenant, (sender, witness_public, token, code) in prepared.items():
         path, key, pin = sender
         packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
         auditor = Ed25519PrivateKey.generate()
@@ -214,10 +230,12 @@ def interruption_drill(lab):
             pass
         else:
             raise RuntimeError('partial sequence reported complete')
-        review = reconcile(*args, retention=True, tags=read_tags([tag_path]), interrupted_at=2)
+        review = review_inventory(cfg, tenant, sender, point, auditor.public_key(), digest(point),
+                                  state_paths(lab.root, tenant), witness_public, interrupted_at=2)
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
-        outcomes[tenant] = dict(sender_exit=code, review=review, replay_blocked=True)
+        outcomes[tenant] = dict(sender_exit=code, review=review, replay_blocked=True,
+                                first_exit=72, recovered_prefix=1, position_handoff=False)
 
     guarded = lab.engine(proofs)
     for tenant, (_, _, token, _) in prepared.items():
@@ -234,7 +252,7 @@ def interruption_drill(lab):
     return dict(checkpoint_tenants=guarded, tenants=outcomes)
 
 
-def crash_recovery(lab,call,senders,previous,receipts):
+def crash_recovery(lab,call,senders,previous,witnesses):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
@@ -249,10 +267,8 @@ def crash_recovery(lab,call,senders,previous,receipts):
     for tenant in TENANTS:
         auditor=Ed25519PrivateKey.generate()
         checkpoint=seal(cfg,tenant,auditor)
-        path,public,pin=senders[tenant]
-        packet=json.loads(read_file(path,131072),object_pairs_hook=unique_keys)
-        result=reconcile(cfg,tenant,'inventory',packet,public,pin,
-                         checkpoint,auditor.public_key(),digest(checkpoint),retention=True, tags=read_tags(receipts[tenant]))
+        result=review_inventory(cfg,tenant,senders[tenant],checkpoint,auditor.public_key(),
+                                digest(checkpoint),state_paths(lab.root,tenant),witnesses[tenant])
         require(result['matched_receipts']==ROUNDS and result['matched_events']==SIZE*ROUNDS and result['matched_batches']==ROUNDS,
                 'collector history mismatch')
         histories[tenant]=result
@@ -426,19 +442,19 @@ def exercise(lab):
     exports={t:[dict(events=batch(t,n)) for n in range(ROUNDS)] for t in TENANTS}
     senders={t:prepare(lab,t,exports[t]) for t in TENANTS}
 
-    def reopen(t,expected=None):
-        folder=lab.root/t
-        if expected is None:
-            folder.mkdir(mode=0o700)
-        return Outbox(folder,load(lab.path),t,senders[t],expected)
+    keys={t:Ed25519PrivateKey.generate() for t in TENANTS}
 
-    boxes={t:reopen(t) for t in TENANTS}
-    receipts={t:[] for t in TENANTS}
+    def reopen(t, *, create=False):
+        paths=state_paths(lab.root,t,create=create)
+        return WitnessedOutbox(*paths,load(lab.path),t,senders[t],keys[t],create=create)
+
+    boxes={t:reopen(t,create=True) for t in TENANTS}
+    verified={t:[] for t in TENANTS}
     def publish(t,n):
         result,tag=submit_batch(lab.client,f'{lab.api}/v1/{t}/events',
                                 tokens[t,'inventory'],boxes[t].reserve(n))
         require(result==dict(accepted=SIZE,dropped=0),'batch delivery')
-        receipts[t].append(boxes[t].record(n,tag))
+        boxes[t].record(n,tag)
 
     timings = {t:[] for t in TENANTS}
     restart_rows=[]
@@ -458,7 +474,7 @@ def exercise(lab):
         n = 0
         for end in (*RESTARTS, ROUNDS):
             if n in RESTARTS:
-                positions={t:boxes.pop(t).position for t in TENANTS}
+                boxes.clear()
                 stopped = clock()
                 shutdown = lab.stop('engine')
                 drained = clock()
@@ -475,8 +491,9 @@ def exercise(lab):
                                     stale_exit=stale_exit, reviewer_exit=reviewer_exit,
                                     continuity=continuity))
                 for t in TENANTS:
-                    require(positions[t][0]==n,'outbox progress mismatch')
-                    boxes[t]=reopen(t,positions[t])
+                    boxes[t]=reopen(t)
+                    require(boxes[t].position[0]==n,'outbox progress mismatch')
+                    verified[t].append(boxes[t].sequence)
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
                     require(call(t,'custodian','audit')['head'],'audit after restart')
                     resumed_ledgers+=1
@@ -502,8 +519,11 @@ def exercise(lab):
     captures={t:[slot.result() for slot in staged[t]] for t in TENANTS}
     for t in TENANTS:
         require(boxes[t].position[0]==ROUNDS,'incomplete outbox')
-        reopen(t,boxes[t].position)
-    recovery,proofs = crash_recovery(lab,call,senders,previous,receipts)
+        checked=reopen(t)
+        require(checked.position == boxes[t].position, 'final witness mismatch')
+        verified[t].append(checked.sequence)
+    witnesses = {t:key.public_key() for t,key in keys.items()}
+    recovery,proofs = crash_recovery(lab,call,senders,previous,witnesses)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)
@@ -516,6 +536,7 @@ def exercise(lab):
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
     return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases),
+        witness=dict(verified_records=verified, independent_custody=False),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,

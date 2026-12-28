@@ -25,3 +25,4 @@ journal.id
 *.claim
 *.pin
 *.tag
+*.witness

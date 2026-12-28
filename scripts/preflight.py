@@ -152,19 +152,23 @@ def check_stream(report):
         ms=row.pop('signed_delivery_ms',None)
         require(type(ms) is float and math.isfinite(ms) and ms>0)
         exact(row,dict(replay='duplicate',result=verdict,review_case=verdict=='unknown',revoked_grant=403))
-    histories={t:dict(matched_batches=200,matched_receipts=200,matched_events=10000,retention=retained(10000,200,t=='harbor'),release='held',
+    histories={t:dict(verified_witness_records=401,captured_batches=200,resume_authorized=False,
+                      matched_batches=200,matched_receipts=200,matched_events=10000,retention=retained(10000,200,t=='harbor'),release='held',
                       customer_acceptance='pending') for t in ('summit','harbor')}
     advanced=dict(harbor='reviewer_signed',summit='reviewer_signed')
     recovery=dict(termination='after_ack',continuity=advanced,checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,sender_history=histories,recovered=dict(harbor=10000,summit=10000),
                   offline_deletions_rejected=2,source_edits_rejected=6,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
+    exact(stream.pop('witness', None), dict(verified_records={t:[133,267,401] for t in ('harbor','summit')},
+                                            independent_custody=False))
     interruptions = {}
     for tenant, code, count, status in [('harbor',74,2,'committed'), ('summit',73,1,'absent_at_checkpoint')]:
-        review = dict(interrupted_at=2, planned_batches=3, committed_batches=count,
+        review = dict(verified_witness_records=4, captured_batches=3, interrupted_at=2, planned_batches=3, committed_batches=count,
                       committed_events=count, retention=retained(count,count), matched_receipts=1, receipt_status='unknown',
                       ledger_status=status, review_required=True, resume_authorized=False,
                       release='held', customer_acceptance='pending')
         interruptions[tenant] = dict(sender_exit=code, review=review, replay_blocked=True, revoked_status=401,
+                                      first_exit=72, recovered_prefix=1, position_handoff=False,
                                       recovered_events=count)
     exact(stream.pop('interrupted_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,

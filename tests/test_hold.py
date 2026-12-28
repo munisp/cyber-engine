@@ -1335,6 +1335,20 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             latency_summary(samples)
 
+    def test_resealed_witness_counts_cannot_authorize_replay_or_claim_custody(self):
+        partial = ['interrupted_senders','tenants','harbor']
+        complete = ['crash_recovery','sender_history','summit']
+        self.assert_evidence_rejected('stream',[
+            (['witness','independent_custody'],True),
+            (['witness','verified_records','harbor'],[133,266,401]),
+            (partial+['first_exit'],0), (partial+['position_handoff'],True),
+            (partial+['recovered_prefix'],True),
+            (partial+['review','verified_witness_records'],5),
+            (partial+['review','captured_batches'],2),
+            (complete+['verified_witness_records'],400),
+            (complete+['captured_batches'],201),
+            (complete+['resume_authorized'],True)])
+
     def test_resealed_stream_requires_persistence_before_reservation(self):
         prefix = ['capture', 'harbor']
         self.assert_evidence_rejected('stream', [

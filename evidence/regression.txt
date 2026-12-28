@@ -178,6 +178,7 @@ test_lost_last_reply_never_issues_a_receipt_or_permission (tests.test_event_revi
 test_malformed_confirmation_requests_leave_sender_history_unchanged (tests.test_event_review.CollectorReview.test_malformed_confirmation_requests_leave_sender_history_unchanged) ... ok
 test_planned_tail_without_commit_stays_under_review (tests.test_event_review.CollectorReview.test_planned_tail_without_commit_stays_under_review) ... ok
 test_private_receipts_are_exclusive_and_bounded (tests.test_event_review.CollectorReview.test_private_receipts_are_exclusive_and_bounded) ... ok
+test_public_witness_review_matches_acknowledged_and_unresolved_batches (tests.test_event_review.CollectorReview.test_public_witness_review_matches_acknowledged_and_unresolved_batches) ... ok
 test_receipt_sequence_matches_only_the_signed_actor_history (tests.test_event_review.CollectorReview.test_receipt_sequence_matches_only_the_signed_actor_history) ... ok
 test_reordered_request_and_stale_equal_count_reply_do_not_confirm (tests.test_event_review.CollectorReview.test_reordered_request_and_stale_equal_count_reply_do_not_confirm) ... ok
 test_retention_decision_needs_custodian_in_pinned_policy (tests.test_event_review.CollectorReview.test_retention_decision_needs_custodian_in_pinned_policy) ... ok
@@ -187,6 +188,14 @@ test_review_separates_retired_batches_from_stored_payloads (tests.test_event_rev
 test_stale_head_and_change_between_reads_block_review (tests.test_event_review.CollectorReview.test_stale_head_and_change_between_reads_block_review) ... ok
 test_stored_content_must_reproduce_signed_batch_boundary (tests.test_event_review.CollectorReview.test_stored_content_must_reproduce_signed_batch_boundary) ... ok
 test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
+test_altered_receipt_and_resealed_corrupt_signature (tests.test_event_spool.DeliveryWitness.test_altered_receipt_and_resealed_corrupt_signature) ... ok
+test_crash_between_receipt_and_witness_requires_review (tests.test_event_spool.DeliveryWitness.test_crash_between_receipt_and_witness_requires_review) ... ok
+test_losing_either_side_of_publication_stops_recovery (tests.test_event_spool.DeliveryWitness.test_losing_either_side_of_publication_stops_recovery) ... ok
+test_lost_claim_cannot_hide_signed_intent (tests.test_event_spool.DeliveryWitness.test_lost_claim_cannot_hide_signed_intent) ... ok
+test_saved_receipts_advance_only_the_confirmed_prefix (tests.test_event_spool.DeliveryWitness.test_saved_receipts_advance_only_the_confirmed_prefix) ... ok
+test_stale_sender_cannot_overwrite_a_new_reservation (tests.test_event_spool.DeliveryWitness.test_stale_sender_cannot_overwrite_a_new_reservation) ... ok
+test_witness_files_must_stay_private_and_separate (tests.test_event_spool.DeliveryWitness.test_witness_files_must_stay_private_and_separate) ... ok
+test_witness_key_and_source_scope_are_not_interchangeable (tests.test_event_spool.DeliveryWitness.test_witness_key_and_source_scope_are_not_interchangeable) ... ok
 test_capture_can_finish_before_first_send_and_reopen_each_step (tests.test_event_spool.InventorySpool.test_capture_can_finish_before_first_send_and_reopen_each_step) ... ok
 test_delivery_rechecks_local_payload_privacy_and_bytes (tests.test_event_spool.InventorySpool.test_delivery_rechecks_local_payload_privacy_and_bytes) ... ok
 test_failed_producer_signals_waiting_sender (tests.test_event_spool.InventorySpool.test_failed_producer_signals_waiting_sender) ... ok
@@ -356,6 +365,7 @@ test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_ho
 test_resealed_stream_requires_persistence_before_reservation (tests.test_hold.PreflightTests.test_resealed_stream_requires_persistence_before_reservation) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
+test_resealed_witness_counts_cannot_authorize_replay_or_claim_custody (tests.test_hold.PreflightTests.test_resealed_witness_counts_cannot_authorize_replay_or_claim_custody) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
 test_retention_claims_bind_each_sender_and_checkpoint (tests.test_hold.PreflightTests.test_retention_claims_bind_each_sender_and_checkpoint) ... ok
 test_sample_receipts_and_pooled_rank_survive_rehash (tests.test_hold.PreflightTests.test_sample_receipts_and_pooled_rank_survive_rehash) ... ok
@@ -767,6 +777,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 767 tests in 288.458s
+Ran 777 tests in 245.489s
 
 OK

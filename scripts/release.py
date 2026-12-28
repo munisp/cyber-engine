@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'cyber-engine/private-inventory-batch/v1','cyber-engine/sca-checkpoint/v1','cyber-engine/sca-revision/v1','velero-named-pair-v1','cyber-engine/provider-grants/v1','cyber-engine/model-witness/v1','settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','staging-audit-review-v1','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
+PRIVATE_PURPOSES = {'cyber-engine/inventory-witness/v1','cyber-engine/private-inventory-batch/v1','cyber-engine/sca-checkpoint/v1','cyber-engine/sca-revision/v1','velero-named-pair-v1','cyber-engine/provider-grants/v1','cyber-engine/model-witness/v1','settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','staging-audit-review-v1','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/interrupted-delivery/v2','cyber-engine/delivery-backup/v1','cyber-engine/delivery-backup/v2'}
 
 
@@ -96,7 +96,7 @@ def check_source(name, data):
             any(part=='.env' or part.startswith('.env.') for part in path.parts) or
             (len(path.stem)==8 and path.stem.isdecimal() and path.suffix in {'.json','.sig'}) or
             path.suffix in {'.pem','.key','.token','.db','.backup','.jwt','.log','.env','.secrets',
-                            '.batch','.claim','.tag','.pin','.pair','.receipt','.p12','.pfx','.jks','.kubeconfig','.zip','.tar','.gz'} or
+                            '.witness','.batch','.claim','.tag','.pin','.pair','.receipt','.p12','.pfx','.jks','.kubeconfig','.zip','.tar','.gz'} or
             b'\x00' in data or re.search(rb'-----BEGIN (?:[A-Z0-9-]+ )*PRIVATE KEY-----',data)):
         raise ValueError('private material')
     try:

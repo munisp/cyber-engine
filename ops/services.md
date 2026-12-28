@@ -306,9 +306,23 @@ Run `make stream` in the core environment. This sends two concurrent synthetic i
 
 Each tenant starts with a frozen synthetic export and a separately signed manifest. A writer persists one batch every 600 ms in a private directory, even while the sender waits for the API to restart. The schedule begins after export preparation. A capture completes after the file and directory sync. Count a capture as late if that takes it past the next slot. Peak unconfirmed depth counts stored batches still awaiting a saved API receipt, including any request in progress. The release check reconstructs these measures from both timelines.
 
-The single sender verifies each request against its signed position and records a claim before sending. It stores the matching receipt before advancing. On restart, the supervisor supplies the trusted manifest digest, public key and confirmed count and digest. The sender rereads the entire confirmed sequence and stops on a mismatch or an unresolved claim. A claim alone cannot establish whether the API committed. Preserve the files for offline reconciliation against signed audit history. Never delete a claim to retry.
+The single sender verifies each saved batch against its signed manifest. A second key signs a numbered journal. Record zero binds the manifest. Before making a request the writer publishes a signed intent and records the claim. After the API confirms the exact request it stores the tag, then publishes the signed receipt. Each entry binds the prior digest. Publication uses exclusive private files and a separate directory of retained digests. A crash between the two writes stops recovery. A missing claim cannot erase an outstanding signed intent.
 
-The supervisor stays alive and the lab controls both keys. The API and sender interruption drills cover process loss only. They cannot prove recovery after supervisor loss, power failure or disk loss. Disposable storage can be memory backed. Keep all batches and markers private and remove the disposable lab after review.
+The lab reconstructs progress after 66, 133 and 200 batches per tenant. The separate interruption drill stops the first sender immediately after saving the first receipt. A fresh process receives the original trust inputs and lab authorization. It reconstructs the prefix from files without an in-memory position. One replacement stops before its second request and the other immediately after response headers. The API can have committed in the latter case. Both outcomes require review and neither permits automatic retry.
+
+#### Review a stopped inventory sender
+
+Stop capture and delivery before review. Use a verified offline copy of the isolated tenant database. Supply the original enrollment configuration, the signed sender manifest, a signed audit checkpoint and three distinct raw Ed25519 public keys. Obtain both expected digests and the pin directory from their retained copies. Never infer a trusted digest from the files under review. This procedure covers fully captured exports only.
+
+```sh
+python -m scripts.inventory_review "$CONFIG" "$TENANT" "$MANIFEST" "$PRODUCER_PUBLIC" \
+  "$CHECKPOINT" "$AUDITOR_PUBLIC" "$OUTBOX" "$JOURNAL" "$PINS" "$WITNESS_PUBLIC" \
+  --expected "$MANIFEST_DIGEST" --checkpoint "$CHECKPOINT_DIGEST"
+```
+
+For a single unresolved send add `--interrupted-at N` using the one-based batch number. Exit 0 means the entire captured history matched. Exit 3 means the unresolved claim was reconciled to the stated checkpoint and still needs human review. Exit 2 blocks review on invalid or incomplete evidence. Preserve all files. Neither command authorizes delivery. The verifier checks the transcript before and after the ledger comparison. It emits counts and states only.
+
+The lab operator controls all keys and directories. Loss of every copy, coordinated rollback, power failure and independent custody remain untested. A sender still needs current API authorization. These signatures attest to local observations only. Keep all artifacts private and dispose of the lab after review.
 
 ### How to read a restart
 

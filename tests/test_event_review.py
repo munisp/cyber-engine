@@ -98,6 +98,58 @@ class CollectorReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.review(receipt=point,checkpoint=digest(point))
 
+    def test_public_witness_review_matches_acknowledged_and_unresolved_batches(self):
+        from scripts.event_spool import WitnessedOutbox
+        from scripts.inventory_review import review
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            paths = tuple(root/name for name in ('events','journal','pins'))
+            for path in paths:
+                path.mkdir(mode=0o700)
+            witness = Ed25519PrivateKey.generate()
+            files = [root/name for name in ('sender','producer','checkpoint','auditor','witness')]
+            for path, raw in zip(files, (canonical(self.packet).encode(),
+                    self.sender.public_key().public_bytes_raw(), canonical(self.receipt).encode(),
+                    self.auditor.public_key().public_bytes_raw(), witness.public_key().public_bytes_raw()), strict=True):
+                path.write_bytes(raw)
+                path.chmod(0o600)
+            source = (files[0], self.sender.public_key(), digest(self.packet))
+            box = WitnessedOutbox(*paths, self.cfg, 'harbor', source, witness, create=True)
+            for i,batch in enumerate(self.batches):
+                box.capture(i,batch)
+            box.reserve(0)
+            box.record(0,self.tags[0])
+            box.reserve(1)
+            args = [sys.executable,'-m','scripts.inventory_review',self.path,'harbor',
+                    *files[:4],*paths,files[4],'--expected',digest(self.packet),
+                    '--checkpoint',digest(self.receipt)]
+            partial = subprocess.run(args+['--interrupted-at','2'],capture_output=True,timeout=25)
+            self.assertEqual(partial.returncode,3,partial.stderr)
+            self.assertEqual(json.loads(partial.stdout),dict(
+                self.review(tags=self.tags[:1],retention=True,interrupted_at=2),
+                verified_witness_records=4,captured_batches=2))
+            box.record(1,self.tags[1])
+            good = subprocess.run(args,capture_output=True,timeout=25)
+            self.assertEqual(good.returncode,0,good.stderr)
+            self.assertEqual(json.loads(good.stdout),dict(
+                self.review(tags=self.tags,retention=True),verified_witness_records=5,
+                captured_batches=2,resume_authorized=False))
+            params = (self.cfg,'harbor',source,self.receipt,self.auditor.public_key(),
+                      digest(self.receipt),paths)
+            for key in (self.sender,self.auditor):
+                with self.assertRaises(ValueError):
+                    review(*params,key.public_key())
+            for path in (paths[0]/'1.claim', paths[0]/'0.batch', paths[1]/'1.witness', paths[2]/'3.pin'):
+                original = path.read_bytes()
+                path.write_bytes(original+b' ')
+                with self.subTest(name=path.name),self.assertRaises(ValueError):
+                    review(*params,witness.public_key())
+                path.write_bytes(original)
+            (paths[0]/'2.tag').write_bytes(b'unknown')
+            bad = subprocess.run(args,capture_output=True,timeout=25)
+            self.assertEqual((bad.returncode,bad.stdout),(2,b''))
+            self.assertNotIn(folder.encode(),bad.stderr)
+
     def test_command_returns_counts_only_or_generic_stop(self):
         with tempfile.TemporaryDirectory() as folder:
             paths=[Path(folder)/name for name in ('packet','sender','receipt','auditor')]
