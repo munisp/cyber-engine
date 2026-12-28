@@ -993,7 +993,71 @@ class PreflightTests(unittest.TestCase):
             (['loaded_assessments','harbor','replay'],'accepted'),
             (['loaded_assessments','harbor','revoked_grant'],200)])
 
-    def paced(self, samples, pauses=(1,1)):
+    def test_provider_shutdown_proof_required_at_each_boundary(self):
+        self.assert_evidence_rejected('providers', [
+            (['checks', name, *path], 'forced')
+            for name in ('misp','opencti','velero','wazuh')
+            for path in (['signed_queue','interruptions',0,'shutdown'],
+                         ['signed_queue','interruptions',1,'shutdown'],
+                         ['case_fault','before_fault'], ['case_fault','before_restore'],
+                         ['scope_fault','before_fault'], ['scope_fault','before_restore'])])
+
+    def test_clean_stop_requires_signal_and_same_process_completion(self):
+        import signal
+        from scripts.lab import verify_shutdown
+        complete = b'INFO: Application shutdown complete.\n'
+        finished = b'INFO: Finished server process [23]\n'
+        with tempfile.TemporaryDirectory() as d:
+            output = Path(d)/'shutdown.log'
+            output.write_bytes(complete+finished)
+            self.assertEqual(verify_shutdown(-signal.SIGTERM, 23, output), 'lifespan_complete')
+            for status, pid, lines in [(-signal.SIGKILL, 23, complete+finished),
+                                       (-signal.SIGTERM, 24, complete+finished),
+                                       (-signal.SIGTERM, 23, finished),
+                                       (-signal.SIGTERM, 23, finished+complete)]:
+                output.write_bytes(lines)
+                with self.subTest(status=status, pid=pid, output=lines), self.assertRaises(RuntimeError):
+                    verify_shutdown(status, pid, output)
+
+    def test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        import os
+        from scripts.lab import Lab
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, SVC=d), redirect_stderr(StringIO()):
+            lab = Lab(Path(d))
+            try:
+                lab.engine()
+                old = lab.client
+                self.assertTrue(old.get(lab.api+'/healthz').is_success)
+                self.assertEqual(lab.stop('engine'), 'lifespan_complete')
+                self.assertTrue(old.is_closed)
+                lab.engine()
+                self.assertTrue(lab.client.get(lab.api+'/healthz').is_success)
+                child = lab.jobs['engine']
+                child.kill()
+                child.wait(5)
+                with self.assertRaisesRegex(RuntimeError, 'exited before'):
+                    lab.stop('engine')
+            finally:
+                lab.close()
+
+    def test_resealed_shutdown_requires_completion_and_exact_phase_totals(self):
+        path = ['pacing','restart_phases_us']
+        phases = json.loads(self.data['evidence/stream.json'])['pacing']['restart_phases_us']
+        first, second = phases
+        self.assert_evidence_rejected('stream',[
+            (['guarded_restarts',0,'shutdown'],'forced'),
+            (['guarded_restarts',1,'shutdown'],True),
+            (path,[]), (path+[0,'stale_refusal'],False),
+            (path+[0,'startup'],first['startup']+1),
+            (path+[0],dict(first, reviewer_refusal=1, signing=first['signing']-1)),
+            (path+[1],dict(second, shutdown=0, signing=second['signing']+second['shutdown'])),
+            (path+[1],dict(second, unexpected=0)),
+            (path+[1],dict(second, stale_refusal=0, startup=second['startup']+second['stale_refusal'])),
+            (path+[1,'validation'],float(second['validation']))])
+
+    def paced(self, samples, pauses=(4,6)):
         from scripts.stream import pacing_summary
         tracks = {t: [] for t in samples}
         barriers = []
@@ -1007,7 +1071,9 @@ class PreflightTests(unittest.TestCase):
                 start = max(due, track[-1][1] if track else 0)
                 track.append([start, start+round(samples[t][i]*1_000_000)])
         elapsed = max(120_000_000, *(v[-1][1] for v in tracks.values()))
-        return pacing_summary(tracks, barriers, elapsed)
+        phases = [dict(shutdown=1, signing=1, startup=1, validation=p-3-2*i,
+                       stale_refusal=i, reviewer_refusal=i) for i,p in enumerate(pauses)]
+        return pacing_summary(tracks, barriers, elapsed, phases)
 
     def test_sender_saves_peer_receipts_without_waiting_for_slow_tenant(self):
         from threading import Event

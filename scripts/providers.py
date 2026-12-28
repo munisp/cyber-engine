@@ -127,7 +127,7 @@ def check_peer(lab):
 
 def interrupted_case(lab,api,actor,report,cases):
     """Damage only a stopped synthetic tenant while its source is still authorized."""
-    lab.stop('engine')
+    before_fault = lab.stop('engine')
     cfg=load(lab.path)
     plan=report['enrollment']
     change='false_closure' if cases else 'extra_binding'
@@ -157,7 +157,7 @@ def interrupted_case(lab,api,actor,report,cases):
     api('analyst','assessment-overview',status=503)
     api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
     check_peer(lab)
-    lab.stop('engine')
+    before_restore = lab.stop('engine')
     with txn(cfg,'harbor') as db:
         if cases:
             restored=db.execute("UPDATE incident SET state='open' WHERE id=? AND state='closed'",
@@ -172,14 +172,15 @@ def interrupted_case(lab,api,actor,report,cases):
     require(api('analyst','cases')==cases,'case list not restored')
     require(api('analyst','metrics')['by_state']==({'open':1} if cases else {}),'case metrics not restored')
     require(api(actor,'assessment-report',report)==dict(accepted=False,duplicate=True),'unexpected replay')
-    return dict(change=change,scheduler='blocked',grant=503,report=503,cases=503,overview=503,
+    return dict(before_fault=before_fault,before_restore=before_restore,
+                change=change,scheduler='blocked',grant=503,report=503,cases=503,overview=503,
                 command=503,peer='disabled',ledger_unchanged=True,restored_grant=200,
                 cases_restored=True,metrics=503,metrics_restored=True,replay='duplicate')
 
 
 def interrupted_scope(lab,api,actor,report):
     """Disposable fault drill after both revocations. The restored copy stays offline."""
-    lab.stop('engine')
+    before_fault = lab.stop('engine')
     cfg=load(lab.path)
     plan=report['enrollment']
     with txn(cfg,'harbor') as db:
@@ -199,7 +200,7 @@ def interrupted_scope(lab,api,actor,report):
     api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
     api('analyst','assessment-overview',status=503)
     check_peer(lab)
-    lab.stop('engine')
+    before_restore = lab.stop('engine')
     with txn(cfg,'harbor') as db:
         # Undo only the two test edits. No replacement receipt can be issued.
         db.execute('UPDATE plan SET state=?,due=? WHERE id=?',(state,due,plan))
@@ -209,7 +210,8 @@ def interrupted_scope(lab,api,actor,report):
     lab.engine()
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
-    return dict(scheduler='blocked',grant=503,report=503,command=503,overview=503,
+    return dict(before_fault=before_fault,before_restore=before_restore,
+                scheduler='blocked',grant=503,report=503,command=503,overview=503,
                 peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404)
 
 
@@ -422,7 +424,7 @@ def exercise(lab,home,service,control,asset,expected):
             input=json.dumps(dict(root=str(lab.root),binding=binding,port=lab.api.split(':')[-1],
                                   before_submit=code==73)).encode(),timeout=40,capture_output=True)
         require(crash.returncode==code,'no confirmed interruption')
-        lab.stop('engine')
+        shutdown = lab.stop('engine')
         require(pending()==(None,None),'pending receipt must survive child exit')
         cfg=load(lab.path)
         grants=(observer_public,json.loads(grant_path.read_bytes()),grant_digest)
@@ -458,7 +460,7 @@ def exercise(lab,home,service,control,asset,expected):
         previous,continuity = lab.checkpoints(previous)
         reviewer_exit = lab.reject_changed_reviewer(previous) if stale_exit else None
         checked = lab.engine(previous)
-        interruptions.append(dict(child_exit=crash.returncode,server=mark['status'],history_rows=count,
+        interruptions.append(dict(shutdown=shutdown,child_exit=crash.returncode,server=mark['status'],history_rows=count,
                                   pending_preserved=True,checkpoint_tenants=checked,stale_exit=stale_exit,
                                   reviewer_exit=reviewer_exit,continuity=continuity,
                                   grant_history=verified['grant_history'],rejected_inputs=rejected_inputs))

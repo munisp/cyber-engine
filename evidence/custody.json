@@ -20,8 +20,8 @@
         "final_pass_sequence": 64,
         "ordered_references": 31,
         "partial_restart": true,
-        "restart_consumed": 9,
-        "restart_pending": 6,
+        "restart_consumed": 2,
+        "restart_pending": 13,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,
@@ -101,8 +101,8 @@
         "final_pass_sequence": 64,
         "ordered_references": 31,
         "partial_restart": true,
-        "restart_consumed": 9,
-        "restart_pending": 6,
+        "restart_consumed": 2,
+        "restart_pending": 13,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,

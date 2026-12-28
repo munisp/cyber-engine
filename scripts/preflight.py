@@ -34,7 +34,7 @@ def retained(events, batches, held=False):
 def check_pacing(pacing, duration, windows, latency):
     """Recompute the published observations without importing the sender."""
     require(type(pacing) is dict and set(pacing) == {
-        'elapsed_us','restart_checks_us','send_and_receipt_us','tenants'})
+        'elapsed_us','restart_checks_us','restart_phases_us','send_and_receipt_us','tenants'})
     elapsed = pacing['elapsed_us']
     require(type(elapsed) is int and 120_000_000 <= elapsed < 2**63
             and round(elapsed / 1_000_000, 2) == duration)
@@ -47,6 +47,17 @@ def check_pacing(pacing, duration, windows, latency):
         require(type(row) is list and len(row) == 2 and integers(row)
                 and earliest <= row[0] < row[1] <= elapsed)
         return row
+
+    phases = pacing['restart_phases_us']
+    require(type(phases) is list and len(phases) == len(pauses))
+    for index, phase in enumerate(phases):
+        start, end = pair(pauses[index], 0)
+        require(type(phase) is dict and set(phase) == {
+            'shutdown','stale_refusal','signing','reviewer_refusal','startup','validation'})
+        require(integers(phase.values()) and sum(phase.values()) == end-start)
+        for name, value in phase.items():
+            skipped = index == 0 and name in ('stale_refusal','reviewer_refusal')
+            require(value == 0 if skipped else value > 0)
 
     totals = {}
     pooled = []
@@ -140,8 +151,8 @@ def check_stream(report):
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
                          guarded_restarts=[
-                             dict(checkpoint_tenants=2,stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
-                             dict(checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,continuity=advanced)],
+                             dict(shutdown='lifespan_complete',checkpoint_tenants=2,stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
+                             dict(shutdown='lifespan_complete',checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,continuity=advanced)],
                          clean_restarts=2,restart_rows_per_tenant=[3300,6650],restart_ledger_checks=4,
                          rejected_mixed_batches=4,tenant_denials=2)
     require(json.dumps(stream,sort_keys=True)==json.dumps(expected_stream,sort_keys=True))
@@ -242,10 +253,11 @@ def check_providers(report):
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
-        exact(row['case_fault'],dict(change='extra_binding' if verdict=='pass' else 'false_closure',
+        stops = dict(before_fault='lifespan_complete',before_restore='lifespan_complete')
+        exact(row['case_fault'],dict(**stops,change='extra_binding' if verdict=='pass' else 'false_closure',
               scheduler='blocked',grant=503,report=503,cases=503,overview=503,command=503,
               peer='disabled',ledger_unchanged=True,restored_grant=200,cases_restored=True,metrics=503,metrics_restored=True,replay='duplicate'))
-        exact(row['scope_fault'],dict(scheduler='blocked',grant=503,report=503,command=503,
+        exact(row['scope_fault'],dict(**stops,scheduler='blocked',grant=503,report=503,command=503,
               overview=503,peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404))
         exact(row['quarantine'],dict(history_rows=1,withdrawals=2,duplicate_linked=True,
               evaluated=verdict,case_checked=True,wrong_tenant='denied',rejected=['receipt','reactivation','case']))
@@ -269,9 +281,9 @@ def check_providers(report):
               repeat='unchanged',preserved_pair=True,reservations=0,observations=0))
         require(set(queue)=={'scope_denials','publication','replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
-        stages=[dict(child_exit=73,server='reserved',history_rows=0,pending_preserved=True,checkpoint_tenants=2,
+        stages=[dict(shutdown='lifespan_complete',child_exit=73,server='reserved',history_rows=0,pending_preserved=True,checkpoint_tenants=2,
                      stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
-                dict(child_exit=74,server='committed',history_rows=1,pending_preserved=True,checkpoint_tenants=2,
+                dict(shutdown='lifespan_complete',child_exit=74,server='committed',history_rows=1,pending_preserved=True,checkpoint_tenants=2,
                      stale_exit=3,reviewer_exit=3,continuity=dict(harbor='reviewer_signed',summit='unchanged'))]
         for stage in stages:
             stage.update(grant_history=dict(packets=1,matched_grants=row['bound_grants'],ordered=True,

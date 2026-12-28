@@ -2,7 +2,6 @@
 import datetime
 import json
 import ssl
-import signal
 from uuid import UUID
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cyberengine.relay import read_file
@@ -173,10 +172,7 @@ def exercise(lab):
         record_tag(path,tag)
         receipts[tenant]=[path]
     proofs,_=lab.checkpoints(None)
-    child=lab.jobs['engine']
-    child.kill()
-    require(child.wait(15)==-signal.SIGKILL,'expected interrupted API')
-    lab.stop('engine')
+    lab.interrupt_engine()
     tenants={}
     for tenant in OBSERVERS:
         peer,=OBSERVERS.keys()-{tenant}

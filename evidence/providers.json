@@ -5,6 +5,8 @@
       "before_opt_in": 403,
       "bound_grants": 113,
       "case_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "cases": 503,
         "cases_restored": true,
         "change": "false_closure",
@@ -123,6 +125,8 @@
       "revoked_report": 404,
       "scheduled": true,
       "scope_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "command": 503,
         "grant": 503,
         "ledger_unchanged": true,
@@ -159,6 +163,7 @@
             ],
             "reviewer_exit": null,
             "server": "reserved",
+            "shutdown": "lifespan_complete",
             "stale_exit": null
           },
           {
@@ -182,6 +187,7 @@
             ],
             "reviewer_exit": 3,
             "server": "committed",
+            "shutdown": "lifespan_complete",
             "stale_exit": 3
           }
         ],
@@ -237,6 +243,8 @@
       "before_opt_in": 403,
       "bound_grants": 18,
       "case_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "cases": 503,
         "cases_restored": true,
         "change": "extra_binding",
@@ -350,6 +358,8 @@
       "revoked_report": 404,
       "scheduled": true,
       "scope_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "command": 503,
         "grant": 503,
         "ledger_unchanged": true,
@@ -386,6 +396,7 @@
             ],
             "reviewer_exit": null,
             "server": "reserved",
+            "shutdown": "lifespan_complete",
             "stale_exit": null
           },
           {
@@ -409,6 +420,7 @@
             ],
             "reviewer_exit": 3,
             "server": "committed",
+            "shutdown": "lifespan_complete",
             "stale_exit": 3
           }
         ],
@@ -464,6 +476,8 @@
       "before_opt_in": 403,
       "bound_grants": 160,
       "case_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "cases": 503,
         "cases_restored": true,
         "change": "false_closure",
@@ -585,6 +599,8 @@
       "revoked_report": 404,
       "scheduled": true,
       "scope_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "command": 503,
         "grant": 503,
         "ledger_unchanged": true,
@@ -621,6 +637,7 @@
             ],
             "reviewer_exit": null,
             "server": "reserved",
+            "shutdown": "lifespan_complete",
             "stale_exit": null
           },
           {
@@ -644,6 +661,7 @@
             ],
             "reviewer_exit": 3,
             "server": "committed",
+            "shutdown": "lifespan_complete",
             "stale_exit": 3
           }
         ],
@@ -699,6 +717,8 @@
       "before_opt_in": 403,
       "bound_grants": 58,
       "case_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "cases": 503,
         "cases_restored": true,
         "change": "false_closure",
@@ -815,6 +835,8 @@
       "revoked_report": 404,
       "scheduled": true,
       "scope_fault": {
+        "before_fault": "lifespan_complete",
+        "before_restore": "lifespan_complete",
         "command": 503,
         "grant": 503,
         "ledger_unchanged": true,
@@ -851,6 +873,7 @@
             ],
             "reviewer_exit": null,
             "server": "reserved",
+            "shutdown": "lifespan_complete",
             "stale_exit": null
           },
           {
@@ -874,6 +897,7 @@
             ],
             "reviewer_exit": 3,
             "server": "committed",
+            "shutdown": "lifespan_complete",
             "stale_exit": 3
           }
         ],

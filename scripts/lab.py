@@ -47,6 +47,19 @@ def wait(test, name, seconds=90):
     raise RuntimeError('Timed out waiting for ' + name)
 
 
+def verify_shutdown(status, pid, output):
+    # Pinned Uvicorn re-raises SIGTERM after lifespan shutdown. A signal
+    # alone would also match termination before the scheduler drained.
+    require(status == -signal.SIGTERM, 'API did not terminate gracefully')
+    with output.open('rb') as log:
+        log.seek(max(0, os.fstat(log.fileno()).st_size - 4096))
+        lines = [line.split() for line in log.read().splitlines()]
+    expected = [b'INFO: Application shutdown complete.'.split(),
+                f'INFO: Finished server process [{pid}]'.encode().split()]
+    require(lines[-2:] == expected, 'incomplete API lifespan shutdown')
+    return 'lifespan_complete'
+
+
 class Lab:
     def __init__(self, root):
         self.root = root
@@ -57,9 +70,12 @@ class Lab:
         self.path = bootstrap(root/'engine')
         self.ca = self.path.parent/'tls.pem'
         self.key = self.path.parent/'tls.key'
-        self.client = httpx.Client(verify=ssl.create_default_context(cafile=str(self.ca)),
-                                   trust_env=False, timeout=10)
+        self.client = self._client()
         self.cfg = json.loads(self.path.read_text())
+
+    def _client(self):
+        return httpx.Client(verify=ssl.create_default_context(cafile=str(self.ca)),
+                            trust_env=False, timeout=10)
 
     def run(self, args, extra=None, cwd=None, timeout=60):
         result = subprocess.run(args, cwd=cwd or self.root, env=self.env | (extra or {}),
@@ -79,8 +95,8 @@ class Lab:
         wait(probe, name)
         print(name+' ready', file=sys.stderr, flush=True)
 
-    def stop(self, name):
-        proc = self.jobs.pop(name)
+    def _terminate(self, name):
+        proc = self.jobs[name]
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGTERM)
             try:
@@ -88,11 +104,35 @@ class Lab:
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait(5)
+        del self.jobs[name]
+        return proc.returncode
+
+    def stop(self, name):
+        if name != 'engine':
+            return self._terminate(name)
+        # All requests must have joined. An idle TLS peer can keep Uvicorn
+        # waiting for connection shutdown until the lab's kill deadline.
+        proc = self.jobs[name]
+        require(proc.poll() is None, 'API exited before planned shutdown')
+        self.client.close()
+        status = self._terminate(name)
+        self.client = self._client()
+        return verify_shutdown(status, proc.pid, self.root/'engine.log')
+
+    def interrupt_engine(self):
+        """Crash only a running disposable API, keeping idle connections open until exit."""
+        proc = self.jobs['engine']
+        require(proc.poll() is None, 'API exited before interruption')
+        proc.kill()
+        require(proc.wait(15) == -signal.SIGKILL, 'API not interrupted')
+        del self.jobs['engine']
+        self.client.close()
+        self.client = self._client()
 
     def close(self):
         self.client.close()
         for name in reversed(list(self.jobs)):
-            self.stop(name)
+            self._terminate(name)
 
     def infrastructure(self):
         root = self.root

@@ -248,6 +248,7 @@ test_all_gate_replays_must_be_rejected (tests.test_hold.PreflightTests.test_all_
 test_assessment_summary_cannot_add_assurance_or_hide_review_state (tests.test_hold.PreflightTests.test_assessment_summary_cannot_add_assurance_or_hide_review_state) ... ok
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
+test_clean_stop_requires_signal_and_same_process_completion (tests.test_hold.PreflightTests.test_clean_stop_requires_signal_and_same_process_completion) ... ok
 test_collector_recovery_requires_exact_counts_and_unknown_preservation (tests.test_hold.PreflightTests.test_collector_recovery_requires_exact_counts_and_unknown_preservation) ... ok
 test_completed_provider_recovery_requires_bound_history_after_withdrawal (tests.test_hold.PreflightTests.test_completed_provider_recovery_requires_bound_history_after_withdrawal) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
@@ -264,8 +265,10 @@ test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.Prefligh
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
 test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
 test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
+test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api (tests.test_hold.PreflightTests.test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_provider_publication_cannot_claim_early_delivery (tests.test_hold.PreflightTests.test_provider_publication_cannot_claim_early_delivery) ... ok
+test_provider_shutdown_proof_required_at_each_boundary (tests.test_hold.PreflightTests.test_provider_shutdown_proof_required_at_each_boundary) ... ok
 test_recovery_requires_both_receipt_faults_and_correct_retries (tests.test_hold.PreflightTests.test_recovery_requires_both_receipt_faults_and_correct_retries) ... ok
 test_rehashed_agent_console_claims (tests.test_hold.PreflightTests.test_rehashed_agent_console_claims) ... ok
 test_rehashed_assessment_review_claims (tests.test_hold.PreflightTests.test_rehashed_assessment_review_claims) ... ok
@@ -304,6 +307,7 @@ test_resealed_provider_checks_require_internal_authorization (tests.test_hold.Pr
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
+test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_hold.PreflightTests.test_resealed_shutdown_requires_completion_and_exact_phase_totals) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
@@ -677,6 +681,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 677 tests in 144.114s
+Ran 681 tests in 131.966s
 
 OK

@@ -125,7 +125,15 @@
     "withdrawal_observations": {
       "after": [
         [
-          2,
+          1,
+          "denied"
+        ],
+        [
+          1,
+          "denied"
+        ],
+        [
+          1,
           "denied"
         ],
         [
@@ -133,7 +141,7 @@
           "denied"
         ],
         [
-          1,
+          2,
           "denied"
         ]
       ],
@@ -143,16 +151,20 @@
           "visible"
         ],
         [
-          2,
+          1,
           "visible"
         ],
         [
-          1,
+          3,
+          "visible"
+        ],
+        [
+          2,
           "visible"
         ]
       ]
     },
-    "write_recovery_ms": 11282
+    "write_recovery_ms": 12835
   },
   "keycloak": {
     "current": 200,
@@ -170,7 +182,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 284,
+    "recovery_ms": 293,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

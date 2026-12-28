@@ -3,7 +3,6 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from threading import Event
 from contextlib import closing
 import json
-import signal
 import sqlite3
 import ssl
 import httpx
@@ -82,7 +81,7 @@ def publish_window(pool, publish, first, end, clock, interval_us):
     return {t: job.result() for t, job in jobs.items()}
 
 
-def pacing_summary(samples, pauses, elapsed):
+def pacing_summary(samples, pauses, elapsed, phases):
     """All times are relative microseconds. A deadline is the next scheduled slot."""
     interval = INTERVAL_MS * 1000
     stats = {}
@@ -101,7 +100,7 @@ def pacing_summary(samples, pauses, elapsed):
                              missed_slots=sum(v > interval for v in ages),
                              first_on_time_after_restart=after)
     return dict(**latency_summary(durations), duration_seconds=round(elapsed/1_000_000, 2),
-                pacing=dict(elapsed_us=elapsed, restart_checks_us=pauses,
+                pacing=dict(elapsed_us=elapsed, restart_checks_us=pauses, restart_phases_us=phases,
                             send_and_receipt_us=samples, tenants=stats))
 
 
@@ -165,10 +164,7 @@ def interruption_drill(lab):
                 'collector withdrawal failed')
 
     proofs, _ = lab.checkpoints(None)
-    engine = lab.jobs['engine']
-    engine.kill()
-    require(engine.wait(15) == -signal.SIGKILL, 'API not interrupted')
-    lab.stop('engine')
+    lab.interrupt_engine()
     outcomes = {}
     for tenant, (sender, tag_path, token, code) in prepared.items():
         path, key, pin = sender
@@ -210,10 +206,7 @@ def crash_recovery(lab,call,senders,previous,receipts):
     # Capture the committed positions before interruption, separately from
     # the post-stop reconciliation and encrypted recovery checks below.
     proofs,continuity=lab.checkpoints(previous)
-    child=lab.jobs['engine']
-    child.kill()
-    require(child.wait(15)==-signal.SIGKILL,'API not interrupted')
-    lab.stop('engine')
+    lab.interrupt_engine()
     recovered={}
     histories={}
     source_edits=0
@@ -356,10 +349,7 @@ def loaded_metrics(lab,tokens,previous):
     checked=metric_evidence.reconcile(cfg,heads,reads,8)
     # Interrupt only the disposable API after every response was received.
     proofs,continuity=lab.checkpoints(previous)
-    child=lab.jobs['engine']
-    child.kill()
-    require(child.wait(15)==-signal.SIGKILL,'metrics API not interrupted')
-    lab.stop('engine')
+    lab.interrupt_engine()
     stale=lab.reject_restart(previous)
     checked_tenants=lab.engine(proofs)
     cfg=load(lab.path)
@@ -416,6 +406,7 @@ def exercise(lab):
     rejected=0
     resumed_ledgers=0
     pauses = []
+    phases = []
     origin = time.monotonic_ns()
 
     def clock():
@@ -426,13 +417,20 @@ def exercise(lab):
         for end in (*RESTARTS, ROUNDS):
             if n in RESTARTS:
                 stopped = clock()
-                lab.stop('engine')
-                stale_exit=lab.reject_restart(previous) if previous else None
-                previous,continuity=lab.checkpoints(previous)
-                lab.cfg['require_restart_checkpoints']=True
-                reviewer_exit=lab.reject_changed_reviewer(previous) if stale_exit else None
-                checked=lab.engine(previous)
-                guarded.append(dict(checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,continuity=continuity))
+                shutdown = lab.stop('engine')
+                drained = clock()
+                stale_exit = lab.reject_restart(previous) if previous else None
+                reviewed_from = clock() if previous else drained
+                previous, continuity = lab.checkpoints(previous)
+                lab.cfg['require_restart_checkpoints'] = True
+                signed = clock()
+                reviewer_exit = lab.reject_changed_reviewer(previous) if stale_exit else None
+                launch = clock() if stale_exit else signed
+                checked = lab.engine(previous)
+                ready = clock()
+                guarded.append(dict(shutdown=shutdown, checkpoint_tenants=checked,
+                                    stale_exit=stale_exit, reviewer_exit=reviewer_exit,
+                                    continuity=continuity))
                 for t in TENANTS:
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
                     require(call(t,'custodian','audit')['head'],'audit after restart')
@@ -442,7 +440,11 @@ def exercise(lab):
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'partial insert')
                     rejected+=1
                 restart_rows.append(n*SIZE)
-                pauses.append([stopped, clock()])
+                resumed = clock()
+                pauses.append([stopped, resumed])
+                phases.append(dict(shutdown=drained-stopped, stale_refusal=reviewed_from-drained,
+                                   signing=signed-reviewed_from, reviewer_refusal=launch-signed,
+                                   startup=ready-launch, validation=resumed-ready))
             window = publish_window(pool, publish, n, end, clock, INTERVAL_MS*1000)
             for t in TENANTS:
                 timings[t].extend(window[t])
@@ -464,7 +466,7 @@ def exercise(lab):
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
-    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed),
+    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases),
         rows_per_tenant=SIZE*ROUNDS,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
