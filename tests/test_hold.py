@@ -491,6 +491,9 @@ class PreflightTests(unittest.TestCase):
             for provider in ('misp','opencti','wazuh','velero')
             for key,bad in [('shutdown','unknown'),('generation',True),('generation',1),
                             ('elapsed_seconds',59),('interval_seconds',300),('late_seconds',-1),
+                            ('before_due_seconds',0),('before_due_seconds',True),
+                            ('verified_stopped_checkpoints',1),('offline_past_due_seconds',2),
+                            ('recovery_seconds',-1),('following_seconds',59),('following_seconds',900),
                             ('new_observations',False),('new_observations',1),('manual_run',True),
                             ('same_report',False),('same_open_case',False)]])
 

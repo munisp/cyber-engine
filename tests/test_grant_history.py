@@ -78,43 +78,95 @@ class GrantReview(unittest.TestCase):
     def review(self,docs,observer=None,pin=None):
         return review_chain(*self.args,grants=(observer or self.reader,docs,pin or digest(docs)))
 
-    def cadence_trial(self, manual=False):
+    def cadence_trial(self, manual=0, changed=False):
+        from scripts.provider_cadence import stopped_checkpoint
         self.send()
         self.act(self.plan,'run')
         cycle(self.cfg,'harbor')
         first = self.request('analyst','assessment-status')
-        if manual:
+        due = first['due']
+        self.clock = Ed25519PrivateKey.generate()
+        with patch('cyberengine.checkpoints.now',return_value=due-55):
+            prior = stopped_checkpoint(self.cfg,first,self.clock)
+        if changed:
+            self.request('analyst','assessment-status')
+        with patch('cyberengine.checkpoints.now',return_value=due+3):
+            overdue = stopped_checkpoint(self.cfg,first,self.clock)
+        if manual == 1:
             self.act(self.plan,'run')
-        cycle(self.cfg,'harbor',lambda:first['due']+2)
+        cycle(self.cfg,'harbor',lambda:due+5)
         second = self.request('analyst','assessment-status')
+        if manual == 2:
+            self.act(self.plan,'run')
+        cycle(self.cfg,'harbor',lambda:second['due']+1)
+        third = self.request('analyst','assessment-status')
         self.act(self.plan,'revoke')
         checkpoint = anchor.seal(self.cfg,'harbor',Ed25519PrivateKey.generate())
-        return checkpoint['body']['head'], ('lifespan_complete',first,second)
+        return checkpoint['body']['head'], ('lifespan_complete',first,second,third,prior,overdue)
+
+    def replay_trial(self, head, trial, key=None):
+        from scripts.provider_cadence import confirm
+        with patch('cyberengine.checkpoints.now',return_value=trial[1]['due']+80):
+            return confirm(self.cfg,head,trial,(key or self.clock).public_key())
 
     def test_readback_matches_scheduled_rereference_after_revocation(self):
-        from scripts.provider_cadence import confirm
         head, trial = self.cadence_trial()
-        self.assertEqual(confirm(self.cfg,head,trial), dict(
-            shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=62,
-            late_seconds=2, generation=2, same_report=True, same_open_case=True,
+        self.assertEqual(self.replay_trial(head,trial), dict(
+            shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=65,
+            late_seconds=5, generation=3, same_report=True, same_open_case=True,
+            before_due_seconds=55, offline_past_due_seconds=3, recovery_seconds=2,
+            following_seconds=61, verified_stopped_checkpoints=2,
             manual_run=False, new_observations=0))
 
     def test_elapsed_time_alone_cannot_prove_automatic_execution(self):
-        from scripts.provider_cadence import confirm
-        head, trial = self.cadence_trial(manual=True)
+        head, trial = self.cadence_trial(manual=1)
         with self.assertRaisesRegex(RuntimeError,'intervening command'):
-            confirm(self.cfg,head,trial)
+            self.replay_trial(head,trial)
+
+    def test_manual_followup_cannot_count_as_a_second_recurrence(self):
+        head, trial = self.cadence_trial(manual=2)
+        with self.assertRaisesRegex(RuntimeError,'intervening command'):
+            self.replay_trial(head,trial)
+
+    def test_signed_heads_must_match_across_the_outage(self):
+        head, trial = self.cadence_trial(changed=True)
+        with self.assertRaisesRegex(RuntimeError,'unproven offline'):
+            self.replay_trial(head,trial)
+
+    def test_recovery_requires_distinct_ordered_checkpoints_and_original_key(self):
+        head, trial = self.cadence_trial()
+        prior, overdue = trial[-2:]
+        for pair in [(overdue,prior),(prior,prior),(overdue,overdue)]:
+            with self.assertRaisesRegex(RuntimeError,'unproven offline'):
+                self.replay_trial(head,trial[:-2]+pair)
+        with self.assertRaises(InvalidSignature):
+            self.replay_trial(head,trial,Ed25519PrivateKey.generate())
+        with self.assertRaisesRegex(ValueError,'unexpected receipt'):
+            self.replay_trial(head,trial[:-1]+((overdue[0],prior[1]),))
+
+    def test_stopped_checkpoint_rejects_changed_deadline(self):
+        from scripts.provider_cadence import stopped_checkpoint
+        self.send()
+        cycle(self.cfg,'harbor')
+        status = self.request('analyst','assessment-status')
+        with self.assertRaisesRegex(RuntimeError,'persisted deadline'):
+            stopped_checkpoint(self.cfg,status | dict(due=now()+90),self.key)
 
     def test_cadence_review_rejects_mixed_generations_and_changed_reports(self):
-        from scripts.provider_cadence import confirm
-        head, (shutdown,first,second) = self.cadence_trial()
+        head, trial = self.cadence_trial()
+        first, second, third = trial[1:4]
         for changes in [dict(generation=3),dict(enrollment='different'),dict(results=[]),
-                        dict(last_run=first['due']-1),dict(due=second['due']+1)]:
+                        dict(last_run=first['due']-1),dict(due=second['due']+1),
+                        dict(last_run=first['due'],due=first['due']+60)]:
             with self.subTest(change=next(iter(changes))),self.assertRaises(RuntimeError):
-                confirm(self.cfg,head,(shutdown,first,second|changes))
+                self.replay_trial(head,trial[:2]+(second|changes,)+trial[3:])
+        for changes in [dict(generation=4),dict(state='revoked'),dict(results=[]),
+                        dict(last_run=second['due']-1,due=second['due']+59)]:
+            with self.subTest(change=next(iter(changes))),self.assertRaises(RuntimeError):
+                self.replay_trial(head,trial[:3]+(third|changes,)+trial[4:])
         self.request('analyst','assessment-status')
         with self.assertRaisesRegex(RuntimeError,'checkpoint changed'):
-            confirm(self.cfg,head,(shutdown,first,second))
+            self.replay_trial(head,trial)
 
     def test_chain_quality_distinguishes_received_and_unevaluated_failures(self):
         self.finish(second=True)

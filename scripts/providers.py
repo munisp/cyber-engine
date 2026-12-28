@@ -560,7 +560,8 @@ def exercise(lab,home,service,control,asset,expected):
         facts['initial_gap']=dict(result=gap['result'],reason=gap['reason'],
                                   same_case=True,new_evidence=True,state=cases[0]['state'])
     case_fault=interrupted_case(lab,api,actor,report,cases)
-    trial=provider_cadence.restart(lab,api,report,cases[0])
+    clock_witness=Ed25519PrivateKey.generate()
+    trial=provider_cadence.restart(lab,api,report,cases[0],clock_witness)
     api('owner','assessment-command',dict(enrollment=enrollment,command='revoke'))
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
@@ -626,7 +627,7 @@ def exercise(lab,home,service,control,asset,expected):
         else:
             raise RuntimeError('accepted missing or substituted grant history')
     restored=custody.recover(*inputs[:6],lab.root,grants=grants)
-    cadence=provider_cadence.confirm(cfg,receipt['body']['head'],trial)
+    cadence=provider_cadence.confirm(cfg,receipt['body']['head'],trial,clock_witness.public_key())
     chain=review_chain(*inputs,grants=grants,quality=True)
     require(chain['grant_bound'] and chain==review_chain(*inputs[:6],restored,*inputs[7:],grants=grants,quality=True),
             'post-withdrawal restore differs')
@@ -649,7 +650,7 @@ def exercise(lab,home,service,control,asset,expected):
         else:
             raise RuntimeError('accepted a changed provider grant history')
     quality=chain['history']['quality']
-    require(quality['distinct_references']==1 and quality['repeat_references']>=1
+    require(quality['distinct_references']==1 and quality['repeat_references']>=2
             and sum(quality['outcomes'].values())==cadence['generation'],
             'recurring assessment was not reconciled')
     require(chain['matched_rows']==1 and chain['history']==dict(quality=quality,reports=1,

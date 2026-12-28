@@ -98,26 +98,6 @@
           "visible"
         ],
         [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
           3,
           "visible"
         ],
@@ -136,6 +116,10 @@
       ],
       "summit": [
         [
+          3,
+          "visible"
+        ],
+        [
           2,
           "visible"
         ],
@@ -145,10 +129,6 @@
         ],
         [
           1,
-          "visible"
-        ],
-        [
-          3,
           "visible"
         ]
       ]
@@ -161,7 +141,7 @@
     "setup_origins": [
       [
         1,
-        1
+        2
       ]
     ],
     "tenants": {
@@ -193,11 +173,7 @@
     "withdrawal_observations": {
       "after": [
         [
-          3,
-          "denied"
-        ],
-        [
-          3,
+          1,
           "denied"
         ],
         [
@@ -206,28 +182,16 @@
         ],
         [
           1,
+          "denied"
+        ],
+        [
+          3,
           "denied"
         ]
       ],
       "before": [
         [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          2,
+          3,
           "visible"
         ],
         [
@@ -237,17 +201,25 @@
         [
           3,
           "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 10458
+    "write_recovery_ms": 10288
   },
   "keycloak": {
     "current": 200,
     "disabled": 403,
     "handoff_ms": {
-      "initial": 45565,
-      "rollover": 40365
+      "initial": 44084,
+      "rollover": 35408
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
@@ -262,7 +234,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 326,
+    "recovery_ms": 287,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

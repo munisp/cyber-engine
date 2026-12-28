@@ -151,16 +151,18 @@ def main(target):
     <h2 id="services">{components} components exercised locally</h2>
     <p>Each provider used one approved asset. The table counts successful permission checks during the local drill.
     Retries can increase these counts. They do not measure coverage. Each row represents one synthetic observation.</p>
-    <table><thead><tr><th>Provider</th><th>Confirmed grants</th><th>Assessment</th><th>Open cases</th><th>Runs without a report</th><th>Repeat references</th><th>Seconds past due</th></tr></thead><tbody>'''
+    <table><thead><tr><th>Provider</th><th>Confirmed grants</th><th>Assessment</th><th>Open cases</th><th>Runs without a report</th><th>Repeat references</th><th>Offline past due (s)</th><th>Recovery (s)</th><th>Next interval (s)</th></tr></thead><tbody>'''
     for key,name in [('misp','MISP'),('opencti','OpenCTI'),('wazuh','Wazuh Indexer'),('velero','Velero CLI')]:
         row=providers['checks'][key]
         quality=row['chain']['history']['quality']
         html_out += (f"<tr><td>{name}</td><td>{row['bound_grants']}</td>"
                      f"<td>{escape(row['result'])}</td><td>{row['review_cases']}</td>"
                      f"<td>{quality['reasons']['missing']}</td><td>{quality['repeat_references']}</td>"
-                     f"<td>{row['cadence']['late_seconds']}</td></tr>")
+                     f"<td>{row['cadence']['offline_past_due_seconds']}</td>"
+                     f"<td>{row['cadence']['recovery_seconds']}</td>"
+                     f"<td>{row['cadence']['following_seconds']}</td></tr>")
     html_out += f'''</tbody></table>
-    <p>The local scheduler evaluated each saved report again after an API restart. The deadline was 60 seconds after the previous evaluation. Missing counts show runs before the first report arrived. Repeat references use the original observation time and add no independent evidence. Each case remained open for review.</p>
+    <p>The local API stayed offline across a scheduled deadline. Two signed checkpoints showed the same audit head. Recovery time starts at the second checkpoint. The next review was due 60 seconds after recovery. Missing counts show runs before the first report arrived. Repeat references use the original observation time and add no independent evidence. Each case remained open for review.</p>
     <p>Wazuh Indexer verified the index identity around {providers['checks']['wazuh']['provider']['isolation']['generation_bound_reads']} local reads.
     The reader discarded a control result when the index changed during collection.
     Fresh verifier processes recovered the signed revision {providers['checks']['wazuh']['provider']['receipt']['verified_restarts']} times.

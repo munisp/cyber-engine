@@ -267,16 +267,22 @@ def provider_quality(row, verdict):
     elapsed = timing.get('elapsed_seconds')
     # The original plan lasts 900 seconds. Each normal run adds 60 seconds.
     # An initial explicit gap and one report arrival can both advance the schedule.
-    require(type(generation) is int and 2 <= generation <= 17
-            and type(elapsed) is int and 60 <= elapsed < 900)
+    lead, offline, recovery, following = (timing.get(k) for k in
+        ('before_due_seconds','offline_past_due_seconds','recovery_seconds','following_seconds'))
+    require(all(type(n) is int for n in (generation,elapsed,lead,offline,recovery,following))
+            and 3 <= generation <= 17 and 1 <= lead <= 60 and offline >= 3
+            and recovery >= 0 and elapsed == 60+offline+recovery
+            and following >= 60 and elapsed+following < 900)
     exact(timing, dict(shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=elapsed,
                        late_seconds=elapsed-60, generation=generation, same_report=True,
+                       before_due_seconds=lead, offline_past_due_seconds=offline,
+                       recovery_seconds=recovery, following_seconds=following, verified_stopped_checkpoints=2,
                        same_open_case=True, manual_run=False, new_observations=0))
     require(type(row.get('chain')) is dict and type(row['chain'].get('history')) is dict)
     quality = row['chain']['history'].get('quality')
     require(type(quality) is dict and type(quality.get('reasons')) is dict)
     missing = quality['reasons'].get('missing')
-    require(type(missing) is int and int(verdict=='pass') <= missing <= generation-2)
+    require(type(missing) is int and int(verdict=='pass') <= missing <= generation-3)
     reported = generation-missing
     outcomes = dict.fromkeys(('pass','fail','unknown','deferred'), 0)
     outcomes['unknown'] = missing

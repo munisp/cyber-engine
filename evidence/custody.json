@@ -193,7 +193,7 @@
         "waiting_checked": false
       },
       "quality": {
-        "distinct_references": 33,
+        "distinct_references": 32,
         "last_evaluation": {
           "reason": "reported",
           "result": "pass"
@@ -201,18 +201,18 @@
         "outcomes": {
           "deferred": 0,
           "fail": 21,
-          "pass": 2,
+          "pass": 1,
           "unknown": 10
         },
         "pending_latest_pass": false,
         "reasons": {
           "maintenance": 0,
           "missing": 0,
-          "reported": 33,
+          "reported": 32,
           "stale": 0
         },
         "repeat_references": 0,
-        "superseded_passes": 31
+        "superseded_passes": 32
       },
       "restored_next": 33,
       "revoked_before_read": true,
