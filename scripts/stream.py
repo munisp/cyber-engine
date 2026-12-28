@@ -131,7 +131,7 @@ def interruption_drill(lab):
             pass
         else:
             raise RuntimeError('partial sequence reported complete')
-        review = reconcile(*args, tags=read_tags([tag_path]), interrupted_at=2)
+        review = reconcile(*args, retention=True, tags=read_tags([tag_path]), interrupted_at=2)
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
         outcomes[tenant] = dict(sender_exit=code, review=review)
@@ -172,7 +172,7 @@ def crash_recovery(lab,call,senders,previous,receipts):
         path,public,pin=senders[tenant]
         packet=json.loads(read_file(path,131072),object_pairs_hook=unique_keys)
         result=reconcile(cfg,tenant,'inventory',packet,public,pin,
-                         checkpoint,auditor.public_key(),digest(checkpoint),tags=read_tags(receipts[tenant]))
+                         checkpoint,auditor.public_key(),digest(checkpoint),retention=True, tags=read_tags(receipts[tenant]))
         require(result['matched_receipts']==ROUNDS and result['matched_events']==SIZE*ROUNDS and result['matched_batches']==ROUNDS,
                 'collector history mismatch')
         histories[tenant]=result

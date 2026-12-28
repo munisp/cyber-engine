@@ -122,6 +122,28 @@ API after acknowledgments and compares both histories before offline restoration
 One operator holds all temporary keys and pins. Independent custody, loss of the
 sender's disk and failure of multiple hosts remain untested.
 
+### Check what remains in storage
+
+Append `--retention` and supply the saved tags as above. For each batch the
+reviewer matches the ordered ingestion digests against live event records and
+retirement entries at the same signed audit head. The command checks the role
+of each hold and expiry actor against the pinned tenant policy. It reports
+the tenant hold separately from the event counts for this one collector.
+
+* `stored_events` and `retired_events` together account for the committed events.
+* `reverified_batches` counts complete batches whose stored bodies reproduce
+  the signed request and result digest in original ingestion order.
+* `partially_retired_batches` and `fully_retired_batches` have missing bodies
+  with verified retirement records. Neither count contributes to reverified
+  batches. The surviving records in a partial batch have individual ledger
+  witnesses only. A missing record without a retirement witness blocks review.
+
+For an interrupted sender, only committed batches enter these totals. The
+unresolved reply remains unknown even if every stored body matches. A hold
+flag describes the checkpoint, without establishing the legal basis for past
+decisions. Preserve the pinned policy and original ledger privately if roles
+change. No review output permits pruning, replay, or resuming intake.
+
 ### Review a missing event receipt
 
 For a sequential sender stopped at the first unresolved batch, keep the

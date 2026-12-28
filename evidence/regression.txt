@@ -158,7 +158,12 @@ test_planned_tail_without_commit_stays_under_review (tests.test_event_review.Col
 test_private_receipts_are_exclusive_and_bounded (tests.test_event_review.CollectorReview.test_private_receipts_are_exclusive_and_bounded) ... ok
 test_receipt_sequence_matches_only_the_signed_actor_history (tests.test_event_review.CollectorReview.test_receipt_sequence_matches_only_the_signed_actor_history) ... ok
 test_reordered_request_and_stale_equal_count_reply_do_not_confirm (tests.test_event_review.CollectorReview.test_reordered_request_and_stale_equal_count_reply_do_not_confirm) ... ok
+test_retention_decision_needs_custodian_in_pinned_policy (tests.test_event_review.CollectorReview.test_retention_decision_needs_custodian_in_pinned_policy) ... ok
+test_review_omits_uncommitted_tail_and_counts_no_peer_content (tests.test_event_review.CollectorReview.test_review_omits_uncommitted_tail_and_counts_no_peer_content) ... ok
+test_review_rebuilds_in_audit_order_and_needs_tags (tests.test_event_review.CollectorReview.test_review_rebuilds_in_audit_order_and_needs_tags) ... ok
+test_review_separates_retired_batches_from_stored_payloads (tests.test_event_review.CollectorReview.test_review_separates_retired_batches_from_stored_payloads) ... ok
 test_stale_head_and_change_between_reads_block_review (tests.test_event_review.CollectorReview.test_stale_head_and_change_between_reads_block_review) ... ok
+test_stored_content_must_reproduce_signed_batch_boundary (tests.test_event_review.CollectorReview.test_stored_content_must_reproduce_signed_batch_boundary) ... ok
 test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
 test_misp_requires_explicit_flags (tests.test_exports.ExportTests.test_misp_requires_explicit_flags) ... ok
 test_original_clocks_and_unsorted_rows (tests.test_exports.ExportTests.test_original_clocks_and_unsorted_rows) ... ok
@@ -300,6 +305,7 @@ test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_ho
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
+test_retention_claims_bind_each_sender_and_checkpoint (tests.test_hold.PreflightTests.test_retention_claims_bind_each_sender_and_checkpoint) ... ok
 test_sample_receipts_and_pooled_rank_survive_rehash (tests.test_hold.PreflightTests.test_sample_receipts_and_pooled_rank_survive_rehash) ... ok
 test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightTests.test_signed_review_requires_real_denial_observations) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
@@ -667,6 +673,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 667 tests in 143.159s
+Ran 673 tests in 194.771s
 
 OK

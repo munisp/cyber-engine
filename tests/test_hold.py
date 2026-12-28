@@ -936,6 +936,21 @@ class PreflightTests(unittest.TestCase):
             for key,value in [('matched_events',9999),('matched_batches',200.0),('matched_receipts',199),
                               ('customer_acceptance','approved'),('release','approved')]])
 
+    def test_retention_claims_bind_each_sender_and_checkpoint(self):
+        for name, prefix, suffix in [
+                ('cluster', ['tenants'], ['history']),
+                ('stream', ['crash_recovery','sender_history'], []),
+                ('stream', ['interrupted_senders','tenants'], ['review'])]:
+            changes = []
+            for tenant in ('harbor','summit'):
+                path = prefix + [tenant] + suffix + ['retention']
+                for field, value in [('tenant_hold', 0), ('stored_events', 0),
+                                     ('retired_events', True), ('fully_retired_batches', 1),
+                                     ('partially_retired_batches', 1), ('reverified_batches', 0),
+                                     ('authorized_to_delete', True)]:
+                    changes.append((path+[field],value))
+            self.assert_evidence_rejected(name, changes)
+
     def test_interrupted_senders_cannot_be_promoted_to_complete_deliveries(self):
         changes = [(['interrupted_senders','checkpoint_tenants'],1)]
         for tenant in ('harbor','summit'):

@@ -117,6 +117,10 @@ class CollectorReview(unittest.TestCase):
             result = subprocess.run(args + ['--tags', *files], capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout), dict(self.review(), matched_receipts=2))
+            detailed = subprocess.run(args + ['--retention','--tags',*files],
+                                      capture_output=True,timeout=20)
+            self.assertEqual(detailed.returncode,0,detailed.stderr)
+            self.assertEqual(json.loads(detailed.stdout),self.review(tags=self.tags,retention=True))
             bad = subprocess.run(args + ['--tags', *reversed(files)], capture_output=True, timeout=20)
             self.assertEqual((bad.returncode, bad.stdout), (2, b''))
             partial = args + ['--interrupted-at','2','--tags',files[0]]
@@ -290,3 +294,71 @@ class CollectorReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.review(interrupted_at=2, tags=self.tags[:1], receipt=same,
                         checkpoint=digest(same), auditor=self.sender.public_key())
+
+    def retained(self, **changes):
+        point = seal(self.cfg, 'harbor', self.auditor)
+        options = dict(receipt=point, checkpoint=digest(point), tags=self.tags, retention=True)
+        return self.review(**(options | changes))
+
+    def test_review_separates_retired_batches_from_stored_payloads(self):
+        base.Platform.emit(self, base.ev('process_alert', 'case'))
+        case = self.request('analyst', 'cases')[0]
+        # A secondary reference must have been observed after case creation.
+        linked = [base.ev('inventory', ident) for ident in ('linked', 'free')]
+        self.batches.append(dict(events=linked))
+        self.packet = self.sign(self.batches)
+        self.tags.append(self.submit(linked)[1])
+        self.request('analyst', 'decision', dict(case=case['id'], action='ack',
+                     evidence=digest('linked'), basis='runtime'))
+        # Move only the synthetic eligibility cutoff. The referenced row stays.
+        with patch('cyberengine.api.retention_cutoff', return_value=base.now()+1):
+            self.assertEqual(self.request('custodian','expire',dict(enabled=True))['pruned'], 4)
+        self.request('custodian','hold',dict(enabled=True))
+        result = self.retained()
+        self.assertEqual(result['matched_events'], 5)
+        self.assertEqual(result['retention'], dict(stored_events=1, retired_events=4,
+                         reverified_batches=0, partially_retired_batches=1,
+                         fully_retired_batches=2, tenant_hold=True))
+        stopped = self.retained(tags=self.tags[:2], interrupted_at=3)
+        self.assertEqual(stopped['retention'], result['retention'])
+        self.assertEqual(stopped['receipt_status'], 'unknown')
+        self.assertIs(stopped['resume_authorized'], False)
+        self.assertNotIn(digest('linked'), canonical(stopped))
+
+    def test_review_rebuilds_in_audit_order_and_needs_tags(self):
+        with txn(self.cfg, 'harbor') as db:
+            db.execute('UPDATE event SET rowid=-rowid')
+        result = self.retained()
+        self.assertEqual(result['retention'], dict(stored_events=3, retired_events=0,
+                         reverified_batches=2, partially_retired_batches=0,
+                         fully_retired_batches=0, tenant_hold=False))
+        for invalid in [dict(tags=None), dict(tags=self.tags[::-1]), dict(retention=1)]:
+            with self.assertRaises(ValueError):
+                self.retained(**invalid)
+
+    def test_stored_content_must_reproduce_signed_batch_boundary(self):
+        from scripts.event_review import retention_summary
+        with txn(self.cfg, 'harbor', False) as db:
+            refs = [r[0] for r in db.execute("SELECT ref FROM audit WHERE verb='ingest' ORDER BY seq")]
+            a, b, c = refs
+            for groups in [[[b,a],[c]], [[a,c],[b]], [[a,b],[a]], [[a,b],['0'*64]]]:
+                with self.assertRaises(ValueError):
+                    retention_summary(db, self.scope, 'inventory', groups, self.packet['body']['entries'])
+
+    def test_retention_decision_needs_custodian_in_pinned_policy(self):
+        from cyberengine.store import audit
+        with txn(self.cfg,'harbor') as db:
+            audit(db,self.cfg,'harbor','harbor-analyst','expire',
+                  digest([{},dict(enabled=True),dict(pruned=0,retained_case_evidence=True)]))
+        with self.assertRaises(ValueError):
+            self.retained()
+
+    def test_review_omits_uncommitted_tail_and_counts_no_peer_content(self):
+        packet = manifest(self.cfg, 'summit', 'inventory', self.batches, self.sender)
+        point = seal(self.cfg, 'summit', self.auditor)
+        result = self.review(tenant='summit', packet=packet, expected=digest(packet),
+                             receipt=point, checkpoint=digest(point), interrupted_at=1,
+                             tags=[], retention=True)
+        self.assertEqual(result['retention'], dict(stored_events=0, retired_events=0,
+                         reverified_batches=0, partially_retired_batches=0,
+                         fully_retired_batches=0, tenant_hold=False))

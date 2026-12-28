@@ -26,6 +26,11 @@ def integers(values):
     return all(type(value) is int for value in values)
 
 
+def retained(events, batches, held=False):
+    return dict(stored_events=events, retired_events=0, reverified_batches=batches,
+                partially_retired_batches=0, fully_retired_batches=0, tenant_hold=held)
+
+
 def check_stream(report):
     stream=report.copy()
     duration=stream.pop('duration_seconds')
@@ -68,7 +73,7 @@ def check_stream(report):
         ms=row.pop('signed_delivery_ms',None)
         require(type(ms) is float and math.isfinite(ms) and ms>0)
         exact(row,dict(replay='duplicate',result=verdict,review_case=verdict=='unknown',revoked_grant=403))
-    histories={t:dict(matched_batches=200,matched_receipts=200,matched_events=10000,release='held',
+    histories={t:dict(matched_batches=200,matched_receipts=200,matched_events=10000,retention=retained(10000,200,t=='harbor'),release='held',
                       customer_acceptance='pending') for t in ('summit','harbor')}
     advanced=dict(harbor='reviewer_signed',summit='reviewer_signed')
     recovery=dict(termination='after_ack',continuity=advanced,checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,sender_history=histories,recovered=dict(harbor=10000,summit=10000),
@@ -77,7 +82,7 @@ def check_stream(report):
     interruptions = {}
     for tenant, code, count, status in [('harbor',74,2,'committed'), ('summit',73,1,'absent_at_checkpoint')]:
         review = dict(interrupted_at=2, planned_batches=3, committed_batches=count,
-                      committed_events=count, matched_receipts=1, receipt_status='unknown',
+                      committed_events=count, retention=retained(count,count), matched_receipts=1, receipt_status='unknown',
                       ledger_status=status, review_required=True, resume_authorized=False,
                       release='held', customer_acceptance='pending')
         interruptions[tenant] = dict(sender_exit=code, review=review, revoked_status=401,
@@ -119,7 +124,7 @@ def check_services(report,cluster):
         openbao=['version rotation','stale write denial','cross-tenant denial','revocation'],
         prometheus=dict(current=1,failed_controls=list(assessments.values()).count('fail')),
         recovery='verified dump, rows and RLS'))
-    history=dict(matched_batches=1,matched_receipts=1,matched_events=1,release='held',customer_acceptance='pending')
+    history=dict(matched_batches=1,matched_receipts=1,matched_events=1,retention=retained(1,1),release='held',customer_acceptance='pending')
     tenant=dict(history=history,peer_manifest_rejected=True,peer_receipt_rejected=True,cross_tenant=403,duplicate=409,stored_events=1)
     exact(cluster,dict(audit='metadata',cases=2,components=['etcd','kube-apiserver','Falco k8saudit'],
                        cross_tenant=403,duplicate=409,falco_alerts=2,rbac_denial=403,workloads=0,

@@ -186,7 +186,7 @@ def exercise(lab):
             path,key,pin=signed[sender]
             document=json.loads(read_file(path,4096),object_pairs_hook=unique_keys)
             return reconcile(cfg,tenant,'kube',document,key,pin,checkpoint,
-                             auditor.public_key(),digest(checkpoint),tags=read_tags(tags))
+                             auditor.public_key(),digest(checkpoint),retention=True, tags=read_tags(tags))
         confirmed=review(tenant,receipts[tenant])
         for sender,tags in ((peer,receipts[tenant]),(tenant,receipts[peer])):
             try:
