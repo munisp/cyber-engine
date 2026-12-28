@@ -172,7 +172,30 @@ def revision_control(setup, fixture, pin, authorized):
     raise RuntimeError('accepted overwritten indicator')
 
 
-def collect(lab,config,row,other,reference,authorized,*,home):
+def application_position(setup,row,authorized):
+    """Read revision metadata only, while the GraphQL service is running."""
+    identifier(row['id'])
+    authorized()
+    uuid=generation(setup.get(SETTINGS))
+    authorized()
+    target='/'+access.CTI_INDEX+'/_doc/'+row['id']
+    doc=payload(setup.get(target,params={'_source':'false'}).raise_for_status())
+    require(set(doc)=={'_index','_id','_version','_seq_no','_primary_term','found'},
+            'unexpected OpenCTI metadata')
+    revision=position(doc,row)
+    authorized()
+    if generation(setup.get(SETTINGS))!=uuid:
+        raise RevisionChanged('index changed during metadata read')
+    authorized()
+    return uuid,revision
+
+
+def require_position(current,original):
+    if current!=original:
+        raise RevisionChanged('OpenCTI application evidence changed')
+
+
+def collect(lab,config,row,other,reference,authorized,*,home,application_pin):
     identifier(row['id'])
     identifier(other['id'])
     require(row['id']!=other['id'] and row['standard_id']!=other['standard_id'],'distinct fixtures')
@@ -209,6 +232,7 @@ def collect(lab,config,row,other,reference,authorized,*,home):
             return uuid, tuple(pins)
 
     uuid, pins = confirm_fixtures(base)
+    require_position((uuid,pins[0]),application_pin)
     authorized()
     access.configure(lab,base,(),indicator=row['id'])
     def read(endpoint):

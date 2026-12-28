@@ -245,7 +245,7 @@ def check_providers(report):
     # Two outer confirmations plus mandatory checks inside each adapter.
     # Polling can add checks. The 600-second grant intersects at most 11
     # minute windows, each limited to 600 requests by the staging API.
-    minimum = {'misp':174,'opencti':45,'wazuh':40,'velero':80}
+    minimum = {'misp':174,'opencti':79,'wazuh':40,'velero':80}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -327,9 +327,22 @@ def check_providers(report):
                 retired_reader_denials=2,identical_rewrites_rejected=1)
     search=dict(engine='2.19.8',verified_tls=True,wrong_ca_rejected=True,anonymous=401,
                 separate_index=403,service_access=200,retired=401,reader=reader)
+    # Three pairs of launch grants, four fixture grants, thirty grants
+    # around three GraphQL reads, 37 Indexer checks and two outer grants.
+    exact(checks['opencti']['bound_grants'],79)
+    phases=('initial','planned_restart','after_interruption')
+    starts=intel.get('launches')
+    require(type(starts) is list and len(starts)==3 and all(type(x) is dict for x in starts))
+    times=[x.get('ready_ms') for x in starts]
+    recovered=intel.get('recovered_ms')
+    require(integers([*times,recovered]) and min(times)>0 and recovered>=times[-1]
+            and sum(times[:-1])+recovered<600_000)
     expected_intel=dict(version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search,
-                        platform_restarts=1,graphql_reads=2,anonymous_denials=2,lifecycle_preserved=True)
-    require(json.dumps(intel,sort_keys=True)==json.dumps(expected_intel,sort_keys=True))
+                        platform_restarts=2,graphql_reads=3,anonymous_denials=3,lifecycle_preserved=True,
+                        interruption_exit=-9,application_position_checks=6,reader_handoff_verified=True,
+                        launches=[dict(phase=name,ready_ms=ms) for name,ms in zip(phases,times)],
+                        recovered_ms=recovered)
+    exact(intel,expected_intel)
     indexer = checks['wazuh']['provider']
     require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation'})
     require(indexer['plugins']==['job-scheduler','index-management','security'])

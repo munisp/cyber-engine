@@ -98,7 +98,7 @@
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
-        3,
+        2,
         1
       ]
     ],
@@ -135,14 +135,6 @@
           "denied"
         ],
         [
-          1,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
           2,
           "denied"
         ],
@@ -155,11 +147,19 @@
           "denied"
         ],
         [
+          1,
+          "denied"
+        ],
+        [
           2,
           "denied"
         ],
         [
           2,
+          "denied"
+        ],
+        [
+          1,
           "denied"
         ],
         [
@@ -169,44 +169,36 @@
       ],
       "before": [
         [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          3,
+          2,
           "visible"
         ],
         [
           2,
           "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 11402
+    "write_recovery_ms": 11142
   },
   "keycloak": {
     "current": 200,
@@ -224,7 +216,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 406,
+    "recovery_ms": 408,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

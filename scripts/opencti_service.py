@@ -3,13 +3,16 @@ import base64
 from datetime import datetime,timedelta,timezone
 import json
 import secrets
+import os
+import signal
+from time import monotonic_ns
 from uuid import uuid4
 
-from scripts import cti_search
+from scripts import cti_search,indexer_access
 from cyberengine.exports import identifier
 from legacy.defense import unique_keys
 from cyberengine.stage import write_private
-from scripts.lab import BASE,HOST,address,port,require
+from scripts.lab import BASE,HOST,address,port,require,wait
 
 
 def rabbit(lab,home):
@@ -68,6 +71,39 @@ def lifecycle(response,row,previous=None):
     return result
 
 
+def graphql_result(response,field):
+    response.raise_for_status()
+    require(response.status_code==200 and 'application/json' in response.headers.get('content-type',''),
+            'unexpected GraphQL response')
+    body=json.loads(response.content,object_pairs_hook=unique_keys)
+    require(type(body) is dict and 'errors' not in body and type(body.get('data')) is dict
+            and set(body['data'])=={field} and type(body['data'][field]) is dict,
+            'partial GraphQL response')
+    return body
+
+
+def require_running(jobs,phase):
+    # Only fixed child labels and numeric exit statuses belong in diagnostics.
+    stopped=[]
+    for name in ('epmd','rabbit','cache','objects','wazuh','platform'):
+        code=jobs[name].poll()
+        if code is not None:
+            stopped.append(f'{name}={code}')
+    if stopped:
+        raise RuntimeError(f'OpenCTI {phase} child exit '+', '.join(stopped))
+
+
+def interrupt_platform(lab):
+    """Interrupt only the disposable Node process group started by Lab.start."""
+    proc=lab.jobs['platform']
+    require(proc.poll() is None and os.getpgid(proc.pid)==proc.pid,'expected live platform group')
+    os.killpg(proc.pid,signal.SIGKILL)
+    status=proc.wait(15)
+    require(status==-signal.SIGKILL,'platform interruption unconfirmed')
+    del lab.jobs['platform']
+    return status
+
+
 def observe(lab,home,authorized):
     root = lab.root
     mq = rabbit(lab,home)
@@ -102,38 +138,61 @@ def observe(lab,home,authorized):
     for name in ['src','build','config','static','public','node_modules']:
         (root/name).symlink_to(platform/name,target_is_directory=True)
     native = home/'bk/debs/usr'
-    def launch():
+    starts=[]
+    versions=[]
+    counts=dict(graphql_reads=0,anonymous_denials=0,application_position_checks=0)
+    def launch(phase):
         authorized()
+        started=monotonic_ns()
         lab.start('platform',['node','--max-old-space-size=960',platform/'build/back.mjs','--conf',config],
             NODE_OPTIONS='--require='+str(BASE/'scripts/provider-loopback.cjs'),NODE_ENV='production',
             PYTHONHOME=str(native),PYTHONPATH=str(home/'ctdeps'),LD_LIBRARY_PATH=str(native/'lib/x86_64-linux-gnu'),
             LD_PRELOAD=str(native/'lib/x86_64-linux-gnu/libpython3.11.so.1.0'),AWS_EC2_METADATA_DISABLED='true')
-        lab.ready('platform',online)
-        return query('query { about { version } }',{}).raise_for_status().json()['data']['about']['version']
+
+        def online():
+            require_running(lab.jobs,phase)
+            response=query('query { about { version } }',{})
+            if response.status_code in (502,503,504):
+                return False
+            about=graphql_result(response,'about')['data']['about']
+            require(about.get('version')=='7.261224.0','unexpected OpenCTI version')
+            versions.append(about['version'])
+            return True
+
+        try:
+            wait(online,'OpenCTI '+phase)
+        except RuntimeError:
+            require_running(lab.jobs,phase)
+            raise
+        elapsed=(monotonic_ns()-started)//1_000_000
+        authorized()
+        require_running(lab.jobs,phase)
+        starts.append(dict(phase=phase,ready_ms=elapsed))
 
     def query(text,variables,credential=token):
+        lab.client.cookies.clear()
         return lab.client.post(endpoint+'/graphql',headers={'Authorization':'Bearer '+credential} if credential else {},
             json=dict(query=text,variables=variables),timeout=25)
-    def online():
-        r = query('query { about { version } }',{})
-        return r.is_success and 'application/json' in r.headers.get('content-type','') and bool((r.json().get('data') or {}).get('about'))
-    version=launch()
+    launch('initial')
     start = datetime.now(timezone.utc).replace(microsecond=0)
     item = dict(name='Local lifecycle check',pattern_type='stix',x_opencti_main_observable_type='Domain-Name',
         pattern="[domain-name:value = 'example.invalid']",valid_from=start.isoformat(),
         valid_until=(start+timedelta(hours=6)).isoformat())
     def create(fixture):
+        authorized()
         r=query('mutation Add($input: IndicatorAddInput!) { indicatorAdd(input:$input) { id standard_id } }',
                 dict(input=fixture))
-        return r.raise_for_status().json()['data']['indicatorAdd']
+        authorized()
+        return graphql_result(r,'indicatorAdd')['data']['indicatorAdd']
     row=create(item)
     other=create(dict(item,name='Excluded fixture',pattern="[domain-name:value = 'other.invalid']"))
     require(row['id']!=other['id'] and row['standard_id']!=other['standard_id'],'distinct fixtures')
-    def read(previous=None):
+    def read(pin=None,previous=None):
         text='query Read($id: String!) { indicator(id:$id) { id standard_id toStix revoked } }'
         variables=dict(id=row['id'])
         authorized()
         denied=query(text,variables,'')
+        authorized()
         require(denied.status_code in (200,401,403),'unexpected anonymous response')
         if denied.content:
             denial=json.loads(denied.content,object_pairs_hook=unique_keys)
@@ -141,17 +200,34 @@ def observe(lab,home,authorized):
                     (denied.status_code!=200 or denial.get('errors')),'authentication required')
         else:
             require(denied.status_code!=200,'missing denial')
-        authorized()
-        response=query(text,variables).raise_for_status()
-        return lifecycle(json.loads(response.content,object_pairs_hook=unique_keys),row,previous)
+        counts['anonymous_denials']+=1
+        with indexer_access.client(root,search['url'],'setup') as setup:
+            before=cti_search.application_position(setup,row,authorized)
+            if pin is None:
+                pin=before
+            cti_search.require_position(before,pin)
+            counts['application_position_checks']+=1
+            result=lifecycle(graphql_result(query(text,variables),'indicator'),row,previous)
+            cti_search.require_position(cti_search.application_position(setup,row,authorized),pin)
+            counts['application_position_checks']+=1
+        require_running(lab.jobs,starts[-1]['phase'])
+        counts['graphql_reads']+=1
+        return pin,result
 
-    first=read()
-    lab.stop('platform')
-    require(launch()==version,'platform version changed')
-    result=read(first)
-    lab.stop('platform')
+    pin,first=read()
+    require(lab.stop('platform') in (0,-signal.SIGTERM),'unexpected platform stop')
+    launch('planned_restart')
+    read(pin,first)
+    lost=monotonic_ns()
+    interrupted=interrupt_platform(lab)
+    launch('after_interruption')
+    _,result=read(pin,first)
+    recovered_ms=(monotonic_ns()-lost)//1_000_000
+    require(lab.stop('platform') in (0,-signal.SIGTERM),'unexpected platform stop')
     isolation=cti_search.check(lab,search,engine)
-    evidence,reader=cti_search.collect(lab,search,row,other,result,authorized,home=home)
+    evidence,reader=cti_search.collect(lab,search,row,other,result,authorized,home=home,application_pin=pin)
     isolation['reader']=reader
-    return evidence,dict(version=version,indicator_readback=True,unauthenticated='denied',search=isolation,
-                         platform_restarts=1,graphql_reads=2,anonymous_denials=2,lifecycle_preserved=True)
+    return evidence,dict(version=versions[0],indicator_readback=True,unauthenticated='denied',search=isolation,
+                         platform_restarts=len(starts)-1,lifecycle_preserved=True,
+                         launches=starts,interruption_exit=interrupted,recovered_ms=recovered_ms,
+                         reader_handoff_verified=True,**counts)

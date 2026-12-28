@@ -84,11 +84,11 @@ class SearchTests(unittest.TestCase):
                    standard_id='indicator--00000000-0000-4000-8000-00000000000d')
         # No lab, client or endpoint is available. Denial must precede fixture access.
         with self.assertRaises(PermissionError):
-            cti_search.collect(None,None,self.row,other,self.reference,denied,home=None)
+            cti_search.collect(None,None,self.row,other,self.reference,denied,home=None,application_pin=None)
         with self.assertRaises(RuntimeError):
-            cti_search.collect(None,None,self.row,self.row,self.reference,denied,home=None)
+            cti_search.collect(None,None,self.row,self.row,self.reference,denied,home=None,application_pin=None)
         with self.assertRaises(ValueError):
-            cti_search.collect(None,None,self.row,other|{'id':'*'},self.reference,denied,home=None)
+            cti_search.collect(None,None,self.row,other|{'id':'*'},self.reference,denied,home=None,application_pin=None)
 
     def test_only_stix_lifecycle_leaves_the_reader(self):
         observed=cti_search.project(self.document,self.row,self.reference)
@@ -258,3 +258,98 @@ class SearchTests(unittest.TestCase):
                 self.assertEqual(reader.get.call_count,int(before==uuid and limit>=2))
                 if limit==0:
                     observer.get.assert_not_called()
+
+    def test_application_revision_requires_metadata_only_and_a_closing_grant(self):
+        import httpx
+        from unittest.mock import Mock
+        uuid='a'*22
+        doc=dict(_index=self.index,_id=self.uid,_version=3,_seq_no=5,_primary_term=1,found=True)
+        pin=(uuid,cti_search.position(doc,self.row))
+        for extra,after,limit,exc in [
+                ({},uuid,4,None),({},'b'*22,4,cti_search.RevisionChanged),
+                ({'_source':self.source},uuid,4,RuntimeError),({'fields':{}},uuid,4,RuntimeError),
+                ({'found':1},uuid,4,RuntimeError),({'_id':'wrong'},uuid,4,RuntimeError),
+                *[({},uuid,n,PermissionError) for n in range(4)]]:
+            client=Mock()
+            response=httpx.Response(200,json=doc|extra,request=httpx.Request('GET','https://127.0.0.1/'))
+            client.get.side_effect=[self.settings(uuid),response,self.settings(after)]
+            grant=Mock(side_effect=[None]*limit+[PermissionError('expired')])
+            with self.subTest(extra=list(extra),after=after,limit=limit):
+                if exc:
+                    self.assertRaises(exc,cti_search.application_position,client,self.row,grant)
+                else:
+                    self.assertEqual(cti_search.application_position(client,self.row,grant),pin)
+                    self.assertEqual(grant.call_count,4)
+                    self.assertEqual(client.get.call_args_list[1].kwargs,dict(params={'_source':'false'}))
+                if limit<4:
+                    self.assertEqual(client.get.call_count,limit)
+
+    def test_application_handoff_rejects_same_lifecycle_after_replacement(self):
+        doc=self.document|dict(_version=1,_seq_no=2,_primary_term=1)
+        original=('a'*22,cti_search.position(doc,self.row))
+        cti_search.require_position(original,original)
+        for uuid,patch in [('b'*22,{}),('a'*22,dict(_version=2)),
+                           ('a'*22,dict(_seq_no=9)),('a'*22,dict(_primary_term=3))]:
+            current=(uuid,cti_search.position(doc|patch,self.row))
+            with self.subTest(uuid=uuid,field=list(patch)),self.assertRaises(cti_search.RevisionChanged):
+                cti_search.require_position(current,original)
+
+    def test_startup_and_seed_reject_partial_or_ambiguous_graphql(self):
+        import httpx
+        from scripts.opencti_service import graphql_result
+        def check(payload,field,status=200,media='application/json'):
+            response=httpx.Response(status,headers={'content-type':media},content=payload,
+                                    request=httpx.Request('POST','http://127.0.0.1/graphql'))
+            return graphql_result(response,field)
+        for field in ('about','indicatorAdd','indicator'):
+            valid=json.dumps(dict(data={field:{'version':'synthetic'}}))
+            self.assertEqual(check(valid,field),json.loads(valid))
+            for payload in ['[]','{"data":null}', '{"data":{"other":{}}}',
+                            '{"errors":[],'+valid[1:], '{"data":{},'+valid[1:],
+                            '{"errors":[{"message":"partial"}],'+valid[1:],
+                            json.dumps(dict(data={field:None}))]:
+                with self.subTest(field=field,payload=payload),self.assertRaises((ValueError,RuntimeError)):
+                    check(payload,field)
+            with self.assertRaises(RuntimeError):
+                check(valid,field,202)
+            with self.assertRaises(RuntimeError):
+                check(valid,field,media='text/html')
+
+    def test_startup_diagnostic_reports_only_fixed_child_labels_and_statuses(self):
+        from scripts.opencti_service import require_running
+        from unittest.mock import Mock
+        jobs={name:Mock() for name in ('epmd','rabbit','cache','objects','wazuh','platform','private')}
+        for child in jobs.values():
+            child.poll.return_value=None
+        jobs['private'].poll.return_value=1
+        require_running(jobs,'initial')
+        jobs['platform'].poll.return_value=0
+        jobs['cache'].poll.return_value=-9
+        with self.assertRaises(RuntimeError) as error:
+            require_running(jobs,'planned_restart')
+        self.assertEqual(str(error.exception),'OpenCTI planned_restart child exit cache=-9, platform=0')
+
+    def test_interruption_requires_a_running_private_process_group(self):
+        import signal
+        import subprocess
+        import sys
+        from types import SimpleNamespace
+        from scripts.opencti_service import interrupt_platform
+        for separate in (False,True):
+            with subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)'],
+                                  start_new_session=separate) as child:
+                try:
+                    lab=SimpleNamespace(jobs={'platform':child})
+                    if separate:
+                        self.assertEqual(interrupt_platform(lab),-signal.SIGKILL)
+                        self.assertNotIn('platform',lab.jobs)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            interrupt_platform(lab)
+                        self.assertIsNone(child.poll())
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait(5)
+                with self.assertRaises(RuntimeError):
+                    interrupt_platform(SimpleNamespace(jobs={'platform':child}))

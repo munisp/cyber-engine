@@ -225,6 +225,41 @@ class PreflightTests(unittest.TestCase):
                 ('retired_service_denials',2),('fixture_checks',4),
                 ('identical_rewrites_rejected',True),('restarts',1))])
 
+    def test_resealed_opencti_recovery_requires_a_verified_interruption(self):
+        prefix=['checks','opencti','provider']
+        self.assert_evidence_rejected('providers',[(prefix+fields,value) for fields,value in [
+            (['interruption_exit'],0),(['interruption_exit'],-15),(['interruption_exit'],-9.0),
+            (['launches'],[]),(['launches',0,'phase'],'planned_restart'),
+            (['launches',1,'ready_ms'],True),(['launches',2,'ready_ms'],0),
+            (['launches',2,'phase'],'planned_restart'),(['launches',2,'ready_ms'],600000),
+            (['recovered_ms'],0),(['recovered_ms'],600000),(['recovered_ms'],True),
+            (['reader_handoff_verified'],1),(['application_position_checks'],5),
+            (['platform_restarts'],1),(['anonymous_denials'],2),(['graphql_reads'],2)]])
+
+    def test_opencti_recovery_time_must_include_the_last_launch(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        report=json.loads(self.data[path])
+        row=report['checks']['opencti']['provider']
+        row['recovered_ms']=row['launches'][2]['ready_ms']-1
+        self.data[path]=json.dumps(report).encode()
+        self.seal()
+        with self.assertRaises(ValueError):
+            inspect(self.data)
+
+    def test_shortened_opencti_history_rejected_even_if_all_summaries_match(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        report=json.loads(self.data[path])
+        row=report['checks']['opencti']
+        row['bound_grants']=78
+        for item in [row['chain'],*row['signed_queue']['interruptions']]:
+            item['grant_history']['matched_grants']=78
+        self.data[path]=json.dumps(report).encode()
+        self.seal()
+        with self.assertRaises(ValueError):
+            inspect(self.data)
+
     def test_rehashed_search_claims_are_rejected(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'
