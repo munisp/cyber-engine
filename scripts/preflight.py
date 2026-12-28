@@ -245,7 +245,7 @@ def check_providers(report):
     # Two outer confirmations plus mandatory checks inside each adapter.
     # Polling can add checks. The 600-second grant intersects at most 11
     # minute windows, each limited to 600 requests by the staging API.
-    minimum = {'misp':174,'opencti':79,'wazuh':40,'velero':80}
+    minimum = {'misp':174,'opencti':117,'wazuh':40,'velero':80}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -324,12 +324,14 @@ def check_providers(report):
     reader=dict(scoped_read=200,excluded=404,search=403,fields=8,lifecycle_matched=True,retired=403,
                 restarts=2,scoped_reads=2,fixture_checks=6,exclusions=2,search_denials=2,retired_service_denials=4,
                 revision_bound_reads=2,observer_checks=4,separation_checks=6,retired_observer_denials=2,
-                retired_reader_denials=2,identical_rewrites_rejected=1)
+                retired_reader_denials=2,identical_rewrites_rejected=1,application_withdrawals_checked=5)
     search=dict(engine='2.19.8',verified_tls=True,wrong_ca_rejected=True,anonymous=401,
                 separate_index=403,service_access=200,retired=401,reader=reader)
     # Three pairs of launch grants, four fixture grants, thirty grants
     # around three GraphQL reads, 37 Indexer checks and two outer grants.
-    exact(checks['opencti']['bound_grants'],79)
+    # Add two grants for the role change, seven for each of three
+    # isolation checks and three for each of five withdrawal checks.
+    exact(checks['opencti']['bound_grants'],117)
     phases=('initial','planned_restart','after_interruption')
     starts=intel.get('launches')
     require(type(starts) is list and len(starts)==3 and all(type(x) is dict for x in starts))
@@ -339,7 +341,8 @@ def check_providers(report):
             and sum(times[:-1])+recovered<600_000)
     expected_intel=dict(version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search,
                         platform_restarts=2,graphql_reads=3,anonymous_denials=3,lifecycle_preserved=True,
-                        interruption_exit=-9,application_position_checks=6,reader_handoff_verified=True,
+                        interruption_exit=-9,application_position_checks=6,application_scope_checks=3,
+                        reader_handoff_verified=True,
                         launches=[dict(phase=name,ready_ms=ms) for name,ms in zip(phases,times)],
                         recovered_ms=recovered)
     exact(intel,expected_intel)

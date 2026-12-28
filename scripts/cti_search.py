@@ -44,7 +44,7 @@ def start(lab,home,platform):
         require(cause is not None,'unverified TLS failure')
     else:
         raise RuntimeError('unexpected trust of search server')
-    return config,version
+    return config,version,hashed
 
 
 def identity(config):
@@ -62,7 +62,7 @@ def check(lab,config,version):
         require(reader.get(path,auth=auth).status_code==403,'separate index access')
         require(reader.get('/',auth=auth).status_code==200,'service identity unavailable')
         access.configure(lab,base,())
-        wait(lambda:reader.get('/',auth=auth).status_code==401,'retired search account',15)
+        wait(lambda:retired_service_ready(reader.get('/',auth=auth)),'retired search account',15)
     return dict(engine=version,verified_tls=True,wrong_ca_rejected=True,anonymous=401,
                 separate_index=403,service_access=200,retired=401)
 
@@ -172,19 +172,70 @@ def revision_control(setup, fixture, pin, authorized):
     raise RuntimeError('accepted overwritten indicator')
 
 
-def application_position(setup,row,authorized):
+def check_application_scope(observer,reader,future,row,other,authorized):
+    """Confirm field and document isolation before each native lifecycle read."""
+    identifier(row['id'])
+    identifier(other['id'])
+    require(other['id']!=row['id'],'distinct fixtures')
+    path='/'+access.CTI_INDEX+'/_doc/'
+    target=path+row['id']
+    authorized()
+    require(observer.get(target).status_code==403,'epoch observer saw document')
+    authorized()
+    require(reader.get(SETTINGS).status_code==403,'position reader saw settings')
+    authorized()
+    require(reader.get('/'+access.CTI_INDEX+'/_search').status_code==403,'position reader search')
+    authorized()
+    require(future.get(target).status_code==403,'premature lifecycle access')
+    authorized()
+    verify_exclusion(reader.get(path+other['id']))
+    authorized()
+    doc=payload(reader.get(target).raise_for_status())
+    require(doc.get('_source')=={'internal_id':row['id']} and
+            set(doc)=={'_index','_id','_version','_seq_no','_primary_term','found','_source'},
+            'unexpected position reader fields')
+    revision=position(doc,row)
+    authorized()
+    return revision
+
+
+def retired_service_ready(response):
+    """A recovering security index can respond 503 after the data index is ready."""
+    if response.status_code==503:
+        return False
+    require(response.status_code==401,'retired service HTTP '+str(response.status_code))
+    return True
+
+
+def require_denial(response,role):
+    require(response.status_code==403,role+' expected 403, got '+str(response.status_code))
+
+
+def confirm_withdrawal(root,endpoint,row,authorized):
+    """Both application identities must stay disabled through the handoff."""
+    identifier(row['id'])
+    with (access.client(root,endpoint,'cti_position') as reader,
+          access.client(root,endpoint,'cti_epoch') as observer):
+        authorized()
+        require_denial(reader.get('/'+access.CTI_INDEX+'/_doc/'+row['id']),'position reader')
+        authorized()
+        require_denial(observer.get(SETTINGS),'epoch observer')
+        authorized()
+
+
+def application_position(observer,reader,row,authorized):
     """Read revision metadata only, while the GraphQL service is running."""
     identifier(row['id'])
     authorized()
-    uuid=generation(setup.get(SETTINGS))
+    uuid=generation(observer.get(SETTINGS))
     authorized()
     target='/'+access.CTI_INDEX+'/_doc/'+row['id']
-    doc=payload(setup.get(target,params={'_source':'false'}).raise_for_status())
+    doc=payload(reader.get(target,params={'_source':'false'}).raise_for_status())
     require(set(doc)=={'_index','_id','_version','_seq_no','_primary_term','found'},
             'unexpected OpenCTI metadata')
     revision=position(doc,row)
     authorized()
-    if generation(setup.get(SETTINGS))!=uuid:
+    if generation(observer.get(SETTINGS))!=uuid:
         raise RevisionChanged('index changed during metadata read')
     authorized()
     return uuid,revision
@@ -205,6 +256,12 @@ def collect(lab,config,row,other,reference,authorized,*,home,application_pin):
     target=path+row['id']
     excluded=path+other['id']
     counts = Counter()
+
+    def check_withdrawal(endpoint):
+        confirm_withdrawal(lab.root,endpoint,row,authorized)
+        counts['application_withdrawals_checked']+=1
+
+    check_withdrawal(base)
 
     def confirm_fixtures(endpoint):
         # The security index can be available while application shards are
@@ -236,6 +293,7 @@ def collect(lab,config,row,other,reference,authorized,*,home,application_pin):
     authorized()
     access.configure(lab,base,(),indicator=row['id'])
     def read(endpoint):
+        check_withdrawal(endpoint)
         authorized()
         with access.client(lab.root,endpoint,None) as service:
             require(service.get('/',auth=identity(config)).status_code==401,'service regained access')
@@ -282,8 +340,13 @@ def collect(lab,config,row,other,reference,authorized,*,home,application_pin):
         with (access.client(lab.root,endpoint,'cti_reader') as reader,
               access.client(lab.root,endpoint,'cti_observer') as observer,
               access.client(lab.root,endpoint,None) as service):
-            wait(lambda:reader.get(target).status_code==403,'retired reader',15)
-            require(observer.get(SETTINGS).status_code==403,'retired observer')
+            # A setup CA health read does not establish role database readiness.
+            # Never retry an unexpected success or count unavailability as withdrawal.
+            wait(lambda:retired_service_ready(service.get('/',auth=identity(config))),
+                 'retired service authentication',15)
+            check_withdrawal(endpoint)
+            require_denial(reader.get(target),'retired lifecycle reader')
+            require_denial(observer.get(SETTINGS),'retired lifecycle observer')
             require(service.get('/',auth=identity(config)).status_code==401,'retired service')
             counts['retired_observer_denials']+=1
             counts['retired_reader_denials']+=1

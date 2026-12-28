@@ -246,7 +246,7 @@
     "opencti": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 79,
+      "bound_grants": 117,
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -270,7 +270,7 @@
         "customer_acceptance": "pending",
         "grant_bound": true,
         "grant_history": {
-          "matched_grants": 79,
+          "matched_grants": 117,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -313,31 +313,33 @@
       "provider": {
         "anonymous_denials": 3,
         "application_position_checks": 6,
+        "application_scope_checks": 3,
         "graphql_reads": 3,
         "indicator_readback": true,
         "interruption_exit": -9,
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 56028
+            "ready_ms": 51032
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 15029
+            "ready_ms": 17359
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 15752
+            "ready_ms": 17288
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 16051,
+        "recovered_ms": 17781,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
           "reader": {
+            "application_withdrawals_checked": 5,
             "excluded": 404,
             "exclusions": 2,
             "fields": 8,
@@ -412,7 +414,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 79,
+              "matched_grants": 117,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -436,7 +438,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 79,
+              "matched_grants": 117,
               "ordered": true,
               "packets": 1,
               "release": "held"

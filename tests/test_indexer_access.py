@@ -66,7 +66,7 @@ class IndexerIsolation(unittest.TestCase):
         issuer=read(conf/'issuer.pem')
         subjects=set()
         keys=set()
-        for who in ('node','setup','unassigned','cti_reader','cti_observer','harbor','summit','generation_harbor','generation_summit'):
+        for who in ('node','setup','unassigned','cti_reader','cti_observer','cti_epoch','cti_position','harbor','summit','generation_harbor','generation_summit'):
             folder=conf if who=='node' else self.root
             cert=read(folder/(who+'.pem'))
             cert.verify_directly_issued_by(issuer)
@@ -81,8 +81,8 @@ class IndexerIsolation(unittest.TestCase):
                 self.assertEqual(names.get_values_for_type(x509.IPAddress),[ip_address('127.0.0.1')])
             subjects.add(cert.subject)
             keys.add(cert.public_key().public_numbers().n)
-        self.assertEqual(len(keys),9)
-        self.assertEqual(len(subjects),9)
+        self.assertEqual(len(keys),11)
+        self.assertEqual(len(subjects),11)
         settings=access.settings()
         self.assertEqual(settings['plugins.security.authcz.admin_dn'],['CN=setup'])
         self.assertEqual(settings['plugins.security.nodes_dn'],['CN=node'])

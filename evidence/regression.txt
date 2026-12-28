@@ -112,13 +112,17 @@ test_two_keys_guard_growth_and_idle_tenant (tests.test_checkpoint_approval.Signe
 test_absent_or_swapped_index_fixture_invalidates_scope_check (tests.test_cti_search.SearchTests.test_absent_or_swapped_index_fixture_invalidates_scope_check) ... ok
 test_application_handoff_rejects_same_lifecycle_after_replacement (tests.test_cti_search.SearchTests.test_application_handoff_rejects_same_lifecycle_after_replacement) ... ok
 test_application_revision_requires_metadata_only_and_a_closing_grant (tests.test_cti_search.SearchTests.test_application_revision_requires_metadata_only_and_a_closing_grant) ... ok
+test_application_scope_rejects_field_drift_and_premature_handoff (tests.test_cti_search.SearchTests.test_application_scope_rejects_field_drift_and_premature_handoff) ... ok
 test_disjoint_roles_and_retirement (tests.test_cti_search.SearchTests.test_disjoint_roles_and_retirement) ... ok
+test_expired_application_grant_blocks_remaining_isolation_requests (tests.test_cti_search.SearchTests.test_expired_application_grant_blocks_remaining_isolation_requests) ... ok
 test_generation_rejects_ambiguous_or_unrelated_settings (tests.test_cti_search.SearchTests.test_generation_rejects_ambiguous_or_unrelated_settings) ... ok
 test_graphql_denies_partial_and_ambiguous_results (tests.test_cti_search.SearchTests.test_graphql_denies_partial_and_ambiguous_results) ... ok
 test_indexer_restart_cannot_switch_credential_modes (tests.test_cti_search.SearchTests.test_indexer_restart_cannot_switch_credential_modes) ... ok
 test_interruption_requires_a_running_private_process_group (tests.test_cti_search.SearchTests.test_interruption_requires_a_running_private_process_group) ... ok
 test_invalid_binding_or_withdrawal_precedes_any_index_access (tests.test_cti_search.SearchTests.test_invalid_binding_or_withdrawal_precedes_any_index_access) ... ok
 test_only_stix_lifecycle_leaves_the_reader (tests.test_cti_search.SearchTests.test_only_stix_lifecycle_leaves_the_reader) ... ok
+test_position_policy_fails_closed_before_writing_files (tests.test_cti_search.SearchTests.test_position_policy_fails_closed_before_writing_files) ... ok
+test_position_policy_is_tied_to_active_service_and_one_field (tests.test_cti_search.SearchTests.test_position_policy_is_tied_to_active_service_and_one_field) ... ok
 test_projection_rechecks_generation_and_grant_before_release (tests.test_cti_search.SearchTests.test_projection_rechecks_generation_and_grant_before_release) ... ok
 test_reference_boolean_must_be_typed (tests.test_cti_search.SearchTests.test_reference_boolean_must_be_typed) ... ok
 test_reject_cross_document_and_lifecycle_drift (tests.test_cti_search.SearchTests.test_reject_cross_document_and_lifecycle_drift) ... ok
@@ -126,9 +130,11 @@ test_reject_mixed_or_malformed_scope (tests.test_cti_search.SearchTests.test_rej
 test_restart_uses_only_bound_lifecycle_fields (tests.test_cti_search.SearchTests.test_restart_uses_only_bound_lifecycle_fields) ... ok
 test_revision_rejects_identical_rewrites_and_invalid_ordinals (tests.test_cti_search.SearchTests.test_revision_rejects_identical_rewrites_and_invalid_ordinals) ... ok
 test_same_identifier_does_not_allow_replaced_evidence (tests.test_cti_search.SearchTests.test_same_identifier_does_not_allow_replaced_evidence) ... ok
+test_service_readiness_is_separate_from_withdrawal (tests.test_cti_search.SearchTests.test_service_readiness_is_separate_from_withdrawal) ... ok
 test_startup_and_seed_reject_partial_or_ambiguous_graphql (tests.test_cti_search.SearchTests.test_startup_and_seed_reject_partial_or_ambiguous_graphql) ... ok
 test_startup_diagnostic_reports_only_fixed_child_labels_and_statuses (tests.test_cti_search.SearchTests.test_startup_diagnostic_reports_only_fixed_child_labels_and_statuses) ... ok
 test_unavailable_index_does_not_prove_exclusion (tests.test_cti_search.SearchTests.test_unavailable_index_does_not_prove_exclusion) ... ok
+test_withdrawal_requires_explicit_denials_and_closing_authorization (tests.test_cti_search.SearchTests.test_withdrawal_requires_explicit_denials_and_closing_authorization) ... ok
 test_bad_case_and_impersonation (tests.test_desk.Desk.test_bad_case_and_impersonation) ... ok
 test_grant_isolation_and_disabled (tests.test_desk.Desk.test_grant_isolation_and_disabled) ... ok
 test_origin_csrf_callback_and_no_default_login (tests.test_desk.Desk.test_origin_csrf_callback_and_no_default_login) ... ok
@@ -276,6 +282,7 @@ test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.Prefligh
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
 test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree (tests.test_hold.PreflightTests.test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree) ... ok
 test_opencti_recovery_time_must_include_the_last_launch (tests.test_hold.PreflightTests.test_opencti_recovery_time_must_include_the_last_launch) ... ok
+test_opencti_requires_both_application_roles_to_retire (tests.test_hold.PreflightTests.test_opencti_requires_both_application_roles_to_retire) ... ok
 test_opencti_scope_requires_both_index_fences_and_retirement_after_restart (tests.test_hold.PreflightTests.test_opencti_scope_requires_both_index_fences_and_retirement_after_restart) ... ok
 test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
 test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
@@ -704,6 +711,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 704 tests in 252.129s
+Ran 711 tests in 245.901s
 
 OK

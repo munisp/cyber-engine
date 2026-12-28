@@ -121,7 +121,7 @@ def observe(lab,home,authorized):
               ROOT_ACCESS_KEY_ID=access,ROOT_SECRET_ACCESS_KEY=secret)
     lab.ready('objects',lambda:lab.connected(gateway))
     platform = home/'opencti/opencti-platform/opencti-graphql'
-    search,engine=cti_search.start(lab,home,platform)
+    search,engine,service_hash=cti_search.start(lab,home,platform)
     endpoint = 'http://'+address()
     token = str(uuid4())
     settings = dict(app=dict(port=int(endpoint.split(':')[-1]),base_url=endpoint,enabled_ui=False,
@@ -140,7 +140,7 @@ def observe(lab,home,authorized):
     native = home/'bk/debs/usr'
     starts=[]
     versions=[]
-    counts=dict(graphql_reads=0,anonymous_denials=0,application_position_checks=0)
+    counts=dict(graphql_reads=0,anonymous_denials=0,application_position_checks=0,application_scope_checks=0)
     def launch(phase):
         authorized()
         started=monotonic_ns()
@@ -187,6 +187,10 @@ def observe(lab,home,authorized):
     row=create(item)
     other=create(dict(item,name='Excluded fixture',pattern="[domain-name:value = 'other.invalid']"))
     require(row['id']!=other['id'] and row['standard_id']!=other['standard_id'],'distinct fixtures')
+    authorized()
+    indexer_access.configure(lab,search['url'],(),service_hash=service_hash,position_for=row['id'])
+    authorized()
+
     def read(pin=None,previous=None):
         text='query Read($id: String!) { indicator(id:$id) { id standard_id toStix revoked } }'
         variables=dict(id=row['id'])
@@ -201,14 +205,19 @@ def observe(lab,home,authorized):
         else:
             require(denied.status_code!=200,'missing denial')
         counts['anonymous_denials']+=1
-        with indexer_access.client(root,search['url'],'setup') as setup:
-            before=cti_search.application_position(setup,row,authorized)
+        with (indexer_access.client(root,search['url'],'cti_epoch') as observer,
+              indexer_access.client(root,search['url'],'cti_position') as reader,
+              indexer_access.client(root,search['url'],'cti_reader') as future):
+            scoped=cti_search.check_application_scope(observer,reader,future,row,other,authorized)
+            before=cti_search.application_position(observer,reader,row,authorized)
+            cti_search.require_position(scoped,before[1])
+            counts['application_scope_checks']+=1
             if pin is None:
                 pin=before
             cti_search.require_position(before,pin)
             counts['application_position_checks']+=1
             result=lifecycle(graphql_result(query(text,variables),'indicator'),row,previous)
-            cti_search.require_position(cti_search.application_position(setup,row,authorized),pin)
+            cti_search.require_position(cti_search.application_position(observer,reader,row,authorized),pin)
             counts['application_position_checks']+=1
         require_running(lab.jobs,starts[-1]['phase'])
         counts['graphql_reads']+=1

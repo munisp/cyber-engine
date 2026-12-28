@@ -48,7 +48,7 @@ def credentials(root,conf):
     def save(path,builder):
         write_private(path,builder.sign(ca,hashes.SHA256()).public_bytes(serialization.Encoding.PEM))
     save(conf/'issuer.pem',issue(ca,issuer).add_extension(x509.BasicConstraints(ca=True,path_length=0),True))
-    for who in ('node','setup','unassigned','cti_reader','cti_observer',*TENANTS,*OBSERVERS):
+    for who in ('node','setup','unassigned','cti_reader','cti_observer','cti_position','cti_epoch',*TENANTS,*OBSERVERS):
         key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
         cert=issue(key,x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,who)]))
         folder=root
@@ -73,7 +73,7 @@ def settings(*,service=False):
     return config
 
 
-def policies(directory,active,*,service_hash=None,indicator=None):
+def policies(directory,active,*,service_hash=None,indicator=None,position_for=None):
     directory.mkdir(mode=0o700,exist_ok=True)
     domain=dict(http_enabled=True,transport_enabled=True,order=0,
                 http_authenticator=dict(type='clientcert',challenge=False,config=dict(username_attribute='cn')),
@@ -87,6 +87,16 @@ def policies(directory,active,*,service_hash=None,indicator=None):
         data['rolesmapping'][observer]=dict(users=[observer])
         data['roles'][observer]=dict(index_permissions=[dict(
             index_patterns=[index(tenant)],allowed_actions=['indices:monitor/settings/get'])])
+    if position_for is not None:
+        require(not active and service_hash is not None and indicator is None,'mixed position policy')
+        identifier(position_for)
+        data['rolesmapping']['cti_epoch']=dict(users=['cti_epoch'])
+        data['roles']['cti_epoch']=dict(index_permissions=[dict(
+            index_patterns=[CTI_INDEX],allowed_actions=['indices:monitor/settings/get'])])
+        data['rolesmapping']['cti_position']=dict(users=['cti_position'])
+        data['roles']['cti_position']=dict(index_permissions=[dict(
+            index_patterns=[CTI_INDEX],allowed_actions=['indices:data/read/get'],
+            dls=json.dumps({'ids':{'values':[position_for]}}),fls=['internal_id'])])
     if indicator is not None:
         require(not active and service_hash is None,'mixed evidence policy')
         identifier(indicator)
@@ -136,18 +146,18 @@ def loopback_port(base):
 
 def client(root,base,who):
     loopback_port(base)
-    require(who in (None,'setup','unassigned','cti_reader','cti_observer',*TENANTS,*OBSERVERS),'unknown client')
+    require(who in (None,'setup','unassigned','cti_reader','cti_observer','cti_position','cti_epoch',*TENANTS,*OBSERVERS),'unknown client')
     ctx=ssl.create_default_context(cafile=str(root/'indexer/issuer.pem'))
     if who:
         ctx.load_cert_chain(root/(who+'.pem'),root/(who+'.key'))
     return httpx.Client(base_url=base,verify=ctx,trust_env=False,timeout=12)
 
 
-def configure(lab,base,active,*,service_hash=None,indicator=None):
+def configure(lab,base,active,*,service_hash=None,indicator=None,position_for=None):
     root=lab.root
     conf=root/'indexer'
     directory=root/'roles'
-    policies(directory,active,service_hash=service_hash,indicator=indicator)
+    policies(directory,active,service_hash=service_hash,indicator=indicator,position_for=position_for)
     tool=root/'secured/plugins/opensearch-security/tools/securityadmin.sh'
     lab.run(['bash',tool,'-h',HOST,'-p',loopback_port(base),'-cn','staging-indexer',
              '-cacert',conf/'issuer.pem','-cert',root/'setup.pem','-key',root/'setup.key',

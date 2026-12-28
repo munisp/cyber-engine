@@ -216,6 +216,13 @@ class PreflightTests(unittest.TestCase):
                 inspect(self.data)
             self.data[path]=saved
 
+    def test_opencti_requires_both_application_roles_to_retire(self):
+        prefix=['checks','opencti','provider']
+        self.assert_evidence_rejected('providers',[
+            (prefix+['application_scope_checks'],value) for value in (True,2,3.0,4)]+[
+            (prefix+['search','reader','application_withdrawals_checked'],value)
+            for value in (True,4,5.0,6)])
+
     def test_opencti_scope_requires_both_index_fences_and_retirement_after_restart(self):
         reader=['checks','opencti','provider','search','reader']
         self.assert_evidence_rejected('providers', [
@@ -252,9 +259,9 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['opencti']
-        row['bound_grants']=78
+        row['bound_grants']=116
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
-            item['grant_history']['matched_grants']=78
+            item['grant_history']['matched_grants']=116
         self.data[path]=json.dumps(report).encode()
         self.seal()
         with self.assertRaises(ValueError):

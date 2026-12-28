@@ -65,6 +65,33 @@ class SearchTests(unittest.TestCase):
         for name in ('internal_users','roles','roles_mapping'):
             self.assertEqual(self.read(name),{})
 
+    def test_position_policy_is_tied_to_active_service_and_one_field(self):
+        indexer_access.policies(self.root,(),service_hash=self.encoded,position_for=self.uid)
+        roles=self.read('roles')
+        self.assertEqual(set(roles),{'cti_platform','cti_position','cti_epoch'})
+        self.assertEqual(self.read('roles_mapping'),{
+            'cti_position':{'users':['cti_position']},'cti_epoch':{'users':['cti_epoch']},
+            'cti_platform':{'users':['cti_service']}})
+        self.assertEqual(roles['cti_position'],dict(index_permissions=[
+            dict(index_patterns=[self.index],allowed_actions=['indices:data/read/get'],
+                 fls=['internal_id'],dls=json.dumps({'ids':{'values':[self.uid]}}))]))
+        self.assertEqual(roles['cti_epoch'],dict(index_permissions=[
+            dict(index_patterns=[self.index],allowed_actions=['indices:monitor/settings/get'])]))
+        indexer_access.policies(self.root,(),indicator=self.uid)
+        for name in ('roles','roles_mapping'):
+            self.assertEqual(set(self.read(name)),{'cti_generation','cti_evidence'})
+        self.assertFalse(self.read('internal_users'))
+
+    def test_position_policy_fails_closed_before_writing_files(self):
+        for tenants,opts in [((),{}),(('harbor',),dict(service_hash=self.encoded)),
+                             ((),dict(service_hash=self.encoded,indicator=self.uid))]:
+            with self.assertRaises(RuntimeError):
+                indexer_access.policies(self.root,tenants,position_for=self.uid,**opts)
+        for bad in (True,'*',self.uid+'/extra',self.uid.upper()):
+            with self.assertRaises(ValueError):
+                indexer_access.policies(self.root,(),position_for=bad,service_hash=self.encoded)
+        self.assertFalse(list(self.root.iterdir()))
+
     def test_reject_mixed_or_malformed_scope(self):
         for tenants,opts in [(('harbor',),dict(service_hash=self.encoded)),
                              (('harbor',),dict(indicator=self.uid)),
@@ -259,6 +286,89 @@ class SearchTests(unittest.TestCase):
                 if limit==0:
                     observer.get.assert_not_called()
 
+    def test_application_scope_rejects_field_drift_and_premature_handoff(self):
+        import httpx
+        from unittest.mock import Mock
+        other=dict(id=self.uid[:-1]+'b')
+        def reply(code,body=None):
+            return httpx.Response(code,json=body,request=httpx.Request('GET','https://127.0.0.1/'))
+        doc=self.document|dict(_version=7,_primary_term=1,_seq_no=9,_source={'internal_id':self.uid})
+        expected=cti_search.position(doc,self.row)
+        normal=[reply(403)]*4+[reply(404,{'found':False}),reply(200,doc)]
+        for index,replacement in [
+                (None,None),*[(n,reply(200,doc)) for n in range(5)],
+                (4,reply(404,dict(found=False,error='unavailable'))),
+                (5,reply(200,doc|dict(_source=self.source))),
+                (5,reply(200,doc|dict(_source={'internal_id':other['id']}))),
+                (5,reply(200,doc|dict(fields={}))),
+                (5,reply(200,doc|dict(_primary_term=False)))]:
+            with self.subTest(index=index):
+                replies=normal.copy()
+                if index is not None:
+                    replies[index]=replacement
+                epoch,position,future,grant=Mock(),Mock(),Mock(),Mock()
+                epoch.get.return_value=replies[0]
+                position.get.side_effect=[replies[i] for i in (1,2,4,5)]
+                future.get.return_value=replies[3]
+                args=(epoch,position,future,self.row,other,grant)
+                if index is not None:
+                    self.assertRaises(RuntimeError,cti_search.check_application_scope,*args)
+                else:
+                    self.assertEqual(cti_search.check_application_scope(*args),expected)
+                    self.assertEqual(grant.call_count,7)
+                    target='/'+self.index+'/_doc/'
+                    epoch.get.assert_called_once_with(target+self.uid)
+                    future.get.assert_called_once_with(target+self.uid)
+                    self.assertEqual([call.args[0] for call in position.get.call_args_list],
+                        [cti_search.SETTINGS,'/'+self.index+'/_search',target+other['id'],target+self.uid])
+
+    def test_expired_application_grant_blocks_remaining_isolation_requests(self):
+        from unittest.mock import Mock
+        import httpx
+        other=dict(id=self.uid[:-1]+'b')
+        doc=self.document|dict(_version=7,_primary_term=1,_seq_no=9,_source={'internal_id':self.uid})
+        for n in range(7):
+            epoch,position,future=Mock(),Mock(),Mock()
+            grant=Mock(side_effect=[None]*n+[PermissionError()])
+            denied=httpx.Response(403)
+            epoch.get.return_value=future.get.return_value=denied
+            position.get.side_effect=[denied,denied,httpx.Response(404,json={'found':False}),
+                httpx.Response(200,json=doc,request=httpx.Request('GET','https://127.0.0.1/'))]
+            self.assertRaises(PermissionError,cti_search.check_application_scope,epoch,position,
+                              future,self.row,other,grant)
+            self.assertEqual(sum(c.get.call_count for c in (epoch,position,future)),n)
+
+    def test_service_readiness_is_separate_from_withdrawal(self):
+        import httpx
+        self.assertFalse(cti_search.retired_service_ready(httpx.Response(503)))
+        self.assertTrue(cti_search.retired_service_ready(httpx.Response(401)))
+        for code in (200,302,403,404,429,500,502):
+            with self.assertRaisesRegex(RuntimeError,str(code)):
+                cti_search.retired_service_ready(httpx.Response(code))
+        for code in (200,401,404,503):
+            with self.assertRaisesRegex(RuntimeError,str(code)):
+                cti_search.require_denial(httpx.Response(code),'reader')
+
+    def test_withdrawal_requires_explicit_denials_and_closing_authorization(self):
+        from unittest.mock import MagicMock,patch
+        for first,second,count,exc in [(403,403,3,None),(200,403,3,RuntimeError),
+                (403,200,3,RuntimeError),(404,403,3,RuntimeError),(403,503,3,RuntimeError),
+                *[(403,403,i,PermissionError) for i in range(3)]]:
+            with self.subTest(first=first,second=second,limit=count):
+                reader,observer=MagicMock(),MagicMock()
+                reader.__enter__.return_value.get.return_value.status_code=first
+                observer.__enter__.return_value.get.return_value.status_code=second
+                grant=MagicMock(side_effect=[None]*count+[PermissionError()])
+                with patch.object(indexer_access,'client',side_effect=[reader,observer]) as access:
+                    args=(self.root,'https://127.0.0.1:9443',self.row,grant)
+                    if exc:
+                        self.assertRaises(exc,cti_search.confirm_withdrawal,*args)
+                    else:
+                        cti_search.confirm_withdrawal(*args)
+                        self.assertEqual(grant.call_count,3)
+                    self.assertEqual([call.args[2] for call in access.call_args_list],
+                                     ['cti_position','cti_epoch'])
+
     def test_application_revision_requires_metadata_only_and_a_closing_grant(self):
         import httpx
         from unittest.mock import Mock
@@ -270,19 +380,22 @@ class SearchTests(unittest.TestCase):
                 ({'_source':self.source},uuid,4,RuntimeError),({'fields':{}},uuid,4,RuntimeError),
                 ({'found':1},uuid,4,RuntimeError),({'_id':'wrong'},uuid,4,RuntimeError),
                 *[({},uuid,n,PermissionError) for n in range(4)]]:
-            client=Mock()
+            observer,reader=Mock(),Mock()
             response=httpx.Response(200,json=doc|extra,request=httpx.Request('GET','https://127.0.0.1/'))
-            client.get.side_effect=[self.settings(uuid),response,self.settings(after)]
+            observer.get.side_effect=[self.settings(uuid),self.settings(after)]
+            reader.get.return_value=response
             grant=Mock(side_effect=[None]*limit+[PermissionError('expired')])
             with self.subTest(extra=list(extra),after=after,limit=limit):
                 if exc:
-                    self.assertRaises(exc,cti_search.application_position,client,self.row,grant)
+                    self.assertRaises(exc,cti_search.application_position,observer,reader,self.row,grant)
                 else:
-                    self.assertEqual(cti_search.application_position(client,self.row,grant),pin)
+                    self.assertEqual(cti_search.application_position(observer,reader,self.row,grant),pin)
                     self.assertEqual(grant.call_count,4)
-                    self.assertEqual(client.get.call_args_list[1].kwargs,dict(params={'_source':'false'}))
+                    reader.get.assert_called_once_with('/'+self.index+'/_doc/'+self.uid,params={'_source':'false'})
+                    self.assertEqual([call.args for call in observer.get.call_args_list],
+                                     [(cti_search.SETTINGS,)]*2)
                 if limit<4:
-                    self.assertEqual(client.get.call_count,limit)
+                    self.assertEqual(observer.get.call_count+reader.get.call_count,limit)
 
     def test_application_handoff_rejects_same_lifecycle_after_replacement(self):
         doc=self.document|dict(_version=1,_seq_no=2,_primary_term=1)
