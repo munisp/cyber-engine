@@ -241,7 +241,7 @@
     "opencti": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 18,
+      "bound_grants": 45,
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -265,7 +265,7 @@
         "customer_acceptance": "pending",
         "grant_bound": true,
         "grant_history": {
-          "matched_grants": 18,
+          "matched_grants": 45,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -318,15 +318,21 @@
             "excluded": 404,
             "exclusions": 2,
             "fields": 8,
-            "fixture_checks": 4,
+            "fixture_checks": 6,
+            "identical_rewrites_rejected": 1,
             "lifecycle_matched": true,
-            "restarts": 1,
+            "observer_checks": 4,
+            "restarts": 2,
             "retired": 403,
-            "retired_service_denials": 2,
+            "retired_observer_denials": 2,
+            "retired_reader_denials": 2,
+            "retired_service_denials": 4,
+            "revision_bound_reads": 2,
             "scoped_read": 200,
             "scoped_reads": 2,
             "search": 403,
-            "search_denials": 2
+            "search_denials": 2,
+            "separation_checks": 6
           },
           "retired": 401,
           "separate_index": 403,
@@ -383,7 +389,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 18,
+              "matched_grants": 45,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -407,7 +413,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 18,
+              "matched_grants": 45,
               "ordered": true,
               "packets": 1,
               "release": "held"

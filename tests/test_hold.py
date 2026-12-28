@@ -216,6 +216,15 @@ class PreflightTests(unittest.TestCase):
                 inspect(self.data)
             self.data[path]=saved
 
+    def test_opencti_scope_requires_both_index_fences_and_retirement_after_restart(self):
+        reader=['checks','opencti','provider','search','reader']
+        self.assert_evidence_rejected('providers', [
+            (reader+[key],value) for key,value in (
+                ('revision_bound_reads',1),('observer_checks',3),('separation_checks',5),
+                ('retired_observer_denials',1),('retired_reader_denials',1),
+                ('retired_service_denials',2),('fixture_checks',4),
+                ('identical_rewrites_rejected',True),('restarts',1))])
+
     def test_rehashed_search_claims_are_rejected(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'

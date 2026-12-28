@@ -49,9 +49,12 @@ class SearchTests(unittest.TestCase):
         indexer_access.policies(self.root,(),indicator=self.uid)
         self.assertEqual(self.read('internal_users'),{})
         self.assertEqual(set(self.read('config')['config']['dynamic']['authc']),{'cert_auth'})
-        self.assertEqual(self.read('roles_mapping'),{'cti_evidence':{'users':['cti_reader']}})
+        self.assertEqual(self.read('roles_mapping'),{
+            'cti_evidence':{'users':['cti_reader']},'cti_generation':{'users':['cti_observer']}})
         roles=self.read('roles')
-        self.assertEqual(set(roles),{'cti_evidence'})
+        self.assertEqual(set(roles),{'cti_evidence','cti_generation'})
+        self.assertEqual(roles['cti_generation'],dict(index_permissions=[
+            dict(index_patterns=[self.index],allowed_actions=['indices:monitor/settings/get'])]))
         self.assertEqual(set(roles['cti_evidence']),{'index_permissions'})
         rule,=roles['cti_evidence']['index_permissions']
         self.assertEqual(rule['allowed_actions'],['indices:data/read/get'])
@@ -193,3 +196,65 @@ class SearchTests(unittest.TestCase):
                        dict(_source=source|dict(pattern=''))):
             with self.subTest(fields=list(change)),self.assertRaises(RuntimeError):
                 cti_search.verify_fixture(doc|change,self.row)
+
+    def test_revision_rejects_identical_rewrites_and_invalid_ordinals(self):
+        doc=self.document|dict(_version=1,_seq_no=0,_primary_term=1)
+        pin=cti_search.position(doc,self.row)
+        self.assertEqual(pin,(self.index,self.uid,1,0,1))
+        cti_search.same_position(doc,self.row,pin)
+        for key in ('_version','_seq_no','_primary_term'):
+            with self.subTest(key=key),self.assertRaises(cti_search.RevisionChanged):
+                cti_search.same_position(doc|{key:doc[key]+1},self.row,pin)
+            for invalid in (True,None,1.0,-1,2**63):
+                with self.subTest(key=key,value=invalid),self.assertRaises(RuntimeError):
+                    cti_search.position(doc|{key:invalid},self.row)
+        for change in (dict(_id='other'),dict(_index='peer'),dict(found=1),
+                       dict(_version=0),dict(_primary_term=0)):
+            with self.assertRaises(RuntimeError):
+                cti_search.position(doc|change,self.row)
+
+    def settings(self,uuid):
+        import httpx
+        return httpx.Response(200,json={self.index:dict(settings=dict(index=dict(uuid=uuid)))},
+                              request=httpx.Request('GET','https://127.0.0.1/'))
+
+    def test_generation_rejects_ambiguous_or_unrelated_settings(self):
+        import httpx
+        uuid='a'*22
+        self.assertEqual(cti_search.generation(self.settings(uuid)),uuid)
+        for bad in (None,True,'a'*21,'/'*22,uuid+'='):
+            with self.assertRaises(RuntimeError):
+                cti_search.generation(self.settings(bad))
+        valid=self.settings(uuid)
+        for bad in (valid.content.replace(b'"uuid":',b'"uuid":"other","uuid":'),
+                    valid.content.replace(self.index.encode(),b'other'),
+                    valid.content.replace(b'"uuid":',b'"extra":1,"uuid":')):
+            with self.assertRaises((RuntimeError,ValueError)):
+                cti_search.generation(httpx.Response(200,content=bad,request=valid.request))
+
+    def test_projection_rechecks_generation_and_grant_before_release(self):
+        import httpx
+        from unittest.mock import Mock
+        uuid='a'*22
+        doc=self.document|dict(_version=1,_seq_no=5,_primary_term=2)
+        pin=cti_search.position(doc,self.row)
+        response=httpx.Response(200,json=doc,request=httpx.Request('GET','https://127.0.0.1/'))
+        for before,after,limit,expected in [(uuid,uuid,4,None),('b'*22,uuid,4,cti_search.RevisionChanged),
+                                            (uuid,'b'*22,4,cti_search.RevisionChanged),
+                                            (uuid,uuid,0,PermissionError),(uuid,uuid,1,PermissionError),
+                                            (uuid,uuid,3,PermissionError)]:
+            observer,reader=Mock(),Mock()
+            observer.get.side_effect=[self.settings(before),self.settings(after)]
+            reader.get.return_value=response
+            grant=Mock(side_effect=[None]*limit+[PermissionError('expired')])
+            def run():
+                return cti_search.bound_projection(observer,reader,self.row,self.reference,uuid,pin,grant)
+            with self.subTest(before=before,after=after,limit=limit):
+                if expected:
+                    self.assertRaises(expected,run)
+                else:
+                    self.assertEqual(run(),cti_search.project(doc,self.row,self.reference))
+                    self.assertEqual(grant.call_count,4)
+                self.assertEqual(reader.get.call_count,int(before==uuid and limit>=2))
+                if limit==0:
+                    observer.get.assert_not_called()

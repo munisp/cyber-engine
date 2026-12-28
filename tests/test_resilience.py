@@ -142,6 +142,34 @@ class Operations(unittest.TestCase):
 
 
 class TopologyContracts(unittest.TestCase):
+    def test_creation_waits_for_named_metadata_from_the_expected_cluster(self):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import setup_origin
+        brokers={i:(f'127.0.0.1:{8000+i}',None) for i in (1,2,3)}
+        meta=dict(cluster_id='lab',controller_id=3,orig_broker_id=2,
+                  orig_broker_name='ssl://127.0.0.1:8002/2',
+                  brokers={i:Row(id=i,host='127.0.0.1',port=8000+i) for i in brokers})
+        self.assertEqual(setup_origin(Row(**meta),'lab',brokers),[2,3])
+        for change in (dict(cluster_id='peer'),dict(controller_id=True),dict(controller_id=-1),
+                       dict(orig_broker_id=True),dict(orig_broker_id=-1),
+                       dict(orig_broker_name='ssl://127.0.0.1:8002/bootstrap'),
+                       dict(orig_broker_name='ssl://127.0.0.1:8003/2'),
+                       dict(brokers={2:meta['brokers'][2]})):
+            with self.subTest(change=change):
+                self.assertIsNone(setup_origin(Row(**(meta|change)),'lab',brokers))
+
+    def test_setup_requires_one_responder_and_controller_per_attempt(self):
+        baseline=json.loads(Path('evidence/resilience.json').read_bytes())
+        for attempts in (1,2):
+            record=copy.deepcopy(baseline)
+            kafka=record['kafka']
+            kafka.update(topic_setup_attempts=attempts,setup_origins=[[1,2],[3,1]][:attempts])
+            check_resilience(record)
+            for bad in ([],[[1,2]]*(3-attempts),[[0,1]],[[1,4]],[[True,1]],[[1,2.0]],[[3]]):
+                kafka['setup_origins']=bad
+                with self.assertRaises(ValueError):
+                    check_resilience(record)
+
     """Metadata shapes only. The native recovery drill supplies live Kafka evidence."""
 
     def test_wait_for_same_snapshot_and_keep_partial_identities(self):

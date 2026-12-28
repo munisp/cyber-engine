@@ -108,14 +108,17 @@ test_reviewer_is_required_and_cannot_be_replaced_by_custodian (tests.test_checkp
 test_two_keys_guard_growth_and_idle_tenant (tests.test_checkpoint_approval.SignedRenewal.test_two_keys_guard_growth_and_idle_tenant) ... ok
 test_absent_or_swapped_index_fixture_invalidates_scope_check (tests.test_cti_search.SearchTests.test_absent_or_swapped_index_fixture_invalidates_scope_check) ... ok
 test_disjoint_roles_and_retirement (tests.test_cti_search.SearchTests.test_disjoint_roles_and_retirement) ... ok
+test_generation_rejects_ambiguous_or_unrelated_settings (tests.test_cti_search.SearchTests.test_generation_rejects_ambiguous_or_unrelated_settings) ... ok
 test_graphql_denies_partial_and_ambiguous_results (tests.test_cti_search.SearchTests.test_graphql_denies_partial_and_ambiguous_results) ... ok
 test_indexer_restart_cannot_switch_credential_modes (tests.test_cti_search.SearchTests.test_indexer_restart_cannot_switch_credential_modes) ... ok
 test_invalid_binding_or_withdrawal_precedes_any_index_access (tests.test_cti_search.SearchTests.test_invalid_binding_or_withdrawal_precedes_any_index_access) ... ok
 test_only_stix_lifecycle_leaves_the_reader (tests.test_cti_search.SearchTests.test_only_stix_lifecycle_leaves_the_reader) ... ok
+test_projection_rechecks_generation_and_grant_before_release (tests.test_cti_search.SearchTests.test_projection_rechecks_generation_and_grant_before_release) ... ok
 test_reference_boolean_must_be_typed (tests.test_cti_search.SearchTests.test_reference_boolean_must_be_typed) ... ok
 test_reject_cross_document_and_lifecycle_drift (tests.test_cti_search.SearchTests.test_reject_cross_document_and_lifecycle_drift) ... ok
 test_reject_mixed_or_malformed_scope (tests.test_cti_search.SearchTests.test_reject_mixed_or_malformed_scope) ... ok
 test_restart_uses_only_bound_lifecycle_fields (tests.test_cti_search.SearchTests.test_restart_uses_only_bound_lifecycle_fields) ... ok
+test_revision_rejects_identical_rewrites_and_invalid_ordinals (tests.test_cti_search.SearchTests.test_revision_rejects_identical_rewrites_and_invalid_ordinals) ... ok
 test_same_identifier_does_not_allow_replaced_evidence (tests.test_cti_search.SearchTests.test_same_identifier_does_not_allow_replaced_evidence) ... ok
 test_unavailable_index_does_not_prove_exclusion (tests.test_cti_search.SearchTests.test_unavailable_index_does_not_prove_exclusion) ... ok
 test_bad_case_and_impersonation (tests.test_desk.Desk.test_bad_case_and_impersonation) ... ok
@@ -263,6 +266,7 @@ test_interrupted_grant_checks_require_evidence_at_both_stages (tests.test_hold.P
 test_interrupted_senders_cannot_be_promoted_to_complete_deliveries (tests.test_hold.PreflightTests.test_interrupted_senders_cannot_be_promoted_to_complete_deliveries) ... ok
 test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.PreflightTests.test_interruption_evidence_cannot_swap_delivery_states) ... ok
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
+test_opencti_scope_requires_both_index_fences_and_retirement_after_restart (tests.test_hold.PreflightTests.test_opencti_scope_requires_both_index_fences_and_retirement_after_restart) ... ok
 test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
 test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
 test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api (tests.test_hold.PreflightTests.test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api) ... ok
@@ -511,10 +515,12 @@ test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_o
 test_service_overclaims_and_incomplete_runs (tests.test_resilience.Operations.test_service_overclaims_and_incomplete_runs) ... ok
 test_signer_and_reviewed_file_set (tests.test_resilience.Operations.test_signer_and_reviewed_file_set) ... ok
 test_all_eight_synthetic_reviews_and_withdrawal (tests.test_resilience.Reviews.test_all_eight_synthetic_reviews_and_withdrawal) ... ok
+test_creation_waits_for_named_metadata_from_the_expected_cluster (tests.test_resilience.TopologyContracts.test_creation_waits_for_named_metadata_from_the_expected_cluster) ... ok
 test_limit_metadata_reads_and_propagate_permanent_failure (tests.test_resilience.TopologyContracts.test_limit_metadata_reads_and_propagate_permanent_failure) ... ok
 test_partition_geometry_survives_leader_change (tests.test_resilience.TopologyContracts.test_partition_geometry_survives_leader_change) ... ok
 test_registration_requires_the_original_cluster_and_bound_endpoints (tests.test_resilience.TopologyContracts.test_registration_requires_the_original_cluster_and_bound_endpoints) ... ok
 test_setup_never_adopts_existing_topics_or_retries_permanent_errors (tests.test_resilience.TopologyContracts.test_setup_never_adopts_existing_topics_or_retries_permanent_errors) ... ok
+test_setup_requires_one_responder_and_controller_per_attempt (tests.test_resilience.TopologyContracts.test_setup_requires_one_responder_and_controller_per_attempt) ... ok
 test_topic_setup_after_ambiguous_ack_uses_only_missing_names (tests.test_resilience.TopologyContracts.test_topic_setup_after_ambiguous_ack_uses_only_missing_names) ... ok
 test_wait_for_same_snapshot_and_keep_partial_identities (tests.test_resilience.TopologyContracts.test_wait_for_same_snapshot_and_keep_partial_identities) ... ok
 test_actual_replying_brokers_and_transient_visibility (tests.test_resilience.WithdrawalEvidence.test_actual_replying_brokers_and_transient_visibility) ... ok
@@ -681,6 +687,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 681 tests in 131.966s
+Ran 687 tests in 144.876s
 
 OK

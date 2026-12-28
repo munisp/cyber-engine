@@ -48,7 +48,7 @@ def credentials(root,conf):
     def save(path,builder):
         write_private(path,builder.sign(ca,hashes.SHA256()).public_bytes(serialization.Encoding.PEM))
     save(conf/'issuer.pem',issue(ca,issuer).add_extension(x509.BasicConstraints(ca=True,path_length=0),True))
-    for who in ('node','setup','unassigned','cti_reader',*TENANTS,*OBSERVERS):
+    for who in ('node','setup','unassigned','cti_reader','cti_observer',*TENANTS,*OBSERVERS):
         key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
         cert=issue(key,x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,who)]))
         folder=root
@@ -90,6 +90,9 @@ def policies(directory,active,*,service_hash=None,indicator=None):
     if indicator is not None:
         require(not active and service_hash is None,'mixed evidence policy')
         identifier(indicator)
+        data['rolesmapping']['cti_generation']=dict(users=['cti_observer'])
+        data['roles']['cti_generation']=dict(index_permissions=[dict(
+            index_patterns=[CTI_INDEX],allowed_actions=['indices:monitor/settings/get'])])
         data['rolesmapping']['cti_evidence']=dict(users=['cti_reader'])
         data['roles']['cti_evidence']=dict(index_permissions=[dict(
             index_patterns=[CTI_INDEX],allowed_actions=['indices:data/read/get'],
@@ -133,7 +136,7 @@ def loopback_port(base):
 
 def client(root,base,who):
     loopback_port(base)
-    require(who in (None,'setup','unassigned','cti_reader',*TENANTS,*OBSERVERS),'unknown client')
+    require(who in (None,'setup','unassigned','cti_reader','cti_observer',*TENANTS,*OBSERVERS),'unknown client')
     ctx=ssl.create_default_context(cafile=str(root/'indexer/issuer.pem'))
     if who:
         ctx.load_cert_chain(root/(who+'.pem'),root/(who+'.key'))

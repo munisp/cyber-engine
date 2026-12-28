@@ -73,6 +73,18 @@ def named_reader(create, settings, brokers, *, clock=monotonic):
     return client
 
 
+def setup_origin(meta, cluster, brokers):
+    """Do not create topics through a bootstrap-only connection."""
+    node = meta.orig_broker_id
+    controller = meta.controller_id
+    if (type(node) is not int or node not in brokers
+            or type(controller) is not int or controller not in brokers
+            or not same_cluster(meta,cluster,brokers,set(brokers))
+            or meta.orig_broker_name != f'ssl://{brokers[node][0]}/{node}'):
+        return None
+    return [node, controller]
+
+
 def metadata_decision(meta,cluster,brokers,topic,denial_code):
     node=meta.orig_broker_id
     require(same_cluster(meta,cluster,brokers,{1,2,3}) and type(node) is int and node in brokers and
@@ -177,17 +189,22 @@ group.initial.rebalance.delay.ms=0
         for identity in identities.values():
             identity.update(settings)
     topics={t:'receipts.'+t for t in TENANTS}
+    origins=[]
     def connect():
-        client=AdminClient(settings|setup)
+        client=AdminClient(settings|setup|{'allow.auto.create.topics':False})
         meta=None
         def ready():
             nonlocal meta
             try:
                 meta=client.list_topics(timeout=3)
-                return same_cluster(meta,cluster,brokers,set(brokers)) and meta.controller_id in brokers
+                origin=setup_origin(meta,cluster,brokers)
+                if origin is None:
+                    return False
+                origins.append(origin)
+                return True
             except KafkaException:
                 return False
-        wait(ready,'registered brokers and controller',50)
+        wait(ready,'registered brokers, named responder and controller',50)
         return client,meta
 
     def create(client,names,retry):
@@ -304,5 +321,6 @@ group.initial.rebalance.delay.ms=0
     return dict(database_transport=transport_report(lab),inbox=recovery.report(),broker_denials=denials,
                 withdrawal_observations=dict(before=before,after=after),
                 reader_withdrawal=dict(harbor='metadata_denied',summit='receipt_verified'),brokers=3,topic_setup_attempts=attempts,
+                setup_origins=origins,
                 initial_metadata_attempts=recovery.metadata_attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
                 tenants=result,write_recovery_ms=elapsed)

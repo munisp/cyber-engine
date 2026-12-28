@@ -1,4 +1,6 @@
 """Dedicated TLS search account for the disposable OpenCTI service."""
+from collections import Counter
+import re
 import secrets
 import ssl
 import subprocess
@@ -8,7 +10,7 @@ import httpx
 from cyberengine.exports import identifier
 from scripts import indexer_access as access
 from scripts.lab import require,wait
-from scripts.wazuh_service import start_indexer
+from scripts.wazuh_service import payload, start_indexer
 
 
 def start(lab,home,platform):
@@ -93,9 +95,81 @@ def verify_fixture(doc,fixture):
 def verify_exclusion(response):
     # A missing index or unavailable shard must never count as a document denial.
     require(response.status_code==404,'excluded read returned HTTP '+str(response.status_code))
-    body=response.json()
+    body=payload(response)
     require(body.get('found') is False and '_source' not in body and 'error' not in body,
             'expected document-level exclusion')
+
+
+SETTINGS = '/'+access.CTI_INDEX+'/_settings/index.uuid'
+
+
+class RevisionChanged(RuntimeError):
+    """The selected document or its backing index changed."""
+
+
+def generation(response):
+    value = payload(response.raise_for_status())
+    for key in (access.CTI_INDEX, 'settings', 'index', 'uuid'):
+        require(type(value) is dict and set(value)=={key}, 'unexpected OpenCTI settings')
+        value = value[key]
+    require(type(value) is str and re.fullmatch('[A-Za-z0-9_-]{22}', value),
+            'invalid OpenCTI index identity')
+    return value
+
+
+def position(document, fixture):
+    require(document.get('found') is True and document.get('_index')==access.CTI_INDEX
+            and document.get('_id')==fixture['id'], 'wrong indicator position')
+    values = tuple(document.get(k) for k in ('_version','_seq_no','_primary_term'))
+    require(all(type(n) is int and minimum<=n<2**63 for n,minimum in zip(values,(1,0,1))),
+            'invalid indicator revision')
+    return (document['_index'],document['_id'],*values)
+
+
+def same_position(document, fixture, pin):
+    if position(document,fixture)!=pin:
+        raise RevisionChanged('indicator revision changed')
+
+
+def bound_projection(observer, reader, row, reference, uuid, pin, authorized):
+    """Only release a projection after both UUID checks and a closing grant."""
+    identifier(row['id'])
+    target = '/'+access.CTI_INDEX+'/_doc/'+row['id']
+
+    def check_index():
+        authorized()
+        if generation(observer.get(SETTINGS))!=uuid:
+            raise RevisionChanged('OpenCTI index changed')
+        authorized()
+
+    check_index()
+    doc = payload(reader.get(target).raise_for_status())
+    same_position(doc,row,pin)
+    result = project(doc,row,reference)
+    check_index()
+    return result
+
+
+def revision_control(setup, fixture, pin, authorized):
+    # Only the excluded synthetic control, after both identities are retired.
+    authorized()
+    identifier(fixture['id'])
+    path = '/'+access.CTI_INDEX+'/_doc/'+fixture['id']
+    original = payload(setup.get(path).raise_for_status())
+    same_position(original,fixture,pin)
+    authorized()
+    response = setup.put(path, params=dict(if_seq_no=original['_seq_no'],
+                         if_primary_term=original['_primary_term']), json=original['_source'])
+    require(response.status_code==200, 'control write failed')
+    authorized()
+    current = payload(setup.get(path).raise_for_status())
+    verify_fixture(current,fixture)
+    require(current['_source']==original['_source'], 'control content changed')
+    try:
+        same_position(current,fixture,pin)
+    except RevisionChanged:
+        return
+    raise RuntimeError('accepted overwritten indicator')
 
 
 def collect(lab,config,row,other,reference,authorized,*,home):
@@ -107,6 +181,8 @@ def collect(lab,config,row,other,reference,authorized,*,home):
     path='/'+access.CTI_INDEX+'/_doc/'
     target=path+row['id']
     excluded=path+other['id']
+    counts = Counter()
+
     def confirm_fixtures(endpoint):
         # The security index can be available while application shards are
         # recovering. Wait for primary availability before testing scope.
@@ -120,28 +196,47 @@ def collect(lab,config,row,other,reference,authorized,*,home):
                         health.get('active_primary_shards',0)>0 and not health.get('initializing_shards'))
             wait(available,'OpenCTI primary recovery',45)
             authorized()
+            uuid = generation(setup.get(SETTINGS))
+            pins = []
             for fixture in (row,other):
-                doc=setup.get(path+fixture['id']).raise_for_status().json()
+                authorized()
+                doc=payload(setup.get(path+fixture['id']).raise_for_status())
                 verify_fixture(doc,fixture)
+                pins.append(position(doc,fixture))
+                counts['fixture_checks']+=1
+            authorized()
+            require(generation(setup.get(SETTINGS))==uuid,'index changed during setup')
+            return uuid, tuple(pins)
 
-    confirm_fixtures(base)
+    uuid, pins = confirm_fixtures(base)
     authorized()
     access.configure(lab,base,(),indicator=row['id'])
     def read(endpoint):
         authorized()
         with access.client(lab.root,endpoint,None) as service:
             require(service.get('/',auth=identity(config)).status_code==401,'service regained access')
-        with access.client(lab.root,endpoint,'cti_reader') as reader:
+            counts['retired_service_denials']+=1
+        with (access.client(lab.root,endpoint,'cti_reader') as reader,
+              access.client(lab.root,endpoint,'cti_observer') as observer):
             authorized()
+            require(reader.get(SETTINGS).status_code==403,'reader saw index settings')
+            require(observer.get(target).status_code==403,'observer saw document')
+            require(observer.get('/separate-fixture/_settings/index.uuid').status_code==403,
+                    'observer saw unrelated settings')
+            counts['separation_checks']+=3
             require(reader.get('/'+access.CTI_INDEX+'/_search').status_code==403,'reader search access')
-            verify_exclusion(reader.get(excluded))
             authorized()
-            return project(reader.get(target).raise_for_status().json(),row,reference)
+            verify_exclusion(reader.get(excluded))
+            result = bound_projection(observer,reader,row,reference,uuid,pins[0],authorized)
+            counts['revision_bound_reads']+=1
+            counts['observer_checks']+=2
+            return result
 
     try:
         first=read(base)
         lab.stop('wazuh')
         base=None
+        authorized()
         base,version=start_indexer(lab,home,restart=True,cti_restart=True)
         require(version=='2.19.8','changed search engine')
         with access.client(lab.root,base,'cti_reader') as reader:
@@ -152,14 +247,38 @@ def collect(lab,config,row,other,reference,authorized,*,home):
                 info=response.raise_for_status().json()
                 return info['user_name']=='cti_reader' and 'cti_evidence' in info['roles']
             wait(ready,'restored reader role')
-        confirm_fixtures(base)
+        require(confirm_fixtures(base)==(uuid,pins),'index or fixture changed on restart')
         result=read(base)
         require(result==first,'indexer restart changed lifecycle')
     finally:
         if base is not None and 'wazuh' in lab.jobs:
             access.configure(lab,base,())
-    with access.client(lab.root,base,'cti_reader') as reader:
-        wait(lambda:reader.get(target).status_code==403,'retired reader',15)
+    def retired(endpoint):
+        authorized()
+        with (access.client(lab.root,endpoint,'cti_reader') as reader,
+              access.client(lab.root,endpoint,'cti_observer') as observer,
+              access.client(lab.root,endpoint,None) as service):
+            wait(lambda:reader.get(target).status_code==403,'retired reader',15)
+            require(observer.get(SETTINGS).status_code==403,'retired observer')
+            require(service.get('/',auth=identity(config)).status_code==401,'retired service')
+            counts['retired_observer_denials']+=1
+            counts['retired_reader_denials']+=1
+            counts['retired_service_denials']+=1
+
+    retired(base)
+    lab.stop('wazuh')
+    authorized()
+    base,version=start_indexer(lab,home,restart=True,cti_restart=True)
+    require(version=='2.19.8','changed search engine after retirement')
+    require(confirm_fixtures(base)==(uuid,pins),'withdrawal changed fixtures')
+    retired(base)
+    with access.client(lab.root,base,'setup') as setup:
+        revision_control(setup,other,pins[1],authorized)
+        counts['identical_rewrites_rejected']+=1
+        authorized()
+        same_position(payload(setup.get(target).raise_for_status()),row,pins[0])
+        require(generation(setup.get(SETTINGS))==uuid,'changed index after control')
+    authorized()
     return result,dict(scoped_read=200,excluded=404,search=403,fields=len(access.CTI_FIELDS),
-                       lifecycle_matched=True,retired=403,restarts=1,scoped_reads=2,fixture_checks=4,
-                       exclusions=2,search_denials=2,retired_service_denials=2)
+                       lifecycle_matched=True,retired=403,restarts=2,scoped_reads=2,
+                       exclusions=2,search_denials=2,**counts)

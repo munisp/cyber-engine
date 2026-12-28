@@ -245,7 +245,7 @@ def check_providers(report):
     # Two outer confirmations plus mandatory checks inside each adapter.
     # Polling can add checks. The 600-second grant intersects at most 11
     # minute windows, each limited to 600 requests by the staging API.
-    minimum = {'misp':13,'opencti':8,'wazuh':40,'velero':80}
+    minimum = {'misp':13,'opencti':45,'wazuh':40,'velero':80}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -317,7 +317,9 @@ def check_providers(report):
             misp['module']=='mispjson' and misp['imported']==1 and misp['empty_results']==0)
     intel = checks['opencti']['provider']
     reader=dict(scoped_read=200,excluded=404,search=403,fields=8,lifecycle_matched=True,retired=403,
-                restarts=1,scoped_reads=2,fixture_checks=4,exclusions=2,search_denials=2,retired_service_denials=2)
+                restarts=2,scoped_reads=2,fixture_checks=6,exclusions=2,search_denials=2,retired_service_denials=4,
+                revision_bound_reads=2,observer_checks=4,separation_checks=6,retired_observer_denials=2,
+                retired_reader_denials=2,identical_rewrites_rejected=1)
     search=dict(engine='2.19.8',verified_tls=True,wrong_ca_rejected=True,anonymous=401,
                 separate_index=403,service_access=200,retired=401,reader=reader)
     expected_intel=dict(version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search,
@@ -402,7 +404,7 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'transport','mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'withdrawal_observations','database_transport','inbox','broker_denials','reader_withdrawal','brokers','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'withdrawal_observations','database_transport','inbox','broker_denials','reader_withdrawal','brokers','setup_origins','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
     for transport in (pg['transport'],kafka['database_transport']):
         exact(transport,dict(protocol='TLSv1.3',server_verification='verify-full',role_bound=True,
                              synchronous_sessions=2,replay_barrier=True,
@@ -410,6 +412,10 @@ def check_resilience(report):
     require(pg['mode']=='remote_apply' and pg['primary_stopped'] is True and pg['standby_promoted'] is True)
     require(type(kafka['initial_metadata_attempts']) is int and kafka['initial_metadata_attempts'] in range(1,5))
     require(type(kafka['topic_setup_attempts']) is int and kafka['topic_setup_attempts'] in (1,2))
+    origins=kafka['setup_origins']
+    require(type(origins) is list and len(origins)==kafka['topic_setup_attempts'])
+    for pair in origins:
+        require(type(pair) is list and len(pair)==2 and integers(pair) and set(pair)<={1,2,3})
     require(kafka['verified_topology']==['initial','leader_loss','rejoined'])
     require(kafka['leader_loss'] is True and kafka['brokers']==kafka['replicas_after_rejoin']==3 and
             kafka['minimum_in_sync']==2 and integers([kafka[k] for k in
