@@ -133,74 +133,26 @@
           "denied"
         ],
         [
-          3,
-          "denied"
-        ],
-        [
-          3,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          3,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          3,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
           1,
           "denied"
         ]
       ],
       "before": [
         [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
           3,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
           "visible"
         ],
         [
           2,
           "visible"
+        ],
+        [
+          1,
+          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 9419
+    "write_recovery_ms": 11282
   },
   "keycloak": {
     "current": 200,
@@ -218,7 +170,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 308,
+    "recovery_ms": 284,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

@@ -252,6 +252,7 @@ test_collector_recovery_requires_exact_counts_and_unknown_preservation (tests.te
 test_completed_provider_recovery_requires_bound_history_after_withdrawal (tests.test_hold.PreflightTests.test_completed_provider_recovery_requires_bound_history_after_withdrawal) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
 test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
+test_deadlines_include_checkpoint_time_and_unresolved_backlog (tests.test_hold.PreflightTests.test_deadlines_include_checkpoint_time_and_unresolved_backlog) ... ok
 test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
 test_fixture_verdicts_cannot_be_replaced_by_native_verdicts (tests.test_hold.PreflightTests.test_fixture_verdicts_cannot_be_replaced_by_native_verdicts) ... ok
 test_grant_history_must_reconcile_all_provider_checks (tests.test_hold.PreflightTests.test_grant_history_must_reconcile_all_provider_checks) ... ok
@@ -296,6 +297,7 @@ test_resealed_index_evidence_requires_distinct_observer_checks (tests.test_hold.
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
 test_resealed_misp_module_restart_needs_both_imports (tests.test_hold.PreflightTests.test_resealed_misp_module_restart_needs_both_imports) ... ok
 test_resealed_offline_review_must_match_the_entire_archive (tests.test_hold.PreflightTests.test_resealed_offline_review_must_match_the_entire_archive) ... ok
+test_resealed_pacing_rejects_inconsistent_receipts_and_barriers (tests.test_hold.PreflightTests.test_resealed_pacing_rejects_inconsistent_receipts_and_barriers) ... ok
 test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
 test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
 test_resealed_provider_checks_require_internal_authorization (tests.test_hold.PreflightTests.test_resealed_provider_checks_require_internal_authorization) ... ok
@@ -307,6 +309,8 @@ test_resealed_velero_evidence_requires_final_restore_observations (tests.test_ho
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
 test_retention_claims_bind_each_sender_and_checkpoint (tests.test_hold.PreflightTests.test_retention_claims_bind_each_sender_and_checkpoint) ... ok
 test_sample_receipts_and_pooled_rank_survive_rehash (tests.test_hold.PreflightTests.test_sample_receipts_and_pooled_rank_survive_rehash) ... ok
+test_sender_does_not_retry_uncertain_batch_or_enter_next_window (tests.test_hold.PreflightTests.test_sender_does_not_retry_uncertain_batch_or_enter_next_window) ... ok
+test_sender_saves_peer_receipts_without_waiting_for_slow_tenant (tests.test_hold.PreflightTests.test_sender_saves_peer_receipts_without_waiting_for_slow_tenant) ... ok
 test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightTests.test_signed_review_requires_real_denial_observations) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
@@ -673,6 +677,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 673 tests in 194.771s
+Ran 677 tests in 144.114s
 
 OK

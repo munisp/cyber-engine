@@ -993,13 +993,87 @@ class PreflightTests(unittest.TestCase):
             (['loaded_assessments','harbor','replay'],'accepted'),
             (['loaded_assessments','harbor','revoked_grant'],200)])
 
+    def paced(self, samples, pauses=(1,1)):
+        from scripts.stream import pacing_summary
+        tracks = {t: [] for t in samples}
+        barriers = []
+        for i in range(200):
+            due = i*600_000
+            if i in (66,133):
+                start = max(due, *(v[-1][1] for v in tracks.values()))
+                barriers.append([start, start+pauses[len(barriers)]])
+                due = barriers[-1][1]
+            for t, track in tracks.items():
+                start = max(due, track[-1][1] if track else 0)
+                track.append([start, start+round(samples[t][i]*1_000_000)])
+        elapsed = max(120_000_000, *(v[-1][1] for v in tracks.values()))
+        return pacing_summary(tracks, barriers, elapsed)
+
+    def test_sender_saves_peer_receipts_without_waiting_for_slow_tenant(self):
+        from threading import Event
+        from scripts.stream import publish_window
+        peer = Event()
+        order = {'harbor':[], 'summit':[]}
+        def send(t, n):
+            if t == 'harbor' and n == 0:
+                self.assertTrue(peer.wait(3))
+            order[t].append(n)
+            if t == 'summit' and n == 2:
+                peer.set()
+        from time import monotonic_ns
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            publish_window(pool, send, 0, 3, lambda: monotonic_ns()//1000, 1)
+        self.assertEqual(order, {'harbor':[0,1,2], 'summit':[0,1,2]})
+
+    def test_sender_does_not_retry_uncertain_batch_or_enter_next_window(self):
+        from scripts.stream import publish_window
+        sent = []
+        def send(t, n):
+            if t == 'summit':
+                sent.append(n)
+                if n == 2:
+                    raise OSError('receipt not durable')
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            with self.assertRaises(OSError):
+                publish_window(pool, send, 0, 5, lambda: 100, 1)
+        self.assertEqual(sent,[0,1,2])
+
+    def test_deadlines_include_checkpoint_time_and_unresolved_backlog(self):
+        from scripts.preflight import check_stream
+        baseline = json.loads(self.data['evidence/stream.json'])
+        samples = {'harbor':[.1]*200,'summit':[.1]*133+[.6]*67}
+        result = self.paced(samples, (1_500_000, 500_000))
+        check_stream(baseline | result)
+        h = result['pacing']['tenants']['harbor']
+        s = result['pacing']['tenants']['summit']
+        # The third batch after the first restart meets its deadline exactly.
+        self.assertEqual(h,dict(p95_due_to_receipt_us=100_000, worst_due_to_receipt_us=1_600_000,
+                                missed_slots=2,first_on_time_after_restart=[69,134]))
+        self.assertEqual(s['missed_slots'],69)
+        self.assertEqual(s['first_on_time_after_restart'],[69,None])
+        self.assertEqual(s['p95_due_to_receipt_us'],1_100_000)
+
+    def test_resealed_pacing_rejects_inconsistent_receipts_and_barriers(self):
+        p=['pacing']
+        changes=[(p+['elapsed_us'],120_000_000.0),(p+['restart_checks_us'],[]),
+                 (p+['restart_checks_us',0,0],39_599_999),(p+['restart_checks_us',1,1],0)]
+        for t in ('harbor','summit'):
+            track=p+['send_and_receipt_us',t]
+            stats=p+['tenants',t]
+            changes.extend([(track,[]),(track+[0,0],False),(track+[1,0],599_999),
+                            (track+[66,0],39_600_000),(track+[199,1],2**63),
+                            (stats+['missed_slots'],True),(stats+['worst_due_to_receipt_us'],1),
+                            (stats+['p95_due_to_receipt_us'],0),
+                            (stats+['first_on_time_after_restart'],[1,1])])
+        self.assert_evidence_rejected('stream',changes)
+
     def test_stream_latency_separates_tenants_and_restart_boundaries(self):
         from scripts.stream import latency_summary
         from scripts.preflight import check_stream
         baseline=json.loads(self.data['evidence/stream.json'])
         samples={'harbor':[.1]*66+[.2]*67+[.3]*67,
                  'summit':[.6]*63+[.7]*3+[.4]*63+[.8]*4+[.5]*67}
-        result=latency_summary(samples)
+        result=self.paced(samples)
         check_stream(baseline|result)
         self.assertEqual(result['p95_batch_ms'],600.0)
         self.assertEqual(result['latency_windows']['summit'],[
@@ -1007,7 +1081,7 @@ class PreflightTests(unittest.TestCase):
             dict(first_batch=67,batches=67,p95_ms=800.,max_ms=800.,above_interval=4),
             dict(first_batch=134,batches=67,p95_ms=500.,max_ms=500.,above_interval=0)])
         samples['harbor'][-14:]=[.9]*14
-        slow=latency_summary(samples)
+        slow=self.paced(samples)
         self.assertEqual(slow['p95_batch_ms'],700.0)
         check_stream(baseline|slow)
         with self.assertRaises(ValueError):

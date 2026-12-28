@@ -31,6 +31,54 @@ def retained(events, batches, held=False):
                 partially_retired_batches=0, fully_retired_batches=0, tenant_hold=held)
 
 
+def check_pacing(pacing, duration, windows, latency):
+    """Recompute the published observations without importing the sender."""
+    require(type(pacing) is dict and set(pacing) == {
+        'elapsed_us','restart_checks_us','send_and_receipt_us','tenants'})
+    elapsed = pacing['elapsed_us']
+    require(type(elapsed) is int and 120_000_000 <= elapsed < 2**63
+            and round(elapsed / 1_000_000, 2) == duration)
+    pauses = pacing['restart_checks_us']
+    tracks = pacing['send_and_receipt_us']
+    require(type(pauses) is list and len(pauses) == 2)
+    require(type(tracks) is dict and set(tracks) == {'harbor','summit'})
+
+    def pair(row, earliest):
+        require(type(row) is list and len(row) == 2 and integers(row)
+                and earliest <= row[0] < row[1] <= elapsed)
+        return row
+
+    totals = {}
+    pooled = []
+    for t, track in tracks.items():
+        require(type(track) is list and len(track) == 200)
+        last = 0
+        ages = []
+        catches = []
+        for index, (start, end) in enumerate(((0,66),(66,133),(133,200))):
+            if index:
+                _, last = pair(pauses[index-1], max(last, start * 600_000))
+                catches.append(None)
+            durations = []
+            for i in range(start, end):
+                due = i*600_000
+                sent, last = pair(track[i], max(due, last))
+                ages.append(last-due)
+                durations.append(round((last-sent)/1_000_000*1000, 2))
+                if index and catches[-1] is None and last <= due+600_000:
+                    catches[-1] = i+1
+            pooled.extend(durations)
+            exact(windows[t][index], dict(first_batch=start+1, batches=end-start,
+                  p95_ms=sorted(durations)[-4], max_ms=max(durations),
+                  above_interval=sum(v > 600 for v in durations)))
+        totals[t] = dict(p95_due_to_receipt_us=sorted(ages)[189],
+                         worst_due_to_receipt_us=max(ages),
+                         missed_slots=sum(v > 600_000 for v in ages),
+                         first_on_time_after_restart=catches)
+    exact(pacing['tenants'], totals)
+    exact(latency, sorted(pooled)[379])
+
+
 def check_stream(report):
     stream=report.copy()
     duration=stream.pop('duration_seconds')
@@ -57,6 +105,7 @@ def check_stream(report):
             above+=count
             percentiles.append(p95)
     require(min(percentiles)<=latency<=max(percentiles) and (above>20)==(latency>600))
+    check_pacing(stream.pop('pacing', None), duration, windows, latency)
     reads=stream.pop('loaded_metrics').copy()
     slowest=reads.pop('max_ms',None)
     require(type(slowest) is float and math.isfinite(slowest) and slowest>0)

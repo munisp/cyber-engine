@@ -144,6 +144,37 @@ flag describes the checkpoint, without establishing the legal basis for past
 decisions. Preserve the pinned policy and original ledger privately if roles
 change. No review output permits pruning, replay, or resuming intake.
 
+### Measure delivery across restarts
+
+Run `make -s stream` alone on the disposable host. This synthetic exercise
+uses a fixed monotonic schedule. Each tenant has one sequential sender and
+a slot every 600 ms for 200 batches of 50 events. A slow tenant can fall
+behind while its peer keeps submitting. Both finish their current windows
+before the shared API stops after batches 66 and 133. The restart interval
+includes the checkpoint, startup and integrity checks. The original schedule
+continues throughout. No unresolved send is automatically retried.
+
+Read the following measures together.
+
+* Request time starts at dispatch and ends after validating the response and
+  syncing its tag and parent directory. The published round-trip percentiles
+  use milliseconds rounded to two decimals.
+* Scheduled delivery time starts at the planned slot and ends at that same
+  receipt. It includes waiting, guarded restarts and earlier delays. A receipt
+  later than the next slot counts as late. Equality is on time. A late receipt
+  can still represent a successful, correctly ordered delivery.
+* The first on-time batch after each restart uses one-based numbering. A null
+  means no receipt met the deadline before the next restart or end of the
+  run. A first on-time receipt does not guarantee that later ones stayed on time.
+
+The pacing evidence contains only relative integer microseconds for each
+dispatch and receipt pair, both restart intervals and total elapsed time.
+The release check recomputes the nearest-rank percentiles, worst delays,
+late counts and recovery positions. It rejects overlapping sends within
+one tenant and dispatch during a guarded restart. Separate signed histories
+establish the committed batches. A local clock trace cannot independently
+attest performance or establish a customer service target.
+
 ### Review a missing event receipt
 
 For a sequential sender stopped at the first unresolved batch, keep the

@@ -1,5 +1,6 @@
 """Paced synthetic batches through two loopback TLS sessions and two clean API restarts."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import Event
 from contextlib import closing
 import json
 import signal
@@ -52,6 +53,56 @@ def latency_summary(timings):
             start = end
     return dict(batches=len(pooled), p95_batch_ms=p95(pooled),
                 interval_ms=INTERVAL_MS, latency_windows=windows)
+
+
+def publish_window(pool, publish, first, end, clock, interval_us):
+    """Each tenant has a sequential sender. Only the restart boundary joins them."""
+    stop = Event()
+
+    def send(tenant):
+        samples = []
+        try:
+            for n in range(first, end):
+                due = n * interval_us
+                while (remaining := due - clock()) > 0:
+                    if stop.wait(remaining / 1_000_000):
+                        return samples
+                if stop.is_set():
+                    return samples
+                start = clock()
+                publish(tenant, n)
+                samples.append([start, clock()])
+        except BaseException:
+            stop.set()
+            raise
+        return samples
+
+    jobs = {t: pool.submit(send, t) for t in TENANTS}
+    wait(jobs.values())
+    return {t: job.result() for t, job in jobs.items()}
+
+
+def pacing_summary(samples, pauses, elapsed):
+    """All times are relative microseconds. A deadline is the next scheduled slot."""
+    interval = INTERVAL_MS * 1000
+    stats = {}
+    durations = {}
+    for tenant in TENANTS:
+        pairs = samples[tenant]
+        require(len(pairs) == ROUNDS, 'missing receipt timing')
+        durations[tenant] = [(finish-start)/1_000_000 for start, finish in pairs]
+        ages = [finish-i*interval for i, (_, finish) in enumerate(pairs)]
+        after = []
+        for first, end in zip(RESTARTS, (*RESTARTS[1:], ROUNDS), strict=True):
+            on_time = next((i+1 for i in range(first, end) if ages[i] <= interval), None)
+            after.append(on_time)
+        stats[tenant] = dict(p95_due_to_receipt_us=sorted(ages)[(95*ROUNDS+99)//100-1],
+                             worst_due_to_receipt_us=max(ages),
+                             missed_slots=sum(v > interval for v in ages),
+                             first_on_time_after_restart=after)
+    return dict(**latency_summary(durations), duration_seconds=round(elapsed/1_000_000, 2),
+                pacing=dict(elapsed_us=elapsed, restart_checks_us=pauses,
+                            send_and_receipt_us=samples, tenants=stats))
 
 
 def prepare(lab,tenant,batches):
@@ -351,15 +402,12 @@ def exercise(lab):
 
     receipts={t:[] for t in TENANTS}
     def publish(t,n):
-        start = time.monotonic()
         result,tag=submit_batch(lab.client,f'{lab.api}/v1/{t}/events',
                                 tokens[t,'inventory'],exports[t][n]['events'])
         path=lab.root/f'{t}-{n:04}.tag'
         record_tag(path,tag)
         receipts[t].append(path)
-        elapsed = time.monotonic()-start
         require(result==dict(accepted=SIZE,dropped=0),'batch delivery')
-        return elapsed
 
     timings = {t:[] for t in TENANTS}
     restart_rows=[]
@@ -367,10 +415,17 @@ def exercise(lab):
     previous=None
     rejected=0
     resumed_ledgers=0
-    started = time.monotonic()
+    pauses = []
+    origin = time.monotonic_ns()
+
+    def clock():
+        return (time.monotonic_ns()-origin)//1000
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for n in range(ROUNDS):
+        n = 0
+        for end in (*RESTARTS, ROUNDS):
             if n in RESTARTS:
+                stopped = clock()
                 lab.stop('engine')
                 stale_exit=lab.reject_restart(previous) if previous else None
                 previous,continuity=lab.checkpoints(previous)
@@ -387,11 +442,16 @@ def exercise(lab):
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'partial insert')
                     rejected+=1
                 restart_rows.append(n*SIZE)
-            futures = [pool.submit(publish,t,n) for t in TENANTS]
-            for t, future in zip(TENANTS, futures, strict=True):
-                timings[t].append(future.result())
-            time.sleep(max(0,started+(n+1)*INTERVAL_MS/1000-time.monotonic()))
-    seconds = time.monotonic()-started
+                pauses.append([stopped, clock()])
+            window = publish_window(pool, publish, n, end, clock, INTERVAL_MS*1000)
+            for t in TENANTS:
+                timings[t].extend(window[t])
+            n = end
+            # Keep the original schedule across downtime, including the final slot.
+            target = n*INTERVAL_MS*1000
+            while (remaining := target-clock()) > 0:
+                time.sleep(remaining/1_000_000)
+    elapsed = clock()
     recovery,proofs = crash_recovery(lab,call,senders,previous,receipts)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
@@ -404,8 +464,8 @@ def exercise(lab):
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
-    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**latency_summary(timings),
-        rows_per_tenant=SIZE*ROUNDS,duration_seconds=round(seconds,2),
+    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed),
+        rows_per_tenant=SIZE*ROUNDS,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
         restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)

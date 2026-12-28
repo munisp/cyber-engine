@@ -170,7 +170,17 @@ def main(target):
                          f"<td>{row['p95_ms']:.2f}</td><td>{row['max_ms']:.2f}</td>"
                          f"<td>{row['above_interval']}</td></tr>")
     html_out += """</tbody></table><p>The sender scheduled one batch per tenant every 600 ms.
-Round trips exclude restart downtime. The interval describes the test schedule. Production targets remain open.</p>"""
+Round trips exclude restart downtime. The interval describes the test schedule. Production targets remain open.</p>
+<h3>Delivery from the scheduled slot through receipt storage</h3>
+<p>Both senders kept the original schedule through the two guarded restarts. A receipt arriving more than 600 ms after its slot is late. The last two columns show the first on-time batch after each restart.</p>
+<table><thead><tr><th>Tenant</th><th>p95 (ms)</th><th>Worst (ms)</th><th>Late receipts</th><th>After 66</th><th>After 133</th></tr></thead><tbody>"""
+    for tenant, row in stream['pacing']['tenants'].items():
+        recoveries = ''.join(f"<td>{n if n is not None else 'None in window'}</td>"
+                             for n in row['first_on_time_after_restart'])
+        html_out += (f"<tr><td>{escape(tenant)}</td><td>{row['p95_due_to_receipt_us']/1000:.2f}</td>"
+                     f"<td>{row['worst_due_to_receipt_us']/1000:.2f}</td>"
+                     f"<td>{row['missed_slots']} of 200</td>{recoveries}</tr>")
+    html_out += "</tbody></table>"
     html_out += f"""<p>After recovery with 10,000 events per tenant, one signed delivery took {stream['loaded_assessments']['harbor']['signed_delivery_ms']:.2f} ms for Harbor and {stream['loaded_assessments']['summit']['signed_delivery_ms']:.2f} ms for Summit. Harbor passed its policy check. Summit supplied no decision, so its result stayed unknown and opened a review case. Both rejected new grants after revocation. Each timing covers a single sample.</p>
 <p>With eight concurrent clients, all 16 authorized metrics responses matched separate audit receipts before and after a forced API stop. Each tenant then appended one new receipt. The slowest took {stream['loaded_metrics']['max_ms']:.2f} ms. The API rejected two logged-out tokens and two cross-tenant requests on both sides of the restart. These samples do not establish a production latency objective.</p>
 <p>Eight concurrent clients completed 80 reads. Each response matched its own audit receipt.
