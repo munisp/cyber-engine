@@ -228,6 +228,7 @@ def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end,
         confirm(response,'harbor','assessment-grant',nonce,None,data,tag)
         require(data==expected and type(data['expires']) is int and now()<collector_end,'collector grant')
         tags.append(tag)
+        return dict(tenant='harbor',**data)
 
     authorized()
     result = service.observe(lab,home,authorized)

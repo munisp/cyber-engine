@@ -11,7 +11,13 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID,ExtendedKeyUsageOID
 
 from legacy.defense import unique_keys
-from cyberengine.exports import identifier
+from hashlib import sha256
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from cyberengine.relay import read_file
+from cyberengine.store import digest
+from scripts import restore_pins
+from scripts.restore_pins import BACKUP, validate_pin
 from cyberengine.stage import write_private
 from scripts.lab import HOST,address,require,wait
 
@@ -37,19 +43,7 @@ def certificates(root):
         (root/(who+'.pem')).write_bytes(c.sign(issuer,hashes.SHA256()).public_bytes(ser.Encoding.PEM))
 
 
-BACKUP='synthetic-backup'
 METADATA='application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1'
-
-
-def validate_pin(pin,namespace,kind):
-    require(kind in ('backup','restore'),'unexpected resource')
-    name=BACKUP if kind=='backup' else 'review'
-    require(namespace in ('default','control') and type(pin) is dict and
-            pin.get('namespace')==namespace and pin.get('name')==name and
-            pin.get('deletionTimestamp') is None,kind+' scope')
-    identifier(pin.get('uid'))
-    require(all(type(pin.get(k)) is str and pin[k] for k in ('resourceVersion','creationTimestamp')),
-            'missing pinned revision')
 
 
 def verify_metadata(raw,pin,namespace,kind):
@@ -208,6 +202,40 @@ def observe(lab,home,authorized):
         require(backup_pins['default']['uid']!=backup_pins['control']['uid'],'shared backup identity')
         counts=Counter()
         lineage=Counter()
+        recovery=Counter()
+        receipts={ns:root/(ns+'.pair') for ns in readers}
+        heads={}
+        identities={'default':'reader','control':'peer'}
+
+        def source(ns):
+            files=(lab.ca,root/(identities[ns]+'.pem'),configs[ns])
+            return digest([sha256(read_file(f,16384)).hexdigest() for f in files])
+
+        signer=Ed25519PrivateKey.generate()
+        public=signer.public_key()
+        for ns in readers:
+            heads[ns]=restore_pins.seal(receipts[ns],signer,authorized(),ns,source(ns),
+                                        pins[ns],backup_pins[ns])
+            recovery['sealed']+=1
+        del signer
+
+        def check_receipt(ns):
+            doc=restore_pins.reopen(receipts[ns],heads[ns],public,authorized(),ns,source(ns))
+            require(doc['body']['pair']==restore_pins.pair(pins[ns],backup_pins[ns],ns),
+                    'reader receipt mismatch')
+
+        # Even the correct digest of another signed namespace must not authorize it.
+        grant=authorized()
+        for key,ns,identity in [('swapped_namespace','control',source('control')),
+                                ('swapped_reader','default',source('control'))]:
+            try:
+                restore_pins.reopen(receipts['default'],heads['default'],public,grant,ns,identity)
+            except RuntimeError as exc:
+                require(str(exc)=='restore receipt binding','unexpected receipt rejection')
+                recovery[key]+=1
+            else:
+                raise RuntimeError('accepted another restore scope')
+
 
         def fetch(namespace):
             response=readers[namespace].get(backups.format(namespace)+'/'+BACKUP,headers={'Accept':METADATA})
@@ -225,6 +253,12 @@ def observe(lab,home,authorized):
             return cli_record(raw)
 
         def scoped(namespace):
+            if counts['restarts']:
+                pair=restore_pins.restart(receipts[namespace],heads[namespace],public,namespace,
+                                          lambda:source(namespace),authorized)
+                pins[namespace],backup_pins[namespace]=pair['restore'],pair['backup']
+                recovery['fresh_process_reads']+=1
+            check_receipt(namespace)
             client=readers[namespace]
             other='control' if namespace=='default' else 'default'
             collection=path.format(namespace)
@@ -244,6 +278,8 @@ def observe(lab,home,authorized):
                         'missing backup exclusion '+kind)
                 lineage[kind+'_denials']+=1
             result=paired_read(namespace,pins[namespace],backup_pins[namespace],fetch,read,authorized,confirm=confirm)
+            check_receipt(namespace)
+            recovery['closing_checks']+=1
             lineage['verified_pairs']+=1
             counts['scoped_reads']+=1
             counts['closing_metadata_checks']+=1
@@ -251,6 +287,9 @@ def observe(lab,home,authorized):
 
         def restart():
             authorized()
+            # Do not recover identities from the live objects or a cached response.
+            pins.clear()
+            backup_pins.clear()
             lab.stop('kubernetes')
             lab.stop('etcd')
             boot()
@@ -399,6 +438,7 @@ def observe(lab,home,authorized):
         authorized()
         return result,dict(phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,
+                           receipts=dict(independent_custody=False,**recovery),
                            backup=dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
                                        **lineage),
                            isolation=dict(nodes=0,retired=403,revision_preserved=True,readers=len(readers),

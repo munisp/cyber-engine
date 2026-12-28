@@ -7,6 +7,7 @@ __pycache__/
 *.env
 .env*
 *.backup
+*.pair
 *.secrets
 .venv/
 stage/

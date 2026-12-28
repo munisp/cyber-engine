@@ -245,7 +245,9 @@ def check_providers(report):
     # Two outer confirmations plus mandatory checks inside each adapter.
     # Polling can add checks. The 600-second grant intersects at most 11
     # minute windows, each limited to 600 requests by the staging API.
-    minimum = {'misp':174,'opencti':117,'wazuh':40,'velero':80}
+    # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
+    # seals and a scope control, ten paired fences and six restart grants.
+    minimum = {'misp':174,'opencti':117,'wazuh':40,'velero':179}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -361,7 +363,9 @@ def check_providers(report):
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
-                           'workloads','isolation','backup'})
+                           'workloads','isolation','backup','receipts'})
+    exact(restore['receipts'],dict(sealed=2,fresh_process_reads=3,closing_checks=5,
+                                    swapped_namespace=1,swapped_reader=1,independent_custody=False))
     exact(restore['backup'],dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
                                  changes_during_read_rejected=1,verified_pairs=5,name_denials=5,namespace_denials=5,list_denials=5,
                                  retired_denials=3))

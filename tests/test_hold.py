@@ -432,11 +432,32 @@ class PreflightTests(unittest.TestCase):
                 ('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
                 ('setup_reads',6),('ownership_checks',26.0)]])
 
+    def test_velero_recovery_requires_both_signed_pairs_and_fresh_process_checks(self):
+        path=['checks','velero','provider','receipts']
+        self.assert_evidence_rejected('providers',[(path,None)]+[
+            (path+[key],value) for key,value in [
+                ('sealed',1),('fresh_process_reads',2),('fresh_process_reads',3.0),
+                ('closing_checks',4),('independent_custody',True),('swapped_reader',True),
+                ('swapped_namespace',0)]])
+
     def test_resealed_velero_evidence_requires_final_restore_observations(self):
         path=['checks','velero','provider','isolation']
         self.assert_evidence_rejected('providers',[(path+[key],bad) for key in
             ('late_revision_rejected','late_replacement_rejected','late_withdrawal_rejected',
              'closing_metadata_checks') for bad in (None,0,True,1.0,4,6)])
+
+    def test_velero_cannot_shorten_the_bound_grant_trail(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        report=json.loads(self.data[path])
+        row=report['checks']['velero']
+        row['bound_grants']=178
+        for item in [row['chain'],*row['signed_queue']['interruptions']]:
+            item['grant_history']['matched_grants']=178
+        self.data[path]=json.dumps(report).encode()
+        self.seal()
+        with self.assertRaises(ValueError):
+            inspect(self.data)
 
     def test_velero_requires_paired_metadata_and_scope_checks(self):
         path=['checks','velero','provider','backup']

@@ -263,6 +263,117 @@ class PinnedRestoreTests(unittest.TestCase):
                 service.observe(None,None,revoked)
 
 
+class RestoreReceiptTests(unittest.TestCase):
+    def setUp(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from scripts import restore_pins
+        from cyberengine.store import now
+        self.pins=restore_pins
+        self.key=Ed25519PrivateKey.generate()
+        self.path=Path(self.enterContext(tempfile.TemporaryDirectory()))/'record'
+        self.grant=dict(tenant='harbor',enrollment='a'*64,bindings=[['restore-report','backup']],
+                        expires=now()+300)
+        self.source='b'*64
+        self.restore=dict(namespace='default',name='review',uid='00000000-0000-4000-8000-000000000001',
+                          resourceVersion='123',creationTimestamp='2026-01-01T00:00:00Z')
+        self.backup=self.restore|dict(name='synthetic-backup',resourceVersion='120',
+                                      uid='00000000-0000-4000-8000-000000000002')
+        self.inputs=(self.grant,'default',self.source)
+        self.head=restore_pins.seal(self.path,self.key,*self.inputs,
+            self.restore|dict(managedFields=[{'private':True}]),
+            self.backup|dict(annotations={'excluded':'do not retain'}))
+        self.public=self.key.public_key()
+
+    def test_minimal_pair_survives_a_new_verifier_without_replacing_receipt(self):
+        from cyberengine.store import canonical,digest
+        raw=self.path.read_bytes()
+        doc=json.loads(raw)
+        expected=dict(restore=self.restore,backup=self.backup)
+        self.assertEqual(set(doc),{'body','signature'})
+        self.assertEqual(doc['body'],dict(purpose='velero-named-pair-v1',
+                         binding=digest(['velero-named-pair-v1',*self.inputs]),pair=expected))
+        self.public.verify(bytes.fromhex(doc['signature']),canonical(doc['body']).encode())
+        self.assertEqual(digest(doc),self.head)
+        self.assertEqual(self.path.stat().st_mode & 0o777,0o600)
+        with self.assertRaises(FileExistsError):
+            self.pins.seal(self.path,self.key,*self.inputs,self.restore,self.backup)
+        actual=self.pins.restart(self.path,self.head,self.public,'default',
+                                 lambda:self.source,lambda:self.grant)
+        self.assertEqual(actual,expected)
+        self.assertEqual(self.path.read_bytes(),raw)
+
+    def test_release_rejects_exported_receipts_and_detached_object_metadata(self):
+        from scripts.release import check_source
+        raw=self.path.read_bytes()
+        for name,data in [('private-copy.pair',b'partial'),('other.txt',raw),
+                          ('records.jsonl',b'{}\n'+raw),
+                          ('metadata.json',json.dumps(self.backup).encode()),
+                          ('removed.json',json.dumps({'body':dict(purpose='velero-named-pair-v1')}).encode())]:
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                check_source(name,data)
+        check_source('counts.json',b'{"fresh_process_reads":3,"sealed":2}')
+
+    def test_cross_namespace_source_and_reenrollment_are_rejected(self):
+        for change in [dict(tenant='summit'),dict(enrollment='d'*64),dict(expires=self.grant['expires']+1),
+                       dict(expires=True),dict(expires=1),dict(bindings=[['restore-report','app']]),
+                       dict(bindings=[['restore-report','backup'],['access-policy','web']])]:
+            with self.assertRaises(RuntimeError):
+                self.pins.reopen(self.path,self.head,self.public,self.grant|change,'default',self.source)
+        for ns,source in [('control',self.source),('default','c'*64)]:
+            with self.assertRaisesRegex(RuntimeError,'receipt binding'):
+                self.pins.reopen(self.path,self.head,self.public,self.grant,ns,source)
+
+    def test_replacement_is_rejected_even_with_recomputed_file_digest(self):
+        from cryptography.exceptions import InvalidSignature
+        from cyberengine.store import canonical,digest
+        doc=json.loads(self.path.read_bytes())
+        doc['body']['pair']['backup']['resourceVersion']='121'
+        self.path.write_text(canonical(doc))
+        with self.assertRaises(InvalidSignature):
+            self.pins.reopen(self.path,digest(doc),self.public,*self.inputs)
+        doc['signature']=self.key.sign(canonical(doc['body']).encode()).hex()
+        self.path.write_text(canonical(doc))
+        with self.assertRaisesRegex(RuntimeError,'receipt changed'):
+            self.pins.reopen(self.path,self.head,self.public,*self.inputs)
+        doc['body']['pair']['restore']['annotations']={'extra':True}
+        doc['signature']=self.key.sign(canonical(doc['body']).encode()).hex()
+        self.path.write_text(canonical(doc))
+        with self.assertRaisesRegex(RuntimeError,'receipt fields'):
+            self.pins.reopen(self.path,digest(doc),self.public,*self.inputs)
+
+    def test_no_live_object_fallback_for_missing_ambiguous_or_aliased_evidence(self):
+        raw=self.path.read_bytes()
+        alias=self.path.with_name('alias')
+        alias.hardlink_to(self.path)
+        with self.assertRaises(ValueError):
+            self.pins.reopen(self.path,self.head,self.public,*self.inputs)
+        alias.unlink()
+        for data in (raw[:-1],raw+b' ',b'{"body":{},'+raw[1:]):
+            self.path.write_bytes(data)
+            with self.assertRaises((ValueError,RuntimeError)):
+                self.pins.reopen(self.path,self.head,self.public,*self.inputs)
+        self.path.unlink()
+        with self.assertRaisesRegex(RuntimeError,'receipt unavailable'):
+            self.pins.restart(self.path,self.head,self.public,'default',lambda:self.source,lambda:self.grant)
+
+    def test_recovery_needs_current_scope_on_both_sides(self):
+        def denied():
+            raise PermissionError('withdrawn')
+        run=self.pins.restart
+        args=(self.path,self.head,self.public,'default')
+        with self.assertRaises(PermissionError):
+            run(*args,self.fail,denied)
+        grants=iter([lambda:self.grant,denied])
+        with self.assertRaises(PermissionError):
+            run(*args,lambda:self.source,lambda:next(grants)())
+        for pair,grants in [([self.source,'f'*64],[self.grant]*2),
+                            ([self.source]*2,[self.grant,self.grant|dict(enrollment='e'*64)])]:
+            sources=iter(pair)
+            checks=iter(grants)
+            with self.assertRaisesRegex(RuntimeError,'scope changed'):
+                run(*args,lambda:next(sources),lambda:next(checks))
+
+
 class RuntimeSelection(unittest.TestCase):
     def setUp(self):
         self.rows = json.loads(Path('ops/services.lock.json').read_text())
