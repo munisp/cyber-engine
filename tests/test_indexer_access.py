@@ -334,5 +334,5 @@ class ScaContinuity(unittest.TestCase):
         with (patch('scripts.wazuh_service.start_indexer',return_value=(url,'2.19.8')),
              patch.object(access,'client',return_value=client),
              self.assertRaisesRegex(RuntimeError,'index generation changed')):
-            recover(lab,None,{'harbor':'A'*22,'summit':'B'*22},lambda:None,counts)
+            recover(lab,None,{'harbor':'A'*22,'summit':'B'*22},lambda:None,counts,lambda:None)
         self.assertEqual(counts,Counter())

@@ -579,6 +579,14 @@ class PreflightTests(unittest.TestCase):
                               ('reader_settings_denials',3),('observer_retired_denials',1),
                               ('observer_document_denials',0),('observer_tenant_denials',None)]])
 
+    def test_resealed_sca_receipt_requires_scope_and_fresh_process_checks(self):
+        root=['checks','wazuh']
+        path=root+['provider','receipt']
+        self.assert_evidence_rejected('providers',[(path,None),(root+['bound_grants'],125)]
+            +[(path+[key],bad) for key,bad in [('role_swap',True),('premature_rotation',0),
+              ('verified_restarts',2),('closing_checks',0),('independent_custody',True),
+              ('separate_host',True)]])
+
     def test_resealed_rotation_requires_every_phase_and_recovery(self):
         root=['checks','wazuh']
         path=root+['provider','rotation']

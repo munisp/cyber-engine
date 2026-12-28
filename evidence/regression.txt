@@ -333,6 +333,7 @@ test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hol
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_rotation_requires_every_phase_and_recovery (tests.test_hold.PreflightTests.test_resealed_rotation_requires_every_phase_and_recovery) ... ok
+test_resealed_sca_receipt_requires_scope_and_fresh_process_checks (tests.test_hold.PreflightTests.test_resealed_sca_receipt_requires_scope_and_fresh_process_checks) ... ok
 test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_hold.PreflightTests.test_resealed_shutdown_requires_completion_and_exact_phase_totals) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
@@ -578,6 +579,14 @@ test_independent_digests_key_scope_and_private_image (tests.test_restore_deliver
 test_missing_originals_and_unevaluated_failure (tests.test_restore_delivery.Recovery.test_missing_originals_and_unevaluated_failure) ... ok
 test_one_tenant_image_with_separate_archives_for_all_report_profiles (tests.test_restore_delivery.Recovery.test_one_tenant_image_with_separate_archives_for_all_report_profiles) ... ok
 test_recovered_unknown_and_failure_keep_their_separate_results (tests.test_restore_delivery.Recovery.test_recovered_unknown_and_failure_keep_their_separate_results) ... ok
+test_approval_must_still_match_on_return (tests.test_sca_pins.SourceReceipt.test_approval_must_still_match_on_return) ... ok
+test_certificate_replacement_during_recovery_blocks_use (tests.test_sca_pins.SourceReceipt.test_certificate_replacement_during_recovery_blocks_use) ... ok
+test_every_identity_and_selected_projection_bound (tests.test_sca_pins.SourceReceipt.test_every_identity_and_selected_projection_bound) ... ok
+test_independent_pin_and_verification_key_required (tests.test_sca_pins.SourceReceipt.test_independent_pin_and_verification_key_required) ... ok
+test_private_regular_canonical_file_only (tests.test_sca_pins.SourceReceipt.test_private_regular_canonical_file_only) ... ok
+test_private_revisions_cannot_enter_release (tests.test_sca_pins.SourceReceipt.test_private_revisions_cannot_enter_release) ... ok
+test_recover_in_new_interpreter_with_two_grants (tests.test_sca_pins.SourceReceipt.test_recover_in_new_interpreter_with_two_grants) ... ok
+test_signed_malformed_revision_fails (tests.test_sca_pins.SourceReceipt.test_signed_malformed_revision_fails) ... ok
 test_01_service_scope (tests.test_service.Platform.test_01_service_scope) ... ok
 test_02_privacy (tests.test_service.Platform.test_02_privacy) ... ok
 test_03_public_feed (tests.test_service.Platform.test_03_public_feed) ... ok
@@ -725,6 +734,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 725 tests in 212.582s
+Ran 734 tests in 176.064s
 
 OK

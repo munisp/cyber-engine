@@ -10,7 +10,9 @@ import shutil
 import yaml
 import httpx
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from legacy.defense import unique_keys
+from scripts import sca_pins
 from scripts import indexer_access as access
 from datetime import datetime, timezone
 
@@ -268,8 +270,9 @@ def check_readers(root,base,fixtures,pins,generations,authorized,counts):
     return results
 
 
-def recover(lab,home,generations,authorized,counts,*,rotated=False):
+def recover(lab,home,generations,authorized,counts,restore,*,rotated=False):
     lab.stop('wazuh')
+    restore()
     authorized()
     base,_=start_indexer(lab,home,restart=True,rotated=rotated)
     with access.client(lab.root,base,'setup') as setup:
@@ -348,7 +351,7 @@ def check_inactive(reader,observer,tenant,authorized):
     authorized()
 
 
-def rotation(lab,home,base,fixtures,pins,generations,authorized,counts):
+def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart):
     """Move both grants through a verified blackout and reopen from durable role state."""
     names={'original':('harbor','generation_harbor'),'successor':access.ROTATED,
            'peer':('summit','generation_summit')}
@@ -397,7 +400,7 @@ def rotation(lab,home,base,fixtures,pins,generations,authorized,counts):
         cutover_ms=(monotonic_ns()-started)//1_000_000
 
     started=monotonic_ns()
-    base=recover(lab,home,generations,authorized,counts,rotated=True)
+    base=restart(rotated=True)
     with ExitStack() as stack:
         pairs=clients(stack)
         confirm('restarted',pairs)
@@ -436,15 +439,47 @@ def observe(lab,home,authorized):
             require(writer.put(path+UID,json=full).status_code==409,'duplicate document')
     counts=Counter()
     previous=check_readers(lab.root,base,fixtures,pins,generations,authorized,counts)
+    # Retain only the selected tenant's original revision. The unassessed
+    # control index is deliberately replaced later and cannot supply this pin.
+    receipt=lab.root/'sca.receipt'
+    signer=Ed25519PrivateKey.generate()
+    public=signer.public_key()
+    certs=sca_pins.identities(lab.root)
+    expected=sca_pins.seal(receipt,signer,authorized(),certs,digest(previous['harbor']),
+                           generations['harbor'],pins['harbor'])
+    del signer
+    evidence=Counter()
+    for key,i,j in [('role_swap',2,3),('premature_rotation',2,4)]:
+        swapped=certs.copy()
+        swapped[i],swapped[j]=swapped[j],swapped[i]
+        try:
+            sca_pins.reopen(receipt,expected,public,authorized(),swapped,digest(previous['harbor']))
+        except sca_pins.BindingChanged:
+            evidence[key]+=1
+        else:
+            raise RuntimeError('unexpected SCA identity accepted')
+
+    def restore():
+        del generations['harbor'],pins['harbor']
+        generations['harbor'],pins['harbor']=sca_pins.restart(
+            receipt,expected,public,authorized,digest(fixtures['harbor']))
+        evidence['verified_restarts']+=1
+
+    def restart(*,rotated=False):
+        return recover(lab,home,generations,authorized,counts,restore,rotated=rotated)
+
     isolation_control(lab,base,fixtures,pins,generations,authorized,counts)
-    base=recover(lab,home,generations,authorized,counts)
+    base=restart()
     current=check_readers(lab.root,base,fixtures,pins,generations,authorized,counts)
     require(current==previous,'restart changed evidence')
     replacement=withdraw(lab,base,fixtures,pins,generations,authorized,counts)
     retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
-    base=recover(lab,home,generations,authorized,counts)
+    base=restart()
     result=retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
-    rotated=rotation(lab,home,base,fixtures,pins,generations,authorized,counts)
-    return result,dict(engine=version,rotation=rotated,duplicate=409,agent=False,manager=False,
+    rotated=rotation(lab,base,fixtures,pins,generations,authorized,counts,restart)
+    sca_pins.reopen(receipt,expected,public,authorized(),sca_pins.identities(lab.root),digest(result))
+    evidence['closing_checks']+=1
+    return result,dict(engine=version,rotation=rotated,
+        receipt=dict(**evidence,independent_custody=False),duplicate=409,agent=False,manager=False,
         plugins=['job-scheduler','index-management','security'],
         isolation=dict(**counts,fields=len(access.SCA_FIELDS),revoked=403,remaining_reader=200))
