@@ -217,6 +217,8 @@ recorded deadline with no intervening plan command. Later withdrawal or
 expiry permits historical review only. A mismatch blocks the review.
 Preserve both copies and investigate the ordering, grant lifetime and pins.
 
+Add `--quality` to the combined `scripts.review_delivery` command with all three audit arguments to include `history.quality`. A pending archive or missing audit checkpoint blocks this mode. Keep the grant arguments for a grant-bound archive. The review replays the assessment timeline at the same signed audit head as the delivery comparison. It reports distinct and repeated references, superseded and pending passes, evaluation outcomes, reasons and the final evaluation. Count an adverse report once when consumed. Repeated references and missing runs can increase the number of evaluations without increasing the number of reports. A stale report can yield an unknown result despite an earlier passing verdict. The summary cannot authorize another read or delivery.
+
 The local ledger proves which grant records match the statement. A separate
 reviewer still needs independent evidence for what the upstream service
 returned and whether the observer recorded every read. The synthetic

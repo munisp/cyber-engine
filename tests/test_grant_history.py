@@ -78,6 +78,55 @@ class GrantReview(unittest.TestCase):
     def review(self,docs,observer=None,pin=None):
         return review_chain(*self.args,grants=(observer or self.reader,docs,pin or digest(docs)))
 
+    def cadence_trial(self, manual=False):
+        self.send()
+        self.act(self.plan,'run')
+        cycle(self.cfg,'harbor')
+        first = self.request('analyst','assessment-status')
+        if manual:
+            self.act(self.plan,'run')
+        cycle(self.cfg,'harbor',lambda:first['due']+2)
+        second = self.request('analyst','assessment-status')
+        self.act(self.plan,'revoke')
+        checkpoint = anchor.seal(self.cfg,'harbor',Ed25519PrivateKey.generate())
+        return checkpoint['body']['head'], ('lifespan_complete',first,second)
+
+    def test_readback_matches_scheduled_rereference_after_revocation(self):
+        from scripts.provider_cadence import confirm
+        head, trial = self.cadence_trial()
+        self.assertEqual(confirm(self.cfg,head,trial), dict(
+            shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=62,
+            late_seconds=2, generation=2, same_report=True, same_open_case=True,
+            manual_run=False, new_observations=0))
+
+    def test_elapsed_time_alone_cannot_prove_automatic_execution(self):
+        from scripts.provider_cadence import confirm
+        head, trial = self.cadence_trial(manual=True)
+        with self.assertRaisesRegex(RuntimeError,'intervening command'):
+            confirm(self.cfg,head,trial)
+
+    def test_cadence_review_rejects_mixed_generations_and_changed_reports(self):
+        from scripts.provider_cadence import confirm
+        head, (shutdown,first,second) = self.cadence_trial()
+        for changes in [dict(generation=3),dict(enrollment='different'),dict(results=[]),
+                        dict(last_run=first['due']-1),dict(due=second['due']+1)]:
+            with self.subTest(change=next(iter(changes))),self.assertRaises(RuntimeError):
+                confirm(self.cfg,head,(shutdown,first,second|changes))
+        self.request('analyst','assessment-status')
+        with self.assertRaisesRegex(RuntimeError,'checkpoint changed'):
+            confirm(self.cfg,head,(shutdown,first,second))
+
+    def test_chain_quality_distinguishes_received_and_unevaluated_failures(self):
+        self.finish(second=True)
+        result = review_chain(*self.args,grants=(self.reader,self.docs,digest(self.docs)),quality=True)
+        self.assertEqual(result['history']['reports'],2)
+        self.assertEqual(result['history']['outstanding_adverse'],1)
+        quality = result['history']['quality']
+        self.assertEqual(quality['distinct_references'],1)
+        self.assertEqual(quality['repeat_references'],0)
+        self.assertEqual(quality['outcomes'],{'pass':0,'fail':1,'unknown':0,'deferred':0})
+        self.assertEqual(result['grant_history']['matched_grants'],8)
+
     def test_offline_multiple_packets_after_withdrawal_and_expiry(self):
         self.finish(second=True)
         with patch('scripts.grant_history.now',return_value=self.end+1):
@@ -201,6 +250,16 @@ class GrantReview(unittest.TestCase):
         ok=run('--grant-expected',digest(self.docs))
         self.assertEqual(ok.returncode,0)
         self.assertEqual(json.loads(ok.stdout),self.review(self.docs))
+        reviewed=run('--grant-expected',digest(self.docs),'--quality')
+        self.assertEqual(reviewed.returncode,0)
+        result=json.loads(reviewed.stdout)
+        self.assertEqual(result['history']['quality']['reasons']['reported'],1)
+        self.assertEqual(result['grant_history']['matched_grants'],4)
+        self.assertNotIn(self.plan.encode(),reviewed.stdout)
+        self.assertNotIn(self.tags[0].encode(),reviewed.stdout)
+        incomplete=subprocess.run(args[:args.index('--audit-public')]+['--quality'],
+                                    capture_output=True,timeout=20)
+        self.assertEqual((incomplete.returncode,incomplete.stdout),(2,b''))
         self.assertNotIn(self.tags[0].encode(),ok.stdout)
         self.assertNotIn(self.plan.encode(),ok.stdout)
 

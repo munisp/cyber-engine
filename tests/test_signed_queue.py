@@ -1294,13 +1294,17 @@ class Intake(unittest.TestCase):
         auditor=Ed25519PrivateKey.generate()
         receipt=anchor.seal(self.cfg,'harbor',auditor)
         original=review_delivery.checked_history
-        def concurrent_withdrawal(*args):
-            result=original(*args)
+        withdrawals=[]
+        def concurrent_withdrawal(*args,**options):
+            result=original(*args,**options)
+            self.assertEqual(result['quality']['distinct_references'],0)
             self.act(self.plan,'revoke')
+            withdrawals.append(self.plan)
             return result
         with patch.object(review_delivery,'checked_history',concurrent_withdrawal),self.assertRaises(ValueError):
             review_delivery.review_chain(*self.pending_args(archive),self.state,
-                auditor.public_key().public_bytes_raw(),receipt,custody.digest(receipt))
+                auditor.public_key().public_bytes_raw(),receipt,custody.digest(receipt),quality=True)
+        self.assertEqual(withdrawals,[self.plan])
         # The archive remains valid. Only its comparison at the previous head was blocked.
         self.assertEqual(len(self.confirm_batch(archive)),1)
         current=anchor.seal(self.cfg,'harbor',auditor)

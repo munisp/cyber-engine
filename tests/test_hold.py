@@ -485,6 +485,32 @@ class PreflightTests(unittest.TestCase):
                                  (['grant_history','release'],'approved'),
                                  (['rejected_inputs'],['omitted'])]])
 
+    def test_provider_restart_cannot_claim_a_manual_or_early_evaluation(self):
+        self.assert_evidence_rejected('providers', [
+            (['checks',provider,'cadence',key],bad)
+            for provider in ('misp','opencti','wazuh','velero')
+            for key,bad in [('shutdown','unknown'),('generation',True),('generation',1),
+                            ('elapsed_seconds',59),('interval_seconds',300),('late_seconds',-1),
+                            ('new_observations',False),('new_observations',1),('manual_run',True),
+                            ('same_report',False),('same_open_case',False)]])
+
+    def test_provider_repeated_reads_do_not_increase_coverage(self):
+        self.assert_evidence_rejected('providers', [
+            (['checks',provider,'chain','history','quality']+path,bad)
+            for provider in ('misp','opencti','wazuh','velero')
+            for path,bad in [([],None),(['distinct_references'],2),(['repeat_references'],0),
+                             (['pending_latest_pass'],True),(['superseded_passes'],1),
+                             (['last_evaluation','reason'],'missing'),(['reasons','reported'],1),
+                             (['reasons','missing'],False),(['reasons','stale'],1),
+                             (['outcomes','deferred'],1)]])
+
+    def test_replayed_provider_quality_keeps_unknown_distinct_from_missing(self):
+        root=['checks','velero','chain','history','quality']
+        self.assert_evidence_rejected('providers',[
+            (root+['outcomes','unknown'],0), (root+['last_evaluation','result'],'pass'),
+            (root+['reasons','reported'],0),
+            (['checks','opencti','chain','history','quality','reasons','missing'],0)])
+
     def test_completed_provider_recovery_requires_bound_history_after_withdrawal(self):
         self.assert_evidence_rejected('providers',[
             (['checks',provider]+path,bad)

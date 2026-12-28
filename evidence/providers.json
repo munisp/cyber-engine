@@ -4,6 +4,17 @@
       "audit_verified": true,
       "before_opt_in": 403,
       "bound_grants": 174,
+      "cadence": {
+        "elapsed_seconds": 60,
+        "generation": 3,
+        "interval_seconds": 60,
+        "late_seconds": 0,
+        "manual_run": false,
+        "new_observations": 0,
+        "same_open_case": true,
+        "same_report": true,
+        "shutdown": "lifespan_complete"
+      },
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -36,6 +47,28 @@
           "failures": 1,
           "latest_referenced": true,
           "outstanding_adverse": 0,
+          "quality": {
+            "distinct_references": 1,
+            "last_evaluation": {
+              "reason": "reported",
+              "result": "fail"
+            },
+            "outcomes": {
+              "deferred": 0,
+              "fail": 2,
+              "pass": 0,
+              "unknown": 1
+            },
+            "pending_latest_pass": false,
+            "reasons": {
+              "maintenance": 0,
+              "missing": 1,
+              "reported": 2,
+              "stale": 0
+            },
+            "repeat_references": 1,
+            "superseded_passes": 0
+          },
           "reports": 1,
           "unknowns": 0
         },
@@ -247,6 +280,17 @@
       "audit_verified": true,
       "before_opt_in": 403,
       "bound_grants": 117,
+      "cadence": {
+        "elapsed_seconds": 60,
+        "generation": 8,
+        "interval_seconds": 60,
+        "late_seconds": 0,
+        "manual_run": false,
+        "new_observations": 0,
+        "same_open_case": true,
+        "same_report": true,
+        "shutdown": "lifespan_complete"
+      },
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -279,6 +323,28 @@
           "failures": 0,
           "latest_referenced": true,
           "outstanding_adverse": 0,
+          "quality": {
+            "distinct_references": 1,
+            "last_evaluation": {
+              "reason": "reported",
+              "result": "pass"
+            },
+            "outcomes": {
+              "deferred": 0,
+              "fail": 0,
+              "pass": 2,
+              "unknown": 6
+            },
+            "pending_latest_pass": false,
+            "reasons": {
+              "maintenance": 0,
+              "missing": 6,
+              "reported": 2,
+              "stale": 0
+            },
+            "repeat_references": 1,
+            "superseded_passes": 0
+          },
           "reports": 1,
           "unknowns": 0
         },
@@ -327,21 +393,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 90441
+            "ready_ms": 97214
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 17868
+            "ready_ms": 19165
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 22070
+            "ready_ms": 22136
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 22970,
+        "recovered_ms": 22841,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -513,6 +579,17 @@
       "audit_verified": true,
       "before_opt_in": 403,
       "bound_grants": 207,
+      "cadence": {
+        "elapsed_seconds": 60,
+        "generation": 2,
+        "interval_seconds": 60,
+        "late_seconds": 0,
+        "manual_run": false,
+        "new_observations": 0,
+        "same_open_case": true,
+        "same_report": true,
+        "shutdown": "lifespan_complete"
+      },
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -545,6 +622,28 @@
           "failures": 0,
           "latest_referenced": true,
           "outstanding_adverse": 0,
+          "quality": {
+            "distinct_references": 1,
+            "last_evaluation": {
+              "reason": "reported",
+              "result": "unknown"
+            },
+            "outcomes": {
+              "deferred": 0,
+              "fail": 0,
+              "pass": 0,
+              "unknown": 2
+            },
+            "pending_latest_pass": false,
+            "reasons": {
+              "maintenance": 0,
+              "missing": 0,
+              "reported": 2,
+              "stale": 0
+            },
+            "repeat_references": 1,
+            "superseded_passes": 0
+          },
           "reports": 1,
           "unknowns": 1
         },
@@ -767,6 +866,17 @@
       "audit_verified": true,
       "before_opt_in": 403,
       "bound_grants": 156,
+      "cadence": {
+        "elapsed_seconds": 60,
+        "generation": 6,
+        "interval_seconds": 60,
+        "late_seconds": 0,
+        "manual_run": false,
+        "new_observations": 0,
+        "same_open_case": true,
+        "same_report": true,
+        "shutdown": "lifespan_complete"
+      },
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -799,6 +909,28 @@
           "failures": 1,
           "latest_referenced": true,
           "outstanding_adverse": 0,
+          "quality": {
+            "distinct_references": 1,
+            "last_evaluation": {
+              "reason": "reported",
+              "result": "fail"
+            },
+            "outcomes": {
+              "deferred": 0,
+              "fail": 2,
+              "pass": 0,
+              "unknown": 4
+            },
+            "pending_latest_pass": false,
+            "reasons": {
+              "maintenance": 0,
+              "missing": 4,
+              "reported": 2,
+              "stale": 0
+            },
+            "repeat_references": 1,
+            "superseded_passes": 0
+          },
           "reports": 1,
           "unknowns": 0
         },
@@ -879,7 +1011,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 10208,
+          "cutover_ms": 13538,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -890,9 +1022,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 34780,
+          "restart_ms": 40960,
           "scoped_reads": 2,
-          "withdrawn_ms": 40880
+          "withdrawn_ms": 37183
         }
       },
       "quarantine": {

@@ -142,6 +142,8 @@ The policy list is a reviewed local YAML artifact parsed with a SafeLoader subcl
 
 ## Actual producer compatibility
 
+The [restart check](services.md#recurring-review-after-restart) verifies two consecutive evaluations of the same completed report. The worker reads the approved tenant store. A new evaluation does not refresh the original observation time, contact a provider or close a case. Use the signed [combined review](signed-queue.md#verify-the-provider-grant-history) with `--quality` to separate missing evaluations, repeated evidence and distinct reports after withdrawal. The engineering runner starts disposable processes for this test and never enrolls a customer.
+
 The [four-provider regression](services.md#running-the-four-providers-separately) requires repeated scoped grants during collection. A changed deadline, stale confirmation or withdrawal blocks handoff. The disposable fixture writers and service restarts are confined to this drill. They never run as part of recurring assessment.
 
 The [native service suite](services.md) separately exercises six scheduled observations. It checks osquery against a single disposable file, accepts Kyverno OpenReports v1alpha1 Report and ClusterReport outputs, and excludes CycloneDX file references from package version checks. A file-only inventory still fails. The Gitleaks runner requires its isolated process to succeed before attaching a missing SARIF invocation status. An externally supplied SARIF file without completion evidence remains unknown. The assessment worker has no ability to run these executables.

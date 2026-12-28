@@ -35,11 +35,11 @@ def compare(cfg,binding,public,custodian,backup,expected,state,*,pending=False,l
     return result
 
 
-def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,receipt,audit_expected,*,grants=None):
+def review_chain(cfg,binding,public,custodian,backup,expected,state,auditor,receipt,audit_expected,*,grants=None,quality=False):
     """Match a drained signed queue and assessment history to one exact audit head."""
     if len({public,custodian,auditor})!=3:
         raise ValueError('distinct producer, custody and audit keys required')
-    history=checked_history(cfg,binding,receipt,Ed25519PublicKey.from_public_bytes(auditor),audit_expected)
+    history=checked_history(cfg,binding,receipt,Ed25519PublicKey.from_public_bytes(auditor),audit_expected,quality=quality)
     # The journal and ledger are read in separate transactions. Require the
     # verified ledger to remain at the same head when matching every receipt.
     bound=backup['body']['purpose']==DRAINED
@@ -65,6 +65,8 @@ def main():
         parser.add_argument(name,type=Path)
     parser.add_argument('--expected',required=True)
     parser.add_argument('--pending',action='store_true')
+    parser.add_argument('--quality',action='store_true',
+                        help='include evaluation reasons and repeat references at the signed audit head')
     parser.add_argument('--audit-public',type=Path)
     parser.add_argument('--audit-receipt',type=Path)
     parser.add_argument('--audit-expected')
@@ -78,6 +80,8 @@ def main():
     requested=any(value is not None for value in grant)
     if requested and not all(grant):
         parser.error('grant review needs all three grant inputs')
+    if args.quality and not combined:
+        parser.error('quality review requires the signed audit checkpoint')
     if combined and (args.pending or not all(audit)):
         parser.error('combined review requires a drained journal and all three audit inputs')
     try:
@@ -91,7 +95,7 @@ def main():
                     args.grant_expected)
         if combined:
             receipt=json.loads(read_file(args.audit_receipt,4096),object_pairs_hook=unique_keys)
-            result=review_chain(*inputs,read_file(args.audit_public,32),receipt,args.audit_expected,grants=grants)
+            result=review_chain(*inputs,read_file(args.audit_public,32),receipt,args.audit_expected,grants=grants,quality=args.quality)
         else:
             result=compare(*inputs,pending=args.pending,grants=grants)
     except (InvalidSignature,sqlite3.Error,OSError,ValueError,KeyError,TypeError,

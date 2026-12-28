@@ -258,6 +258,36 @@ def check_references(detection,frameworks,layers,catalog):
         tool_execution=False))
 
 
+def provider_quality(row, verdict):
+    """Reconcile the observed restart interval with independently replayed evaluations."""
+    timing = row['cadence']
+    require(type(timing) is dict)
+    generation = timing.get('generation')
+    elapsed = timing.get('elapsed_seconds')
+    # The original plan lasts 900 seconds. Each normal run adds 60 seconds.
+    # An initial explicit gap and one report arrival can both advance the schedule.
+    require(type(generation) is int and 2 <= generation <= 17
+            and type(elapsed) is int and 60 <= elapsed < 900)
+    exact(timing, dict(shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=elapsed,
+                       late_seconds=elapsed-60, generation=generation, same_report=True,
+                       same_open_case=True, manual_run=False, new_observations=0))
+    require(type(row.get('chain')) is dict and type(row['chain'].get('history')) is dict)
+    quality = row['chain']['history'].get('quality')
+    require(type(quality) is dict and type(quality.get('reasons')) is dict)
+    missing = quality['reasons'].get('missing')
+    require(type(missing) is int and int(verdict=='pass') <= missing <= generation-2)
+    reported = generation-missing
+    outcomes = dict.fromkeys(('pass','fail','unknown','deferred'), 0)
+    outcomes['unknown'] = missing
+    outcomes[verdict] += reported
+    expected = dict(distinct_references=1, repeat_references=reported-1,
+                    superseded_passes=0, pending_latest_pass=False, outcomes=outcomes,
+                    reasons=dict(missing=missing,reported=reported,stale=0,maintenance=0),
+                    last_evaluation=dict(result=verdict,reason='reported'))
+    exact(quality,expected)
+    return expected
+
+
 def check_providers(report):
     require(set(report)=={'scope','production','customer_acceptance','checks'})
     require(report['scope']=='isolated synthetic staging' and report['production']=='held' and
@@ -275,7 +305,7 @@ def check_providers(report):
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
-        require(set(row)=={'provider','drained_recovery','bound_grants','grant_rejections','chain','control','result','review_cases','audit_verified','scheduled',
+        require(set(row)=={'provider','cadence','drained_recovery','bound_grants','grant_rejections','chain','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
@@ -294,7 +324,7 @@ def check_providers(report):
         exact(row['chain'],dict(grant_bound=True,grant_history=dict(packets=1,matched_grants=row['bound_grants'],
               ordered=True,release='held'),matched_rows=1,acknowledged_rows=1,pending_sequence=None,
               release='held',customer_acceptance='pending',
-              history=dict(reports=1,failures=int(verdict=='fail'),unknowns=int(verdict=='unknown'),
+              history=dict(quality=provider_quality(row,verdict),reports=1,failures=int(verdict=='fail'),unknowns=int(verdict=='unknown'),
                            outstanding_adverse=0,latest_referenced=True)))
         queue=row['signed_queue']
         drained=['changed_duplicate','lost_database','invalidated_cursor','changed_identity']

@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged,ScopeChanged
 from scripts.receipt_review import reconcile
 from scripts.review_delivery import compare,review_chain
-from scripts import anchor,grant_history
+from scripts import anchor,grant_history,provider_cadence
 from scripts.signed_intake import deliver
 from scripts.publish_report import publish
 from scripts import queue_custody as custody
@@ -323,7 +323,7 @@ def exercise(lab,home,service,control,asset,expected):
     api(actor,'assessment-grant',status=403)
     expiry = now()+900
     plan = api('owner','assessment-plan',dict(bindings=[dict(control=control,asset=asset)],
-                                             interval_seconds=300,expires=expiry))
+                                             interval_seconds=provider_cadence.CADENCE,expires=expiry))
     enrollment = plan['enrollment']
     require(collector_end<expiry,'collector deadline')
     # Slow first launches can cross a scheduled evaluation. Exercise this
@@ -560,6 +560,7 @@ def exercise(lab,home,service,control,asset,expected):
         facts['initial_gap']=dict(result=gap['result'],reason=gap['reason'],
                                   same_case=True,new_evidence=True,state=cases[0]['state'])
     case_fault=interrupted_case(lab,api,actor,report,cases)
+    trial=provider_cadence.restart(lab,api,report,cases[0])
     api('owner','assessment-command',dict(enrollment=enrollment,command='revoke'))
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
@@ -625,8 +626,9 @@ def exercise(lab,home,service,control,asset,expected):
         else:
             raise RuntimeError('accepted missing or substituted grant history')
     restored=custody.recover(*inputs[:6],lab.root,grants=grants)
-    chain=review_chain(*inputs,grants=grants)
-    require(chain['grant_bound'] and chain==review_chain(*inputs[:6],restored,*inputs[7:],grants=grants),
+    cadence=provider_cadence.confirm(cfg,receipt['body']['head'],trial)
+    chain=review_chain(*inputs,grants=grants,quality=True)
+    require(chain['grant_bound'] and chain==review_chain(*inputs[:6],restored,*inputs[7:],grants=grants,quality=True),
             'post-withdrawal restore differs')
     require(chain['grant_history']['matched_grants']==grant_checks,'incomplete grant reconciliation')
     blocked=[]
@@ -646,12 +648,16 @@ def exercise(lab,home,service,control,asset,expected):
             blocked.append(label)
         else:
             raise RuntimeError('accepted a changed provider grant history')
-    require(chain['matched_rows']==1 and chain['history']==dict(reports=1,
+    quality=chain['history']['quality']
+    require(quality['distinct_references']==1 and quality['repeat_references']>=1
+            and sum(quality['outcomes'].values())==cadence['generation'],
+            'recurring assessment was not reconciled')
+    require(chain['matched_rows']==1 and chain['history']==dict(quality=quality,reports=1,
             failures=int(expected=='fail'),unknowns=int(expected=='unknown'),
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     scope_fault=interrupted_scope(lab,api,actor,report)
-    return dict(provider=facts,drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
+    return dict(provider=facts,cadence=cadence,drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
                 bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
