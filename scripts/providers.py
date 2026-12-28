@@ -26,7 +26,8 @@ import httpx
 from cyberengine import response_binding as rb
 from cyberengine.relay import relay,confirm,response_data
 from cyberengine.reports import POLICIES,project
-from cyberengine.stage import issue
+from cyberengine.private_files import read_file
+from cyberengine.stage import issue,write_private
 from cyberengine.store import now,recover,snapshot,verify
 from cyberengine.types import Observation
 from cyberengine.assessment import cycle
@@ -255,6 +256,14 @@ def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end,
     return result,len(tags)
 
 
+def sign_export(path,expected,signer):
+    """Bind direct delivery and the queue to the same prechecked private snapshot."""
+    snapshot=read_file(path,4194304)
+    require(snapshot==expected,'provider export changed before signing')
+    packet=canonical(json.loads(snapshot)|dict(sequence=1,previous=GENESIS)).encode()
+    return signer.sign(snapshot),packet,signer.sign(packet)
+
+
 def stage_export(lab,binding,token,pin,inbox,state,packet,signature):
     """Interrupt the last publisher grant, before handing a native export to the relay."""
     raw,proof=lab.root/'producer.json',lab.root/'producer.sig'
@@ -341,8 +350,12 @@ def exercise(lab,home,service,control,asset,expected):
     token = lab.root/'source.token'
     export = lab.root/'report.json'
     token.write_text(tokens[actor])
-    export.write_text(json.dumps(dict(tenant='harbor',enrollment=enrollment,asset=asset,control=control,
-                                      observed_at=stamp,report=raw)))
+    if control=='restore-report':
+        require(set(raw)=={'kind','apiVersion','metadata'} and set(raw['metadata'])=={'creationTimestamp'}
+                and report['result']=='unknown','unexpected restore export')
+    completed=canonical(dict(tenant='harbor',enrollment=enrollment,asset=asset,control=control,
+                             observed_at=stamp,report=raw)).encode()
+    write_private(export,completed)
 
     def forward(plan_id=enrollment,*,signed=False):
         with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
@@ -363,9 +376,8 @@ def exercise(lab,home,service,control,asset,expected):
     pin=lab.root/'pin'
     pin.write_bytes(signer.public_key().public_bytes_raw())
     export_signature=lab.root/'export.sig'
-    export_signature.write_bytes(signer.sign(export.read_bytes()))
-    packet=canonical(json.loads(export.read_bytes())|dict(sequence=1,previous=GENESIS)).encode()
-    signature=signer.sign(packet)
+    direct,packet,signature=sign_export(export,completed,signer)
+    write_private(export_signature,direct)
     producer=custody.attest(binding,signer,[(packet,signature)])
     observer=Ed25519PrivateKey.generate()
     observer_public=observer.public_key().public_bytes_raw()

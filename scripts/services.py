@@ -8,15 +8,30 @@ import tempfile
 from cyberengine.stage import issue
 from cyberengine.collect import normalize
 from cyberengine.store import now
-from scripts.sources import assess, scrape
-from scripts.delivery import deliver
-from scripts.inventory_service import migrate, inventory
 from scripts.sensors import offline
 from scripts.lab import Lab, require
 from scripts.rotation import start_issuer
 
 
+def bootstrap_secrets(lab):
+    """Allow a cold raft initialization to finish. Never replay an ambiguous write."""
+    def allow_init(request):
+        if request.method=='PUT' and request.url==lab.bao+'/v1/sys/init':
+            limits=request.extensions['timeout']
+            request.extensions['timeout']=limits | dict(read=45.0)
+
+    hooks=lab.client.event_hooks['request']
+    hooks.append(allow_init)
+    try:
+        return lab.secrets()
+    finally:
+        hooks.remove(allow_init)
+
+
 def exercise(lab):
+    from scripts.sources import assess, scrape
+    from scripts.delivery import deliver
+    from scripts.inventory_service import migrate, inventory
     lab.infrastructure()
     # Catch startup failures before expensive inventory migrations. The identity
     # handoff checks all three again after migration, before processing records.
@@ -26,7 +41,7 @@ def exercise(lab):
     migrate(lab)
     site = inventory(lab)
     lab.stop('netbox')
-    collector, _ = start_issuer(lab, lab.secrets())
+    collector, _ = start_issuer(lab, bootstrap_secrets(lab))
     lab.engine()
     tokens = {('harbor','gateway'):collector}
 

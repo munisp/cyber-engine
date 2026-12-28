@@ -454,14 +454,21 @@ class PreflightTests(unittest.TestCase):
                 (path+[section,key],bad) for key,count in counts.items()
                 for bad in (None,True,count-1,count+1,float(count))])
 
+    def test_velero_failure_is_a_separate_control_on_both_sides_of_restart(self):
+        path=['checks','velero','provider','failure_control']
+        self.assert_evidence_rejected('providers',[(path,None),
+            (['checks','velero','result'],'fail'),(path+['phase'],'Completed'),
+            (path+['result'],'unknown')]+[(path+[side],bad)
+                for side in ('before_restart','after_restart') for bad in (None,True,0,2,1.0)])
+
     def test_velero_cannot_shorten_the_bound_grant_trail(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['velero']
-        row['bound_grants']=206
+        row['bound_grants']=208
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
-            item['grant_history']['matched_grants']=206
+            item['grant_history']['matched_grants']=208
         self.data[path]=json.dumps(report).encode()
         self.seal()
         with self.assertRaises(ValueError):

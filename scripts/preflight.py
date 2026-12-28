@@ -308,7 +308,8 @@ def check_providers(report):
     # minute windows, each limited to 600 requests by the staging API.
     # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
     # seals and a scope control, ten paired fences and six restart grants.
-    minimum = {'misp':174,'opencti':117,'wazuh':156,'velero':207}
+    # Two additional grants bracket the initializer's control status write.
+    minimum = {'misp':174,'opencti':117,'wazuh':156,'velero':209}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -441,7 +442,8 @@ def check_providers(report):
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
-                           'workloads','isolation','backup','receipts'})
+                           'workloads','isolation','backup','receipts','failure_control'})
+    exact(restore['failure_control'],dict(phase='Failed',result='fail',before_restart=1,after_restart=1))
     exact(restore['receipts'],dict(sealed=2,fresh_process_reads=3,closing_checks=5,
                                     cli_reads_checked=14,config_replacements_rejected=1,
                                     swapped_namespace=1,swapped_reader=1,independent_custody=False))

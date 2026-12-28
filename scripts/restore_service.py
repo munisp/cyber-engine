@@ -16,6 +16,8 @@ from legacy.defense import unique_keys
 from hashlib import sha256
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from cyberengine import exports
+from cyberengine.reports import timestamp
 from cyberengine.relay import read_file
 from cyberengine.store import digest
 from scripts import restore_pins
@@ -67,9 +69,11 @@ def verify_backup(raw,pin,namespace):
     verify_metadata(raw,pin,namespace,'backup')
 
 
-def paired_read(namespace,pin,backup_pin,fetch,read,authorized,*,confirm):
+def paired_read(namespace,pin,backup_pin,fetch,read,authorized,*,confirm,failure_control=False):
     """Bracket both Restore observations with authorized, revision-pinned Backup reads."""
     validate_pin(pin,namespace,'restore')
+    require(type(failure_control) is bool and (not failure_control or namespace=='control'),
+            'failure fixture scope')
     validate_pin(backup_pin,namespace,'backup')
     require(pin['uid']!=backup_pin['uid'],'shared resource identity')
     def checked(operation):
@@ -78,7 +82,8 @@ def paired_read(namespace,pin,backup_pin,fetch,read,authorized,*,confirm):
         authorized()
         return value
     verify_backup(checked(fetch),backup_pin,namespace)
-    result=pending(checked(read),pin,namespace)
+    project=failed_control if failure_control else pending
+    result=project(checked(read),pin,namespace)
     verify_backup(checked(fetch),backup_pin,namespace)
     verify_metadata(checked(confirm),pin,namespace,'restore')
     verify_backup(checked(fetch),backup_pin,namespace)
@@ -113,8 +118,8 @@ def reject_changed(record,pin,expected,reason):
         raise RuntimeError('changed restore accepted')
 
 
-def pending(record,pin,namespace='default'):
-    """Project only an unchanged, unreported fixture. Never follow a reused name."""
+def bound_restore(record,pin,namespace):
+    """Never follow a reused name or a changed reference."""
     meta=record['metadata']
     validate_pin(pin,namespace,'restore')
     require(meta['uid']==pin['uid'],'restore UID changed')
@@ -123,8 +128,29 @@ def pending(record,pin,namespace='default'):
     require(record['kind']=='Restore' and record['apiVersion']=='velero.io/v1' and
             meta['name']=='review' and meta['namespace']==namespace and
             record['spec']['backupName']==BACKUP and meta.get('deletionTimestamp') is None,'restore binding')
-    require(record.get('status',{})=={},'expected unreported status')
     return dict(kind='Restore',apiVersion='velero.io/v1',metadata=dict(creationTimestamp=meta['creationTimestamp']))
+
+
+def pending(record,pin,namespace='default'):
+    result=bound_restore(record,pin,namespace)
+    require(record.get('status',{})=={},'expected unreported status')
+    return result
+
+
+def failed_control(record,pin,namespace):
+    """Return only a local verdict and time. The control cannot supply a report body."""
+    require(namespace=='control','failure fixture scope')
+    result=bound_restore(record,pin,namespace)
+    status=record.get('status')
+    created=pin['creationTimestamp']
+    require(type(status) is dict and status.get('phase')=='Failed' and
+            type(status.get('errors')) is int and status['errors']==1 and
+            status.get('startTimestamp')==status.get('completionTimestamp')==created and
+            status.get('failureReason')=='synthetic control detail','unexpected failure fixture')
+    result['status']={k:status[k] for k in ('phase','errors','startTimestamp','completionTimestamp')}
+    verdict=exports.restore(result,timestamp)
+    require(verdict==('fail',timestamp(created)),'failure projection changed')
+    return verdict
 
 
 def reader_identity(ca,certificate,config,key):
@@ -218,6 +244,26 @@ def observe(lab,home,authorized):
             owner.post(base_path,json=backup|dict(metadata=dict(name='other'))).raise_for_status()
             pins[namespace]=owner.post(collection,json=restore).raise_for_status().json()['metadata']
             owner.post(collection,json=restore|dict(metadata=dict(name='other'))).raise_for_status()
+        # Seed the negative control once, before sealing either reader's pins.
+        crd,=[obj for obj in crds['items'] if obj['spec']['names']['kind']=='Restore']
+        version,=[v for v in crd['spec']['versions'] if v['name']=='v1']
+        target=path.format('control')+'/review'
+        if 'status' in (version.get('subresources') or {}):
+            target+='/status'
+        initial=pins['control']
+        created=initial['creationTimestamp']
+        failure=dict(phase='Failed',errors=1,failureReason='synthetic control detail',
+                     startTimestamp=created,completionTimestamp=created)
+        authorized()
+        seeded=owner.patch(target,json=dict(metadata=dict(resourceVersion=initial['resourceVersion']),
+                           status=failure),headers={'Content-Type':'application/merge-patch+json'}
+                           ).raise_for_status().json()
+        authorized()
+        pins['control']=seeded['metadata']
+        require(pins['control']['uid']==initial['uid'] and pins['control']['creationTimestamp']==created
+                and pins['control']['resourceVersion']!=initial['resourceVersion'],'control status revision')
+        expected_failure=failed_control(seeded,pins['control'],'control')
+        failure_reads=[]
         require(pins['default']['uid']!=pins['control']['uid'],'shared restore identity')
         require(backup_pins['default']['uid']!=backup_pins['control']['uid'],'shared backup identity')
         counts=Counter()
@@ -304,11 +350,14 @@ def observe(lab,home,authorized):
                 observations.append(ns)
                 return raw
             result=paired_read(namespace,pins[namespace],backup_pins[namespace],backup_metadata,read,
-                               authorized,confirm=confirm)
+                               authorized,confirm=confirm,failure_control=namespace=='control')
             require(observations==[namespace]*3,'incomplete backup observations')
             lineage['metadata_reads']+=len(observations)
             check_receipt(namespace)
             recovery['closing_checks']+=1
+            if namespace=='control':
+                require(result==expected_failure,'control status changed')
+                failure_reads.append(counts['restarts'])
             lineage['verified_pairs']+=1
             counts['scoped_reads']+=1
             counts['closing_metadata_checks']+=1
@@ -362,10 +411,11 @@ def observe(lab,home,authorized):
         def reject_backup(expected,reason):
             authorized()
             verify_backup(fetch('control'),expected,'control')
-            require(pending(read('control'),pins['control'],'control')==original['control'],
+            require(failed_control(read('control'),pins['control'],'control')==original['control'],
                     'control restore changed with backup')
             try:
-                paired_read('control',pins['control'],backup_pins['control'],fetch,read,authorized,confirm=confirm)
+                paired_read('control',pins['control'],backup_pins['control'],fetch,read,authorized,
+                            confirm=confirm,failure_control=True)
             except RuntimeError as exc:
                 require(str(exc)==reason,'unexpected backup rejection')
             else:
@@ -379,7 +429,7 @@ def observe(lab,home,authorized):
         def change_during_read(namespace):
             # Only the initializer can change the disposable control object.
             record=read(namespace)
-            require(namespace=='control' and pending(record,pins[namespace],namespace)==original[namespace],
+            require(namespace=='control' and failed_control(record,pins[namespace],namespace)==original[namespace],
                     'unexpected control before revision')
             authorized()
             response=owner.patch(resource,json=patch,headers={'Content-Type':'application/merge-patch+json'})
@@ -387,7 +437,8 @@ def observe(lab,home,authorized):
             return record
 
         try:
-            paired_read('control',pins['control'],ref,fetch,change_during_read,authorized,confirm=confirm)
+            paired_read('control',pins['control'],ref,fetch,change_during_read,authorized,
+                        confirm=confirm,failure_control=True)
         except RuntimeError as exc:
             require(len(revisions)==1 and str(exc)=='backup revision changed','expected late revision rejection')
         else:
@@ -420,7 +471,8 @@ def observe(lab,home,authorized):
                 authorized()
                 return confirm(namespace)
             try:
-                paired_read('control',expected,new_backup,fetch,read,authorized,confirm=during_confirmation)
+                paired_read('control',expected,new_backup,fetch,read,authorized,confirm=during_confirmation,
+                            failure_control=expected['uid']==pin['uid'])
             except httpx.HTTPStatusError as exc:
                 require(reason=='withdrawn' and exc.response.status_code==403 and
                         exc.request.url.path==target and exc.request.method=='GET',
@@ -523,7 +575,10 @@ def observe(lab,home,authorized):
         owner.delete(role_path.format('default')+'rolebindings/reader').raise_for_status()
         withdrawn('default',pins['default'],backup_pins['default'])
         authorized()
-        return result,dict(phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
+        require(failure_reads==[0,1] and 'status' not in result,'control isolation')
+        return result,dict(failure_control=dict(phase='Failed',result=expected_failure[0],
+                           before_restart=failure_reads.count(0),after_restart=failure_reads.count(1)),
+                           phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,
                            receipts=dict(independent_custody=False,**recovery),
                            backup=dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,

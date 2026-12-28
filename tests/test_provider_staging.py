@@ -10,6 +10,40 @@ from scripts.provision import fetch
 from scripts.provision_providers import unpack
 
 
+class OpenBaoInitializationTests(unittest.TestCase):
+    def test_first_write_has_a_bounded_read_window_and_no_retry(self):
+        import httpx
+        from types import SimpleNamespace
+        from scripts.services import bootstrap_secrets
+        client=self.enterContext(httpx.Client(timeout=10,trust_env=False))
+        base='https://127.0.0.1:8443'
+        calls=[]
+        def limits(method,url):
+            request=client.build_request(method,url)
+            for hook in client.event_hooks['request']:
+                hook(request)
+            return request.extensions['timeout']
+        normal=client.timeout.as_dict()
+        def observe():
+            calls.append(1)
+            target=base+'/v1/sys/init'
+            self.assertEqual(limits('PUT',target),normal|dict(read=45.0))
+            for method,url in [('GET',target),('PUT',base+'/v1/sys/unseal'),
+                               ('PUT','https://127.0.0.1:8444/v1/sys/init')]:
+                self.assertEqual(limits(method,url),normal)
+            if len(calls)==1:
+                raise httpx.ReadTimeout('uncertain initialization')
+            return 'synthetic'
+        lab=SimpleNamespace(bao=base,client=client,secrets=observe)
+        with self.assertRaises(httpx.ReadTimeout):
+            bootstrap_secrets(lab)
+        self.assertEqual(calls,[1])
+        self.assertEqual(client.event_hooks['request'],[])
+        self.assertEqual(bootstrap_secrets(lab),'synthetic')
+        self.assertEqual(client.event_hooks['request'],[])
+        self.assertEqual(client.timeout.as_dict(),normal)
+
+
 class PreparationTests(unittest.TestCase):
     def test_sources_and_python_locks(self):
         rows = json.loads(Path('ops/providers.lock.json').read_text())
@@ -120,6 +154,79 @@ class PinnedRestoreTests(unittest.TestCase):
         self.backup=self.pin|dict(name='synthetic-backup',uid='00000000-0000-4000-8000-000000000003')
         self.document=dict(apiVersion='meta.k8s.io/v1',kind='PartialObjectMetadata',
                            metadata=self.backup|dict(annotations={'private':'excluded'}))
+
+    def failure_fixture(self):
+        self.pin['namespace']='control'
+        self.prepare_backup()
+        created=self.pin['creationTimestamp']
+        self.record['metadata']['namespace']='control'
+        self.record['status']=dict(phase='Failed',errors=1,startTimestamp=created,
+                                   completionTimestamp=created,failureReason='synthetic control detail')
+
+    def test_failure_control_uses_only_minimal_status_and_returns_no_report(self):
+        from scripts.restore_service import paired_read,pending
+        from cyberengine.reports import timestamp
+        from cyberengine import exports
+        from unittest.mock import patch
+        self.failure_fixture()
+        self.record['status']['warnings']=2
+        created=self.pin['creationTimestamp']
+        grants=[]
+        with patch.object(exports,'restore',wraps=exports.restore) as classify:
+            outcome=paired_read('control',self.pin,self.backup,lambda ns:json.dumps(self.document),
+                                lambda ns:self.record,lambda:grants.append(1),failure_control=True,
+                                confirm=lambda ns:json.dumps(self.document|dict(metadata=self.pin)))
+        self.assertEqual(len(grants),10)
+        self.assertEqual(outcome,('fail',timestamp(created)))
+        classify.assert_called_once_with(dict(kind='Restore',apiVersion='velero.io/v1',
+            metadata=dict(creationTimestamp=created),status=dict(phase='Failed',errors=1,
+            startTimestamp=created,completionTimestamp=created)),timestamp)
+        with self.assertRaisesRegex(RuntimeError,'unreported'):
+            pending(self.record,self.pin,'control')
+
+    def test_failure_control_cannot_select_the_assessed_namespace(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        for option in (True,1,'control'):
+            with self.assertRaisesRegex(RuntimeError,'fixture scope'):
+                paired_read('default',self.pin,self.backup,self.fail,self.fail,self.fail,
+                            confirm=self.fail,failure_control=option)
+
+    def test_failure_control_requires_exact_fixture_and_original_binding(self):
+        from scripts.restore_service import failed_control
+        self.failure_fixture()
+        status=self.record['status']
+        def reject(**change):
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                failed_control(self.record|change,self.pin,'control')
+        for key in status:
+            reject(status={k:v for k,v in status.items() if k!=key})
+        for bad in (True,1.0,0,2,'1'):
+            reject(status=status|dict(errors=bad))
+        for change in (dict(phase='Completed'),dict(failureReason='unrelated'),
+                       dict(startTimestamp='earlier'),dict(completionTimestamp='later')):
+            reject(status=status|change)
+        reject(status=None)
+        reject(spec=dict(backupName='other'))
+        for change in (dict(namespace='default'),dict(resourceVersion='124'),dict(deletionTimestamp='now')):
+            reject(metadata=self.pin|change)
+
+    def test_failure_control_cannot_skip_revocation_or_closing_checks(self):
+        from scripts.restore_service import paired_read
+        self.failure_fixture()
+        for revoke in (True,False):
+            grants=[]
+            def authorize():
+                grants.append(1)
+                if revoke and len(grants)==10:
+                    raise PermissionError
+            def confirm(ns):
+                return json.dumps(self.document|dict(metadata=self.pin if revoke else
+                                                     self.pin|dict(resourceVersion='124')))
+            with self.assertRaises(PermissionError if revoke else RuntimeError):
+                paired_read('control',self.pin,self.backup,lambda ns:json.dumps(self.document),
+                            lambda ns:self.record,authorize,confirm=confirm,failure_control=True)
+            self.assertEqual(len(grants),10 if revoke else 8)
 
     def test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result(self):
         from scripts.restore_service import paired_read
@@ -578,6 +685,42 @@ class ProviderScope(unittest.TestCase):
         self.observe = lambda *args: 'discard'
         with self.assertRaisesRegex(RuntimeError,'did not recheck'):
             self.collect()
+
+
+class ExportSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        from cyberengine.stage import write_private
+        from cyberengine.store import canonical
+        self.path=Path(self.enterContext(tempfile.TemporaryDirectory()))/'export'
+        self.body=dict(tenant='harbor',control='restore-report',asset='backup',enrollment='a'*64,
+                       observed_at=100,report={'kind':'Restore'})
+        self.expected=canonical(self.body).encode()
+        write_private(self.path,self.expected)
+
+    def test_both_signatures_bind_the_same_snapshot_even_if_file_changes(self):
+        from scripts.providers import sign_export,GENESIS
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        key=Ed25519PrivateKey.generate()
+        path=self.path
+        class RotateDuringSigning:
+            def sign(self,data):
+                path.write_bytes(b'{}')
+                return key.sign(data)
+        direct,packet,signature=sign_export(path,self.expected,RotateDuringSigning())
+        key.public_key().verify(direct,self.expected)
+        key.public_key().verify(signature,packet)
+        self.assertEqual(json.loads(packet),self.body|dict(sequence=1,previous=GENESIS))
+
+    def test_export_drift_stops_before_either_signature(self):
+        from scripts.providers import sign_export
+        from unittest.mock import Mock
+        signer=Mock()
+        for raw in [self.expected+b' ',self.expected.replace(b'harbor',b'summit'),
+                    self.expected.replace(b'Restore',b'Changed')]:
+            self.path.write_bytes(raw)
+            with self.assertRaisesRegex(RuntimeError,'export changed'):
+                sign_export(self.path,self.expected,signer)
+        signer.sign.assert_not_called()
 
 
 class CollectorContract(unittest.TestCase):

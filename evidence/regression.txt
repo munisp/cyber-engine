@@ -417,6 +417,7 @@ test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_velero_cannot_shorten_the_bound_grant_trail (tests.test_hold.PreflightTests.test_velero_cannot_shorten_the_bound_grant_trail) ... ok
+test_velero_failure_is_a_separate_control_on_both_sides_of_restart (tests.test_hold.PreflightTests.test_velero_failure_is_a_separate_control_on_both_sides_of_restart) ... ok
 test_velero_recovery_requires_both_signed_pairs_and_fresh_process_checks (tests.test_hold.PreflightTests.test_velero_recovery_requires_both_signed_pairs_and_fresh_process_checks) ... ok
 test_velero_requires_backup_only_denial_and_reader_file_evidence (tests.test_hold.PreflightTests.test_velero_requires_backup_only_denial_and_reader_file_evidence) ... ok
 test_velero_requires_paired_metadata_and_scope_checks (tests.test_hold.PreflightTests.test_velero_requires_paired_metadata_and_scope_checks) ... ok
@@ -541,11 +542,18 @@ test_contradictions_and_bad_values (tests.test_posture.Projection.test_contradic
 test_eight_sanitized_extracts (tests.test_posture.Projection.test_eight_sanitized_extracts) ... ok
 test_audit_lab_requires_exactly_four_pinned_inputs (tests.test_provider_staging.AuditPreparationTests.test_audit_lab_requires_exactly_four_pinned_inputs) ... ok
 test_published_header_scope_and_format (tests.test_provider_staging.CollectorContract.test_published_header_scope_and_format) ... ok
+test_both_signatures_bind_the_same_snapshot_even_if_file_changes (tests.test_provider_staging.ExportSnapshotTests.test_both_signatures_bind_the_same_snapshot_even_if_file_changes) ... ok
+test_export_drift_stops_before_either_signature (tests.test_provider_staging.ExportSnapshotTests.test_export_drift_stops_before_either_signature) ... ok
+test_first_write_has_a_bounded_read_window_and_no_retry (tests.test_provider_staging.OpenBaoInitializationTests.test_first_write_has_a_bounded_read_window_and_no_retry) ... ok
 test_authorization_loss_stops_before_next_provider_operation (tests.test_provider_staging.PinnedRestoreTests.test_authorization_loss_stops_before_next_provider_operation) ... ok
 test_backup_identity_scope_and_revision_are_required (tests.test_provider_staging.PinnedRestoreTests.test_backup_identity_scope_and_revision_are_required) ... ok
 test_bad_pins_stop_before_either_provider_read (tests.test_provider_staging.PinnedRestoreTests.test_bad_pins_stop_before_either_provider_read) ... ok
 test_changed_backup_during_cli_read_discards_projection (tests.test_provider_staging.PinnedRestoreTests.test_changed_backup_during_cli_read_discards_projection) ... ok
 test_closing_read_never_falls_back_to_cached_cli_payload (tests.test_provider_staging.PinnedRestoreTests.test_closing_read_never_falls_back_to_cached_cli_payload) ... ok
+test_failure_control_cannot_select_the_assessed_namespace (tests.test_provider_staging.PinnedRestoreTests.test_failure_control_cannot_select_the_assessed_namespace) ... ok
+test_failure_control_cannot_skip_revocation_or_closing_checks (tests.test_provider_staging.PinnedRestoreTests.test_failure_control_cannot_skip_revocation_or_closing_checks) ... ok
+test_failure_control_requires_exact_fixture_and_original_binding (tests.test_provider_staging.PinnedRestoreTests.test_failure_control_requires_exact_fixture_and_original_binding) ... ok
+test_failure_control_uses_only_minimal_status_and_returns_no_report (tests.test_provider_staging.PinnedRestoreTests.test_failure_control_uses_only_minimal_status_and_returns_no_report) ... ok
 test_final_backup_rechecks_identity_after_successful_confirmation (tests.test_provider_staging.PinnedRestoreTests.test_final_backup_rechecks_identity_after_successful_confirmation) ... ok
 test_full_object_cannot_substitute_for_last_backup_metadata (tests.test_provider_staging.PinnedRestoreTests.test_full_object_cannot_substitute_for_last_backup_metadata) ... ok
 test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result (tests.test_provider_staging.PinnedRestoreTests.test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result) ... ok
@@ -832,6 +840,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 832 tests in 260.517s
+Ran 840 tests in 226.296s
 
 OK
