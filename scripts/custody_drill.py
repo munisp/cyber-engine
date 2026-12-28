@@ -411,11 +411,16 @@ def exercise(lab):
         records=custody.confirm(cfg,feed.binding,feed.public,feed.second,*archive)
         audit_key=Ed25519PrivateKey.generate()
         receipt=seal(cfg,feed.tenant,audit_key)
-        history=checked_history(cfg,feed.binding,receipt,audit_key.public_key(),digest(receipt))
+        history=checked_history(cfg,feed.binding,receipt,audit_key.public_key(),digest(receipt),quality=True)
+        quality=history.pop('quality')
+        require(quality['outcomes']['fail']==feed.drain['failures'] and
+                quality['outcomes']['unknown']==feed.drain['unknowns']+quality['reasons']['missing'] and
+                quality['last_evaluation']==dict(result='pass',reason='reported'),
+                'unexpected scheduled outcomes after withdrawal')
         require(history==dict(reports=len(records),failures=feed.drain['failures'],
                 unknowns=feed.drain['unknowns'],outstanding_adverse=0,latest_referenced=True),
                 'assessment replay after withdrawal')
-        stats[feed.tenant]=dict(history=history,restored_next=cursors[i],ordered_rows=feed.check_history(),
+        stats[feed.tenant]=dict(history=history,quality=quality,restored_next=cursors[i],ordered_rows=feed.check_history(),
             interruption=feed.recovery,assessments=feed.drain,publication=feed.publication,
             offline_review=review_after_withdrawal(cfg,feed,feeds[1-i],archive),
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,

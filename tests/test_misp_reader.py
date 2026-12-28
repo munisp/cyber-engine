@@ -57,6 +57,55 @@ class MispReaderTests(unittest.TestCase):
             with self.subTest(changed=changed),self.assertRaises(RuntimeError):
                 event_binding(event|changed,101,uid)
 
+    def source(self):
+        org,eid,uid=[str(uuid4()) for _ in range(3)]
+        attr=dict(uuid=uid,id='10',event_id='7',timestamp='125',value='sample',to_ids=False,
+                  deleted=False,type='text',category='Other',comment='',object_id='0',distribution='5')
+        owner=dict(id='101',uuid=org)
+        row=dict(id='7',uuid=eid,org_id='101',orgc_id='101',Org=owner,Orgc=owner,
+                 timestamp='126',distribution='0',Attribute=[attr])
+        return row,(101,org,eid,uid,'sample')
+
+    def test_one_private_attribute_with_original_organization_and_creator(self):
+        from scripts.misp_core import event_revision
+        event,args=self.source()
+        attr=event['Attribute'][0]
+        pin=event_revision(event,*args)
+        self.assertEqual((pin.event_time,pin.row_time,pin.row_id),('126','125','10'))
+        for patch in (dict(Org=event['Org']|dict(uuid=str(uuid4()))),
+                      dict(Orgc=event['Orgc']|dict(id='102')),dict(timestamp='0126'),
+                      dict(Attribute=[]),dict(Attribute=[attr,attr]),dict(Attribute=[attr|dict(value='other')])):
+            with self.subTest(field=list(patch)),self.assertRaises(RuntimeError):
+                event_revision(event|patch,*args)
+
+    def test_same_uuid_does_not_authorize_a_new_revision_or_reallocated_row(self):
+        from scripts.misp_core import event_revision, check_revision, RevisionChanged
+        event,args=self.source()
+        attr=event['Attribute'][0]
+        pin=event_revision(event,*args)
+        check_revision(event_revision(event,*args),pin)
+        for patch in (dict(timestamp='127'),dict(Attribute=[attr|dict(timestamp='124')]),
+                      dict(Attribute=[attr|dict(id='1010')]),dict(Attribute=[attr|dict(distribution='0')])):
+            with self.subTest(field=list(patch)),self.assertRaises(RevisionChanged):
+                check_revision(event_revision(event|patch,*args),pin)
+
+    def test_direct_read_must_match_event_member_even_with_identical_projection(self):
+        from scripts.misp_core import event_revision, attribute_revision, check_revision, RevisionChanged
+        event,args=self.source()
+        item=event['Attribute'][0]
+        pin=event_revision(event,*args)
+        def read(attr):
+            return attribute_revision(attr,*args[-2:],pin.event_id,pin.event_time)
+        check_revision(read(item),pin)
+        for patch in (dict(id='0'),dict(id='010'),dict(timestamp='0'),dict(timestamp='125.0'),
+                      dict(object_id='2'),dict(distribution='1'),dict(event_id='8')):
+            with self.subTest(field=list(patch)),self.assertRaises(RuntimeError):
+                read(item|patch)
+        changed=item|dict(id='11')
+        self.assertEqual(private_attribute(changed,*args[-2:],'7'),private_attribute(item,*args[-2:],'7'))
+        with self.assertRaises(RevisionChanged):
+            check_revision(read(changed),pin)
+
     def test_expiry_and_generic_errors_cannot_count_as_revocation(self):
         from scripts.misp_core import retired
         from time import time

@@ -12,7 +12,7 @@ def require(condition):
         raise ValueError('inconsistent assessment history or scope')
 
 
-def review(cfg,binding,anchor):
+def review(cfg,binding,anchor,*,quality=False):
     """Count consumed and outstanding evidence, even after withdrawal. Never issue a grant."""
     tenant,enrollment,control,asset=binding
     require(cfg.get('mode')=='isolated' and type(anchor) is str and len(anchor)==64)
@@ -49,19 +49,24 @@ def review(cfg,binding,anchor):
                     require(generation==number)
                     yield 'evaluation',(at,item)
             require(not runs and generation==plan['generation'])
-        return replay(timeline(),policy['max_age'])
+        return replay(timeline(),policy['max_age'],quality=quality)
 
 
-def replay(events,max_age):
+def replay(events,max_age,*,quality=False):
     """Independent FIFO comparison. Intermediate passes may be superseded."""
     waiting=deque()
     consumed=Counter()
-    total=0
+    total=distinct=repeated=superseded=0
+    outcomes=dict.fromkeys(('pass','fail','unknown','deferred'),0)
+    reasons=dict.fromkeys(('reported','stale','maintenance','missing'),0)
+    final=None
     latest=last=None
     for kind,value in events:
         if kind=='report':
             require(value['result'] in ('pass','fail','unknown'))
             require(latest is None or value['observed_at']>latest['observed_at'])
+            if latest is not None and latest is not last and latest['result']=='pass':
+                superseded+=1
             latest=value
             total+=1
             if latest['result']!='pass':
@@ -69,7 +74,12 @@ def replay(events,max_age):
             continue
         require(kind=='evaluation')
         at,item=value
-        if item['reason'] in ('maintenance','missing'):
+        result,reason=item['result'],item['reason']
+        require(result in outcomes and reason in reasons)
+        outcomes[result]+=1
+        reasons[reason]+=1
+        final=dict(result=result,reason=reason)
+        if reason in ('maintenance','missing'):
             require('report_ref' not in item and item['observed_at'] is None)
             if item['reason']=='maintenance':
                 require(item['result']=='deferred')
@@ -84,6 +94,20 @@ def replay(events,max_age):
                 and item['reason']==('reported' if fresh else 'stale'))
         if waiting:
             consumed[waiting.popleft()['result']]+=1
+        # FIFO and strictly increasing report times mean only the previous
+        # reference can repeat. Deferred evaluations leave it in place.
+        if last is expected:
+            repeated+=1
+        else:
+            distinct+=1
         last=expected
-    return dict(reports=total,failures=consumed['fail'],unknowns=consumed['unknown'],
+    summary=dict(reports=total,failures=consumed['fail'],unknowns=consumed['unknown'],
                 outstanding_adverse=len(waiting),latest_referenced=latest is not None and last is latest)
+    if quality:
+        pending=latest is not None and latest is not last and latest['result']=='pass'
+        require(total==distinct+len(waiting)+superseded+int(pending))
+        require(distinct+repeated==reasons['reported']+reasons['stale'])
+        summary['quality']=dict(distinct_references=distinct,repeat_references=repeated,
+                                superseded_passes=superseded,pending_latest_pass=pending,
+                                outcomes=outcomes,reasons=reasons,last_evaluation=final)
+    return summary

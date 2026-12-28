@@ -98,7 +98,7 @@
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
-        1,
+        3,
         1
       ]
     ],
@@ -131,51 +131,15 @@
     "withdrawal_observations": {
       "after": [
         [
-          2,
+          1,
           "denied"
         ],
         [
-          3,
+          1,
           "denied"
         ],
         [
-          3,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          3,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          3,
-          "denied"
-        ],
-        [
-          3,
-          "denied"
-        ],
-        [
-          3,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          3,
+          1,
           "denied"
         ],
         [
@@ -184,25 +148,65 @@
         ],
         [
           1,
+          "denied"
+        ],
+        [
+          1,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          3,
           "denied"
         ]
       ],
       "before": [
         [
+          1,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
           3,
           "visible"
         ],
         [
           2,
           "visible"
-        ],
-        [
-          1,
-          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 10513
+    "write_recovery_ms": 11402
   },
   "keycloak": {
     "current": 200,
@@ -220,7 +224,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 278,
+    "recovery_ms": 406,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

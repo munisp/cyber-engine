@@ -101,6 +101,78 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(replay(complete,5),dict(reports=3,failures=1,unknowns=1,
                          outstanding_adverse=0,latest_referenced=True))
 
+    def test_replay_quality_against_all_four_report_sequences_and_poll_counts(self):
+        from itertools import product
+        # Independent reference model. Record evaluated positions in a set
+        # and pick the smallest outstanding adverse position at each poll.
+        for outcomes in product(('fail','pass','unknown'),repeat=4):
+            reports=[dict(result=result,observed_at=i) for i,result in enumerate(outcomes)]
+            refs=[digest(row) for row in reports]
+            for polls in product(range(3),repeat=4):
+                timeline=[]
+                adverse=set()
+                seen=set()
+                for i,count in enumerate(polls):
+                    timeline.append(('report',reports[i]))
+                    if outcomes[i]!='pass':
+                        adverse.add(i)
+                    for _ in range(count):
+                        j=min(adverse-seen,default=i)
+                        seen.add(j)
+                        item=dict(result=outcomes[j],report_ref=refs[j],observed_at=j,reason='reported')
+                        timeline.append(('evaluation',(i,item)))
+                summary=replay(timeline,10,quality=True)
+                sample=summary['quality']
+                actual=(sample['distinct_references'],sample['repeat_references'],
+                        sample['superseded_passes'],sample['pending_latest_pass'],
+                        summary['outstanding_adverse'])
+                expected=(len(seen),sum(polls)-len(seen),len(set(range(3))-seen-adverse),
+                          3 not in seen|adverse,len(adverse-seen))
+                self.assertEqual(actual,expected,(outcomes,polls))
+
+    def test_replay_quality_separates_report_outcomes_from_evaluations(self):
+        fail=dict(observed_at=1,result='fail')
+        skipped=dict(observed_at=2,result='pass')
+        current=dict(observed_at=9,result='pass')
+        def scheduled(at,reason,result,report=None):
+            item=dict(result=result,reason=reason,observed_at=None)
+            if report:
+                item.update(observed_at=report['observed_at'],report_ref=digest(report))
+            return 'evaluation',(at,item)
+        events=[scheduled(1,'missing','unknown'),('report',fail),('report',skipped),
+                ('report',current),scheduled(10,'stale','unknown',fail),
+                scheduled(11,'reported','pass',current),scheduled(13,'maintenance','deferred'),
+                scheduled(15,'stale','unknown',current)]
+        summary=replay(events,5,quality=True)
+        self.assertEqual(summary['failures'],1)
+        self.assertTrue(summary['latest_referenced'])
+        self.assertEqual(summary['quality'],dict(
+            distinct_references=2,repeat_references=1,superseded_passes=1,pending_latest_pass=False,
+            outcomes={'unknown':3,'pass':1,'fail':0,'deferred':1},
+            reasons=dict(missing=1,reported=1,stale=2,maintenance=1),
+            last_evaluation=dict(result='unknown',reason='stale')))
+        with self.assertRaises(ValueError):
+            replay(events[:-1]+[scheduled(15,'reported','pass',current)],5,quality=True)
+
+    def test_quality_distinguishes_unprocessed_pass_from_skipped_pass_after_revocation(self):
+        plan=self.enroll()
+        stamp=now()-10
+        for index,result in enumerate(('pass','unknown','fail','pass')):
+            self.report(plan,result,at=stamp+index)
+        self.run_due(plan)
+        self.act(plan,'revoke')
+        with txn(self.cfg,'harbor',False) as db:
+            head=verify(db,self.cfg,'harbor')
+        binding=('harbor',plan,'access-policy','app')
+        summary=review(self.cfg,binding,head,quality=True)
+        self.assertEqual(summary['outstanding_adverse'],1)
+        sample=summary['quality']
+        self.assertIs(sample['pending_latest_pass'],True)
+        self.assertEqual(sample['superseded_passes'],1)
+        self.assertEqual(sample['distinct_references'],1)
+        self.assertEqual(sample['last_evaluation'],dict(result='unknown',reason='reported'))
+        self.assertEqual(review(self.cfg,binding,head,quality=True),summary)
+
     def test_offline_replay_requires_original_policy_and_report_control(self):
         from copy import deepcopy
         plan=self.enroll()
@@ -146,9 +218,9 @@ class ScanSuite(unittest.TestCase):
             write_private(folder/'receipt',json.dumps(receipt).encode())
             write_private(folder/'key',signer.public_key().public_bytes_raw())
             write_private(folder/'wrong',Ed25519PrivateKey.generate().public_key().public_bytes_raw())
-            def run(code,tenant='harbor',key='key',expected=digest(receipt)):
+            def run(code,tenant='harbor',key='key',expected=digest(receipt),quality=False):
                 result=subprocess.run([sys.executable,'-m','scripts.review_backlog',self.path,
-                    tenant,plan,'access-policy','app',folder/key,folder/'receipt','--expected',expected],
+                    tenant,plan,'access-policy','app',folder/key,folder/'receipt','--expected',expected]+(['--quality'] if quality else []),
                     capture_output=True,text=True,timeout=30)
                 self.assertEqual(result.returncode,code,result.stderr)
                 self.assertNotIn(plan,result.stdout+result.stderr)
@@ -159,6 +231,10 @@ class ScanSuite(unittest.TestCase):
                     return json.loads(result.stdout)
             self.assertEqual(run(0),dict(history=dict(reports=1,failures=0,unknowns=0,
                 outstanding_adverse=1,latest_referenced=False),release='held',customer_acceptance='pending'))
+            detail=run(0,quality=True)['history']['quality']
+            self.assertIsNone(detail['last_evaluation'])
+            self.assertEqual(sum(detail['outcomes'].values()),0)
+            run(2,key='wrong',quality=True)
             run(2,key='wrong')
             run(2,tenant='summit')
             run(2,expected='0'*64)

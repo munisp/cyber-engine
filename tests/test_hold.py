@@ -365,6 +365,31 @@ class PreflightTests(unittest.TestCase):
             for name in ('misp','opencti','wazuh','velero')
             for v in (True,2,30.0,None,6601)])
 
+    def test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        original=self.data[path]
+        for count in (113,173,175):
+            report=json.loads(original)
+            row=report['checks']['misp']
+            row['bound_grants']=count
+            for item in [row['chain'],*row['signed_queue']['interruptions']]:
+                item['grant_history']['matched_grants']=count
+            self.data[path]=json.dumps(report).encode()
+            self.seal()
+            with self.subTest(count=count),self.assertRaises(ValueError):
+                inspect(self.data)
+
+    def test_resealed_misp_evidence_requires_every_revision_and_read_check(self):
+        path=['checks','misp','provider','reader']
+        self.assert_evidence_rejected('providers',[
+            (path+[key],value) for key,value in [
+                ('revision_denials',['event_time','row_time']),
+                ('revision_denials',['row_id','row_time','event_time']),
+                ('revision_denials',['event_time','row_time','row_time']),
+                ('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
+                ('setup_reads',6),('ownership_checks',26.0)]])
+
     def test_resealed_velero_evidence_requires_final_restore_observations(self):
         path=['checks','velero','provider','isolation']
         self.assert_evidence_rejected('providers',[(path+[key],bad) for key in
@@ -538,6 +563,16 @@ class PreflightTests(unittest.TestCase):
                     self.seal()
                     with self.assertRaises(ValueError):
                         inspect(self.data)
+
+    def test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh(self):
+        for tenant in ('harbor','summit'):
+            prefix=['tenants',tenant,'quality']
+            self.assert_evidence_rejected('custody',[(prefix+fields,bad) for fields,bad in [
+                (['distinct_references'],31),(['repeat_references'],False),
+                (['superseded_passes'],33),(['pending_latest_pass'],True),
+                (['reasons','missing'],-1),(['reasons','stale'],1),
+                (['outcomes','fail'],20),(['outcomes','unknown'],9),
+                (['last_evaluation','result'],'unknown')]])
 
     def test_rehashed_custody_claims(self):
         from scripts.preflight import inspect

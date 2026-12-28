@@ -3,7 +3,7 @@
     "misp": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 113,
+      "bound_grants": 174,
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -27,7 +27,7 @@
         "customer_acceptance": "pending",
         "grant_bound": true,
         "grant_history": {
-          "matched_grants": 113,
+          "matched_grants": 174,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -86,19 +86,24 @@
           "lifetime_seconds": 300,
           "loopback_only": true,
           "organizations": 2,
-          "ownership_checks": 4,
+          "ownership_checks": 26,
           "peer_preserved": true,
           "peer_recoveries": 1,
           "private_events": 2,
           "read_only": true,
           "reads": 6,
-          "recovered_denials": 3,
-          "restarts": 3,
+          "recovered_denials": 5,
+          "restarts": 4,
           "retired_denials": 2,
+          "revision_denials": [
+            "event_time",
+            "row_time",
+            "row_id"
+          ],
           "revoked": "denied",
           "setup_control": 200,
-          "setup_reads": 6,
-          "storage_restarts": 2,
+          "setup_reads": 7,
+          "storage_restarts": 3,
           "unchanged": true
         },
         "unauthenticated": "denied",
@@ -150,7 +155,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 113,
+              "matched_grants": 174,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -174,7 +179,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 113,
+              "matched_grants": 174,
               "ordered": true,
               "packets": 1,
               "release": "held"

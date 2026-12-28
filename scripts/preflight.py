@@ -245,7 +245,7 @@ def check_providers(report):
     # Two outer confirmations plus mandatory checks inside each adapter.
     # Polling can add checks. The 600-second grant intersects at most 11
     # minute windows, each limited to 600 requests by the staging API.
-    minimum = {'misp':13,'opencti':45,'wazuh':40,'velero':80}
+    minimum = {'misp':174,'opencti':45,'wazuh':40,'velero':80}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -301,14 +301,19 @@ def check_providers(report):
                 row['before_opt_in']==row['cross_tenant']==row['revoked_grant']==403 and
                 row['revoked_report']==404 and type(row['review_cases']) is int and
                 row['review_cases']==int(verdict!='pass'))
+    # The MISP drill has no grant polling. The 75 fixed API exchanges
+    # each have two checks. Another 24 cover setup, restarts, mutations,
+    # the importer and the outer observation.
+    exact(checks['misp']['bound_grants'],174)
     misp = checks['misp']['provider']
     require(set(misp)=={'attribute_readback','core_server','empty_results','imported','metadata_source',
                         'module','unauthenticated','version','reader','module_restarts','import_checks','empty_checks'})
     reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=6,
-                restarts=3,storage_restarts=2,ownership_checks=4,recovered_denials=3,peer_recoveries=1,
+                restarts=4,storage_restarts=3,ownership_checks=26,recovered_denials=5,peer_recoveries=1,
+                revision_denials=['event_time','row_time','row_id'],
                 unchanged=True,revoked='denied',setup_control=200,organizations=2,
                 private_events=2,anonymous_denials=4,cross_org_denials=4,existence_denials=4,
-                existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=6)
+                existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=7)
     require(json.dumps(misp['reader'],sort_keys=True)==json.dumps(reader,sort_keys=True))
     exact([misp['module_restarts'],misp['import_checks'],misp['empty_checks']],[1,2,2])
     require(misp['metadata_source']=='MISP Core' and integers([misp['imported'],misp['empty_results']]))
@@ -388,6 +393,20 @@ def check_custody(report):
     for name, row in expected['tenants'].items():
         measured = report['tenants'][name]
         require(type(measured) is dict and type(measured.get('assessments')) is dict)
+        # A pass may be superseded before the next poll. Initial missing
+        # evidence and repeated polls cannot count as fresh observations.
+        quality=measured.get('quality')
+        require(type(quality) is dict and type(quality.get('reasons')) is dict)
+        linked=quality.get('distinct_references')
+        repeats=quality.get('repeat_references')
+        missing=quality['reasons'].get('missing')
+        require(integers([linked,repeats,missing]) and 32<=linked<=64 and
+                repeats>=0 and missing>=0 and repeats+missing<=15)
+        row['quality']=dict(distinct_references=linked,repeat_references=repeats,
+            superseded_passes=64-linked,pending_latest_pass=False,
+            outcomes={'pass':linked+repeats-31,'fail':21,'unknown':10+missing,'deferred':0},
+            reasons=dict(reported=linked+repeats,missing=missing,stale=0,maintenance=0),
+            last_evaluation=dict(reason='reported',result='pass'))
         sample = measured['assessments']
         consumed, pending = sample.get('restart_consumed'), sample.get('restart_pending')
         require(type(consumed) is int and type(pending) is int and

@@ -89,6 +89,28 @@
         "revoked_before_read": true,
         "waiting_checked": true
       },
+      "quality": {
+        "distinct_references": 33,
+        "last_evaluation": {
+          "reason": "reported",
+          "result": "pass"
+        },
+        "outcomes": {
+          "deferred": 0,
+          "fail": 21,
+          "pass": 2,
+          "unknown": 10
+        },
+        "pending_latest_pass": false,
+        "reasons": {
+          "maintenance": 0,
+          "missing": 0,
+          "reported": 33,
+          "stale": 0
+        },
+        "repeat_references": 0,
+        "superseded_passes": 31
+      },
       "restored_next": 33,
       "revoked_before_read": true,
       "stale_rejected": true,
@@ -169,6 +191,28 @@
         "retry": "unchanged",
         "revoked_before_read": true,
         "waiting_checked": false
+      },
+      "quality": {
+        "distinct_references": 33,
+        "last_evaluation": {
+          "reason": "reported",
+          "result": "pass"
+        },
+        "outcomes": {
+          "deferred": 0,
+          "fail": 21,
+          "pass": 2,
+          "unknown": 10
+        },
+        "pending_latest_pass": false,
+        "reasons": {
+          "maintenance": 0,
+          "missing": 0,
+          "reported": 33,
+          "stale": 0
+        },
+        "repeat_references": 0,
+        "superseded_passes": 31
       },
       "restored_next": 33,
       "revoked_before_read": true,

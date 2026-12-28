@@ -1,5 +1,6 @@
 """Verify organization isolation and export one synthetic attribute from a disposable upstream MISP Core API."""
 from collections import Counter
+from dataclasses import dataclass,replace
 import json
 import re
 import secrets
@@ -52,12 +53,14 @@ def seed_readers(execute):
     execute(b"""INSERT INTO roles (id,name,perm_auth,perm_add,perm_modify,perm_modify_org,
         perm_publish,perm_sync,perm_admin,perm_audit,perm_full,perm_site_admin)
         VALUES (101,'Local API reader',1,0,0,0,0,0,0,0,0,0);""")
-    for org in (101,102):
+    organizations={org:str(uuid4()) for org in (101,102)}
+    for org in organizations:
         execute(f"""INSERT INTO organisations (id,name,date_created,date_modified,uuid,local)
-            VALUES ({org},'Fixture {org}',NOW(),NOW(),'{uuid4()}',1);
+            VALUES ({org},'Fixture {org}',NOW(),NOW(),'{organizations[org]}',1);
             INSERT INTO users (id,org_id,email,role_id,termsaccepted,password,date_created,date_modified)
             SELECT {org},{org},'reader{org}@example.invalid',101,1,password,UNIX_TIMESTAMP(),
                    UNIX_TIMESTAMP() FROM users WHERE id=1;""".encode())
+    return organizations
 
 
 def reader_policy(key,org,expiry,used):
@@ -88,6 +91,42 @@ def event_binding(owner,org,eid):
     return str(owner['id'])
 
 
+@dataclass(frozen=True)
+class Revision:
+    event_id: str
+    event_time: str
+    row_id: str
+    row_time: str
+    distribution: str
+
+
+class RevisionChanged(RuntimeError):
+    """A well-formed MISP fixture no longer matches its local witness."""
+
+
+def check_revision(current,expected):
+    if current!=expected:
+        raise RevisionChanged('MISP source revision changed')
+
+
+def attribute_revision(attr,uid,value,event_id,event_time):
+    private_attribute(attr,uid,value,event_id)
+    require(attr['object_id']=='0' and attr['distribution'] in ('0','5') and
+            re.fullmatch('[1-9][0-9]*',attr['id']) and
+            re.fullmatch('[1-9][0-9]{0,9}',attr['timestamp']),'MISP attribute revision')
+    return Revision(event_id,event_time,attr['id'],attr['timestamp'],attr['distribution'])
+
+
+def event_revision(owner,org,org_uuid,eid,uid,value):
+    event_id=event_binding(owner,org,eid)
+    require(all(row['uuid']==org_uuid and str(row['id'])==str(org)
+                for row in (owner['Org'],owner['Orgc'])) and
+            re.fullmatch('[1-9][0-9]{0,9}',owner['timestamp']) and
+            type(owner['Attribute']) is list and len(owner['Attribute'])==1,
+            'MISP organization or event revision')
+    return attribute_revision(owner['Attribute'][0],uid,value,event_id,owner['timestamp'])
+
+
 def retired(response,expiry):
     # Do not credit timeout, disappearance or a nominal denial carrying attribute data.
     require(time()<expiry and response.status_code==403,'MISP withdrawal unconfirmed')
@@ -105,7 +144,7 @@ def check_exclusion(response,uid):
             'MISP exclusion body')
 
 
-def drill(lab,base,auth,execute,authorized,restart):
+def drill(lab,base,auth,execute,authorized,restart,organizations):
     setup=dict(Authorization=auth,Accept='application/json')
     def request(method,path,identity,**kwargs):
         authorized()
@@ -118,10 +157,12 @@ def drill(lab,base,auth,execute,authorized,restart):
     fixtures={}
     readers={}
     used={auth}
-    events={}
-    def ownership(org,eid):
+    pins={}
+    def snapshot(org):
+        uid,value,eid=fixtures[org]
         response=request('GET','/events/view/'+eid+'.json',setup)
-        return event_binding(decode(response.raise_for_status())['Event'],org,eid)
+        owner=decode(response.raise_for_status())['Event']
+        return event_revision(owner,org,organizations[org],eid,uid,value)
 
     for org,value in ((101,'synthetic record'),(102,'separate fixture')):
         eid,uid=str(uuid4()),str(uuid4())
@@ -131,8 +172,8 @@ def drill(lab,base,auth,execute,authorized,restart):
         request('POST','/events/add',setup,json=dict(Event=event)).raise_for_status()
         # Assign private fixture ownership before either reader exercises the API.
         execute(f"UPDATE events SET org_id={org},orgc_id={org},user_id={org} WHERE uuid='{eid}';".encode())
-        fixtures[org]=(uid,value,ownership(org,eid))
-        events[org]=eid
+        fixtures[org]=(uid,value,eid)
+        pins[org]=snapshot(org)
         expiry=int(time())+300
         policy=dict(read_only=True,allowed_ips=[HOST],expiration=expiry)
         response=request('POST','/auth_keys/add/'+str(org),setup,json=dict(AuthKey=policy))
@@ -144,9 +185,19 @@ def drill(lab,base,auth,execute,authorized,restart):
 
     def fetch(org,identity,method='GET'):
         return request(method,'/attributes/view/'+fixtures[org][0]+'.json',identity)
+    def confirm(org):
+        check_revision(snapshot(org),pins[org])
+        counts['ownership_checks']+=1
+
     def read(org,identity):
+        # Bracket each independent attribute read with a complete event view.
+        confirm(org)
+        uid,value,_=fixtures[org]
+        pin=pins[org]
         attr=decode(fetch(org,identity).raise_for_status())['Attribute']
-        result=private_attribute(attr,*fixtures[org])
+        check_revision(attribute_revision(attr,uid,value,pin.event_id,pin.event_time),pin)
+        confirm(org)
+        result=private_attribute(attr,uid,value,pin.event_id)
         counts['setup_reads' if identity is setup else 'reads']+=1
         return result
     def observe_pair():
@@ -178,8 +229,6 @@ def drill(lab,base,auth,execute,authorized,restart):
         counts['restarts']+=1
         counts['storage_restarts']+=1
         for target,(reader,_,until) in readers.items():
-            require(ownership(target,events[target])==fixtures[target][2],'MISP ownership changed')
-            counts['ownership_checks']+=1
             require(read(target,setup)==first[target],'MISP recovered attribute changed')
             if target==102 and org==101:
                 require(read(target,reader)==first[target],'MISP peer recovery')
@@ -189,10 +238,42 @@ def drill(lab,base,auth,execute,authorized,restart):
             else:
                 retired(fetch(target,reader),until)
                 counts['recovered_denials']+=1
+    # Both readers are retired. Change only the excluded fixture, using
+    # locally generated UUIDs. Compare successive snapshots so each fault
+    # has to change exactly one field and fail the same check as a live read.
+    uid,_,eid=fixtures[102]
+    previous=pins[102]
+    rejected=[]
+    for field,delta,statement in (
+        ('event_time',-1,f"UPDATE events SET timestamp=timestamp-1 WHERE uuid='{eid}'"),
+        ('row_time',-1,f"UPDATE attributes SET timestamp=timestamp-1 WHERE uuid='{uid}'"),
+        ('row_id',1000,f"UPDATE attributes SET id=id+1000 WHERE uuid='{uid}'"),
+    ):
+        authorized()
+        execute(statement.encode())
+        if field=='row_id':
+            restart(True)
+            counts['restarts']+=1
+            counts['storage_restarts']+=1
+        current=snapshot(102)
+        expected=replace(previous,**{field:str(int(getattr(previous,field))+delta)})
+        require(current==expected,'MISP control change not isolated')
+        try:
+            check_revision(current,previous)
+        except RevisionChanged:
+            rejected.append(field)
+        else:
+            raise RuntimeError('MISP changed control accepted')
+        previous=current
+
+    for org,(identity,_,expiry) in readers.items():
+        retired(fetch(org,identity),expiry)
+        counts['recovered_denials']+=1
+    require(read(101,setup)==first[101],'MISP selected evidence changed')
     # The second fixture is exclusively a local isolation control.
     return first[101],dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,
         unchanged=True,revoked='denied',setup_control=200,organizations=len(readers),
-        private_events=len({row[2] for row in fixtures.values()}),peer_preserved=True,**counts)
+        revision_denials=rejected,private_events=len({pin.event_id for pin in pins.values()}),peer_preserved=True,**counts)
 
 
 def observe(lab,home,authorized):
@@ -261,7 +342,7 @@ $config['MISP']['redis_password'] = '{key}';
     def start():
         lab.start('misp-core',php+['-S',endpoint,'-t',app/'webroot',app/'webroot/index.php'],**env)
         lab.ready('misp-core',lambda:lab.connected(endpoint))
-    seed_readers(execute)
+    organizations=seed_readers(execute)
     start()
     def restart(storage):
         authorized()
@@ -272,7 +353,7 @@ $config['MISP']['redis_password'] = '{key}';
             start_cache()
         start()
         authorized()
-    attr,reader=drill(lab,base,auth,execute,authorized,restart)
+    attr,reader=drill(lab,base,auth,execute,authorized,restart,organizations)
     lab.stop('misp-core')
     version = json.loads((source/'VERSION.json').read_text())
     return attr,dict(version='.'.join(str(version[k]) for k in ('major','minor','hotfix')),
