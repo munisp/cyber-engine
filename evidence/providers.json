@@ -327,21 +327,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 67801
+            "ready_ms": 90770
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 14552
+            "ready_ms": 27151
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 11472
+            "ready_ms": 19578
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 11851,
+        "recovered_ms": 20142,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -512,7 +512,7 @@
     "velero": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 179,
+      "bound_grants": 207,
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -536,7 +536,7 @@
         "customer_acceptance": "pending",
         "grant_bound": true,
         "grant_history": {
-          "matched_grants": 179,
+          "matched_grants": 207,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -578,12 +578,15 @@
       ],
       "provider": {
         "backup": {
+          "backup_only_denial": 403,
           "changes_during_read_rejected": 1,
           "list_denials": 5,
           "metadata_only": true,
+          "metadata_reads": 15,
           "name_denials": 5,
           "namespace_denials": 5,
           "replacement_rejected": true,
+          "restore_still_readable": 1,
           "retired_denials": 3,
           "revision_rejected": true,
           "verified_pairs": 5
@@ -614,7 +617,9 @@
         "other_resource": 403,
         "phase": "unreported",
         "receipts": {
+          "cli_reads_checked": 14,
           "closing_checks": 5,
+          "config_replacements_rejected": 1,
           "fresh_process_reads": 3,
           "independent_custody": false,
           "sealed": 2,
@@ -670,7 +675,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 179,
+              "matched_grants": 207,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -694,7 +699,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 179,
+              "matched_grants": 207,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -874,7 +879,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 14715,
+          "cutover_ms": 17989,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -885,9 +890,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 33119,
+          "restart_ms": 40318,
           "scoped_reads": 2,
-          "withdrawn_ms": 41340
+          "withdrawn_ms": 44116
         }
       },
       "quarantine": {

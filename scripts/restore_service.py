@@ -2,7 +2,9 @@
 from collections import Counter
 import datetime
 import json
+import os
 import ssl
+import stat
 
 import httpx
 from cryptography import x509
@@ -66,7 +68,7 @@ def verify_backup(raw,pin,namespace):
 
 
 def paired_read(namespace,pin,backup_pin,fetch,read,authorized,*,confirm):
-    """Require the Restore revision to survive the closing Backup observation."""
+    """Bracket both Restore observations with authorized, revision-pinned Backup reads."""
     validate_pin(pin,namespace,'restore')
     validate_pin(backup_pin,namespace,'backup')
     require(pin['uid']!=backup_pin['uid'],'shared resource identity')
@@ -79,6 +81,7 @@ def paired_read(namespace,pin,backup_pin,fetch,read,authorized,*,confirm):
     result=pending(checked(read),pin,namespace)
     verify_backup(checked(fetch),backup_pin,namespace)
     verify_metadata(checked(confirm),pin,namespace,'restore')
+    verify_backup(checked(fetch),backup_pin,namespace)
     return result
 
 
@@ -122,6 +125,23 @@ def pending(record,pin,namespace='default'):
             record['spec']['backupName']==BACKUP and meta.get('deletionTimestamp') is None,'restore binding')
     require(record.get('status',{})=={},'expected unreported status')
     return dict(kind='Restore',apiVersion='velero.io/v1',metadata=dict(creationTimestamp=meta['creationTimestamp']))
+
+
+def reader_identity(ca,certificate,config,key):
+    """Identify the private local inputs without storing or hashing the private key."""
+    def snapshot():
+        revisions=[]
+        for path in (ca,certificate,config,key):
+            meta=path.lstat()
+            require(stat.S_ISREG(meta.st_mode) and meta.st_nlink==1 and
+                    meta.st_uid==os.geteuid() and not meta.st_mode & 0o077 and
+                    0<meta.st_size<=16384,'unsafe reader input')
+            revisions.append((meta.st_dev,meta.st_ino,meta.st_size,meta.st_mtime_ns,meta.st_ctime_ns))
+        return revisions
+    before=snapshot()
+    hashes=[sha256(read_file(path,16384)).hexdigest() for path in (ca,certificate,config)]
+    require(before==snapshot(),'reader inputs changed')
+    return digest(['local-velero-reader-v2',before,hashes])
 
 
 def observe(lab,home,authorized):
@@ -208,8 +228,8 @@ def observe(lab,home,authorized):
         identities={'default':'reader','control':'peer'}
 
         def source(ns):
-            files=(lab.ca,root/(identities[ns]+'.pem'),configs[ns])
-            return digest([sha256(read_file(f,16384)).hexdigest() for f in files])
+            who=identities[ns]
+            return reader_identity(lab.ca,root/(who+'.pem'),configs[ns],root/(who+'.key'))
 
         signer=Ed25519PrivateKey.generate()
         public=signer.public_key()
@@ -246,10 +266,11 @@ def observe(lab,home,authorized):
             return response.raise_for_status().content
 
         def read(namespace):
-            authorized()
+            check_receipt(namespace)
             raw=lab.run([velero,'restore','get','review','--namespace',namespace,
                          '--kubeconfig',configs[namespace],'-o','json'])
-            authorized()
+            check_receipt(namespace)
+            recovery['cli_reads_checked']+=1
             return cli_record(raw)
 
         def scoped(namespace):
@@ -277,7 +298,15 @@ def observe(lab,home,authorized):
                 require(owner.get(denied).is_success and client.get(denied,headers={'Accept':METADATA}).status_code==403,
                         'missing backup exclusion '+kind)
                 lineage[kind+'_denials']+=1
-            result=paired_read(namespace,pins[namespace],backup_pins[namespace],fetch,read,authorized,confirm=confirm)
+            observations=[]
+            def backup_metadata(ns):
+                raw=fetch(ns)
+                observations.append(ns)
+                return raw
+            result=paired_read(namespace,pins[namespace],backup_pins[namespace],backup_metadata,read,
+                               authorized,confirm=confirm)
+            require(observations==[namespace]*3,'incomplete backup observations')
+            lineage['metadata_reads']+=len(observations)
             check_receipt(namespace)
             recovery['closing_checks']+=1
             lineage['verified_pairs']+=1
@@ -423,11 +452,69 @@ def observe(lab,home,authorized):
         reject_changed(read('control'),pin,replacement,'restore UID changed')
         counts['late_replacement_rejected']+=1
 
+        def withdraw_backup_only(namespace):
+            require(namespace=='control','withdrawal outside control')
+            roles=role_path.format(namespace)+'roles/one-report'
+            authorized()
+            role=owner.get(roles).raise_for_status().json()
+            require([rule['resources'] for rule in role['rules']]==[['restores'],['backups']],
+                    'unexpected control rights')
+            role['rules'].pop()
+            authorized()
+            owner.put(roles,json=role).raise_for_status()
+
+            def denied():
+                authorized()
+                response=peer_reader.get(resource,headers={'Accept':METADATA})
+                if response.status_code==403:
+                    return True
+                verify_backup(response.raise_for_status().content,new_backup,namespace)
+                return False
+
+            wait(denied,'withdrawn backup permission')
+            authorized()
+            verify_backup(owner.get(resource,headers={'Accept':METADATA}).raise_for_status().content,
+                          new_backup,namespace)
+            authorized()
+            return confirm(namespace)
+
         def retire():
+            # Two in-flight observations share the same disposable control pair.
+            # The inner one loses only Backup access. The outer one loses both.
+            confirmed=[]
+            def partial(namespace):
+                raw=withdraw_backup_only(namespace)
+                verify_metadata(raw,replacement,namespace,'restore')
+                confirmed.append(namespace)
+                return raw
+            try:
+                paired_read('control',replacement,new_backup,fetch,read,authorized,confirm=partial)
+            except httpx.HTTPStatusError as exc:
+                require(confirmed==['control'] and exc.request.method=='GET' and
+                        exc.request.url.path==resource and exc.request.headers.get('Accept')==METADATA and
+                        exc.response.status_code==403,'unexpected partial withdrawal failure')
+                lineage['backup_only_denial']=exc.response.status_code
+                lineage['restore_still_readable']=len(confirmed)
+            else:
+                raise RuntimeError('withdrawn backup permission ignored')
+            authorized()
             owner.delete(role_path.format('control')+'rolebindings/reader').raise_for_status()
             withdrawn('control',replacement,new_backup)
         interrupted(replacement,retire,'withdrawn')
         counts['late_withdrawal_rejected']+=1
+
+        # The retired reader has no further CLI calls. Replace its config with
+        # identical bytes and require offline rejection under the original pin.
+        copy=root/'replacement.json'
+        write_private(copy,read_file(configs['control'],16384))
+        copy.replace(configs['control'])
+        try:
+            check_receipt('control')
+        except RuntimeError as exc:
+            require(str(exc)=='restore receipt binding','unexpected local replacement failure')
+            recovery['config_replacements_rejected']+=1
+        else:
+            raise RuntimeError('replaced reader configuration accepted')
         restart()
         empty()
         withdrawn('control',replacement,new_backup,after_restart=True)

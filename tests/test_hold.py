@@ -446,14 +446,22 @@ class PreflightTests(unittest.TestCase):
             ('late_revision_rejected','late_replacement_rejected','late_withdrawal_rejected',
              'closing_metadata_checks') for bad in (None,0,True,1.0,4,6)])
 
+    def test_velero_requires_backup_only_denial_and_reader_file_evidence(self):
+        path=['checks','velero','provider']
+        for section,counts in [('backup',dict(metadata_reads=15,backup_only_denial=403,restore_still_readable=1)),
+                               ('receipts',dict(cli_reads_checked=14,config_replacements_rejected=1))]:
+            self.assert_evidence_rejected('providers',[
+                (path+[section,key],bad) for key,count in counts.items()
+                for bad in (None,True,count-1,count+1,float(count))])
+
     def test_velero_cannot_shorten_the_bound_grant_trail(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['velero']
-        row['bound_grants']=178
+        row['bound_grants']=206
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
-            item['grant_history']['matched_grants']=178
+            item['grant_history']['matched_grants']=206
         self.data[path]=json.dumps(report).encode()
         self.seal()
         with self.assertRaises(ValueError):
@@ -1270,6 +1278,22 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 publish_window(pool, send, 0, 5, lambda: 100, 1)
         self.assertEqual(sent,[0,1,2])
+
+    def test_final_deadline_partitions_captures_sends_and_receipts(self):
+        from scripts.scorecard import window_close
+        self.assertEqual(window_close([0,10,40,41],[[0,40],[40,42],[43,44],[45,49]],10),
+                         dict(uncaptured=1,queued=1,awaiting_receipt=1,confirmed=1,drain_us=9))
+        # An earlier miss does not imply a backlog at the final deadline.
+        self.assertEqual(window_close([0,10],[[0,15],[16,19]],10),
+                         dict(uncaptured=0,queued=0,awaiting_receipt=0,confirmed=2,drain_us=0))
+
+    def test_final_deadline_rejects_missing_or_incoherent_timestamps(self):
+        from scripts.scorecard import window_close
+        for saved,track in [([],[]),([0],[[0,10],[10,20]]),([0,10],[[0,10]]),
+                            ([0,9],[[0,1],[10,20]]),([False],[[0,1]]),([1],[[0,1]]),
+                            ([0,10],[[0,15],[10,16]]),([0],[[1,1]])]:
+            with self.subTest(saved=saved,track=track),self.assertRaises(ValueError):
+                window_close(saved,track,10)
 
     def test_late_batch_accounting_uses_finite_schedule_and_exact_boundaries(self):
         from scripts.scorecard import receipt_backlog

@@ -270,7 +270,7 @@ def check_providers(report):
     # minute windows, each limited to 600 requests by the staging API.
     # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
     # seals and a scope control, ten paired fences and six restart grants.
-    minimum = {'misp':174,'opencti':117,'wazuh':156,'velero':179}
+    minimum = {'misp':174,'opencti':117,'wazuh':156,'velero':207}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -405,8 +405,10 @@ def check_providers(report):
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
                            'workloads','isolation','backup','receipts'})
     exact(restore['receipts'],dict(sealed=2,fresh_process_reads=3,closing_checks=5,
+                                    cli_reads_checked=14,config_replacements_rejected=1,
                                     swapped_namespace=1,swapped_reader=1,independent_custody=False))
     exact(restore['backup'],dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
+                                 metadata_reads=15,backup_only_denial=403,restore_still_readable=1,
                                  changes_during_read_rejected=1,verified_pairs=5,name_denials=5,namespace_denials=5,list_denials=5,
                                  retired_denials=3))
     scope=dict(closing_metadata_checks=5,late_revision_rejected=1,late_replacement_rejected=1,

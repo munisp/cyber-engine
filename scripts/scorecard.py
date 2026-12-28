@@ -33,6 +33,30 @@ def receipt_backlog(track,interval_us):
     return dict(peak=peak,at_send=at_send,in_flight=in_flight,on_time_tail=tail)
 
 
+def window_close(captures,track,interval_us):
+    """Partition every scheduled batch at the final deadline using client timestamps."""
+    if not track or type(interval_us) is not int or interval_us<=0:
+        raise ValueError('invalid schedule')
+    cutoff=len(track)*interval_us
+    totals=dict(uncaptured=0,queued=0,awaiting_receipt=0,confirmed=0)
+    previous_capture=previous_receipt=-1
+    for i,(saved,(sent,received)) in enumerate(zip(captures,track,strict=True)):
+        if not (all(type(v) is int for v in (saved,sent,received)) and
+                i*interval_us<=saved<=sent<received and
+                previous_capture<saved and previous_receipt<=sent):
+            raise ValueError('inconsistent batch timeline')
+        previous_capture,previous_receipt=saved,received
+        if saved>cutoff:
+            totals['uncaptured']+=1
+        elif sent>cutoff:
+            totals['queued']+=1
+        elif received>cutoff:
+            totals['awaiting_receipt']+=1
+        else:
+            totals['confirmed']+=1
+    return dict(**totals,drain_us=max(0,previous_receipt-cutoff))
+
+
 def main(target):
     r = read('evidence/loopback.json')
     tests = p('evidence/regression.txt').read_text()
@@ -144,8 +168,8 @@ def main(target):
     and {providers['checks']['wazuh']['provider']['rotation']['restart_ms']} ms to verify the new roles after forced process loss.
     After withdrawal and a second forced stop, checking both retained revisions and all six access denials took
     {providers['checks']['wazuh']['provider']['rotation']['withdrawn_ms']} ms including recovery. Only one synthetic SCA observation entered assessment.</p>
-    <p>Fresh local processes recovered signed Velero object identities {providers['checks']['velero']['provider']['receipts']['fresh_process_reads']} times. A changed reader binding and a swapped namespace were rejected. The parent retained the original verification key and digests. Velero checked the named backup before and after each of {providers['checks']['velero']['provider']['backup']['verified_pairs']} restore reads.
-    The collector confirmed the Restore revision again after each pair. A changed Backup, a revised or replaced Restore and withdrawn read access each blocked the affected result. No controller restored data.</p>
+    <p>Fresh local processes recovered signed Velero object identities {providers['checks']['velero']['provider']['receipts']['fresh_process_reads']} times. A changed reader binding and a swapped namespace were rejected. The parent retained the original verification key and digests. The lab rejected a byte-identical configuration replacement. Velero recorded {providers['checks']['velero']['provider']['backup']['metadata_reads']} named Backup metadata reads across {providers['checks']['velero']['provider']['backup']['verified_pairs']} restore reads.
+    The third Backup check follows Restore confirmation. Losing Backup permission alone stopped the control read even with Restore access intact. A changed Backup, a revised or replaced Restore and withdrawn read access each blocked the affected result. No controller restored data.</p>
     <p>The service drills used upstream servers, command-line tools and libraries. The main service drill produced four passing observations and two deliberate failures. The provider drill added one pass, two deliberate failures and one unknown. Each of the four paths blocked a changed case or unexpected link while the grant was active. The metrics endpoint also refused each inconsistent snapshot. After the test edit was reversed, the original case list and case counts returned and each report replayed as a duplicate. MISP denied four cross-organization reads and four existence checks across a PHP restart. Across two subsequent database restarts with empty caches, the withdrawn keys remained blocked. The second reader retained access until its own key was withdrawn. The excluded fixture failed three comparisons after changes to its event timestamp, attribute timestamp and local row ID. After a third database restart both keys remained blocked and the selected record still matched. The importer returned the same result after restart. The dedicated Wazuh Indexer denied four cross-tenant reads and four searches across a restart. Four additional reads of excluded documents in the same tenant indexes returned no record. The original revision check rejected a replacement with identical visible fields. After a second restart the withdrawn role remained blocked and the other reader retained the original revision. OpenCTI returned the same indicator lifecycle and document revision after a planned restart and forced process loss. The application used separate certificates to check the index and the document revision. The document role returned only the selected internal identifier in the source. Both roles remained denied at five checkpoints after withdrawal. From interruption to the verified third read took {providers['checks']['opencti']['provider']['recovered_ms']} ms. This excludes subsequent delivery and review. Before and after the Indexer restart the reader received eight fields for one approved indicator, the second indicator stayed hidden and the retired service account remained blocked. A separate observer checked the index identity around each read. After withdrawal and a second restart the reader and observer remained blocked. The original revision rejected an identical rewrite of the excluded control. The three flagged observations each had a review case. An initial evaluation before OpenCTI delivery recorded missing evidence. The later pass updated the evidence on the same open case. The lab confirmed this link again in the recovered tenant copy. Each of four providers recovered a signed queue before submission, after acceptance and after receipt reconciliation. Each retained one observation. At both interruption points each provider required the observer proof for recovery. A missing proof and an incorrect grant history digest each blocked reconstruction. After withdrawal, the verifier matched the signed grant history to the original observation and rejected signed copies with an omitted grant, reversed order or a changed deadline. After withdrawal, each journal and its matching assessment history agreed at a signed tenant checkpoint. Delivery and signing rejected six damaged copies per provider. Offline review also rejected the four damaged copies with completed queues. After re-enrollment, all four refused the prior plain and signed reports and recorded zero new observations. Each quarantined copy preserved both withdrawals and the delivery receipt. All four rejected a substituted receipt and a reactivated enrollment. After a separate restart with an edited enrollment, each scheduler refused the run. Peer requests succeeded and the affected tenant ledger stayed unchanged. No customer systems participated.</p>
     <p>Each native export reached a private inbox through the signed publisher. Replacing a signature during the final grant stopped publication before JSON became visible. Retrying preserved the signature and staging created no server observations.</p>
     <p>Each relay rejected missing and mismatched publisher markers before reservation. Replacing either the signature or the marker during separate delivery retries left the reservation pending. A fresh attempt verified the signed bytes and reconciled the duplicate. Each provider drill verified six planned API shutdowns. Each provider queue restarted twice with both tenant ledgers checked against signed receipts. After the report committed, the API refused to restart with the earlier receipts. Each renewal linked the active tenant to its prior signed position and retained the idle tenant’s original receipt. The two-tenant stream drill advanced both positions before forced termination and checked them on restart. In both drills, each growing ledger required a separate reviewer signature. Restart with a substituted reviewer key failed before serving. One local operator controlled both roles. Independent approval remains pending.</p>
@@ -218,6 +242,17 @@ Batch duration includes local readback, claim and receipt storage. It excludes r
         html_out += (f"<tr><td>{escape(tenant)}</td><td>{row['p95_due_to_receipt_us']/1000:.2f}</td>"
                      f"<td>{row['worst_due_to_receipt_us']/1000:.2f}</td>"
                      f"<td>{row['missed_slots']} of 200</td>{recoveries}</tr>")
+    html_out += "</tbody></table>"
+    html_out += """<h3>Delivery at the end of the 120-second schedule</h3>
+<p>Each row accounts for 200 batches. A receipt saved exactly at the cutoff counts as confirmed.
+Drain time measures the additional wait for the final receipt. A missing receipt at the cutoff leaves the server outcome uncertain.</p>
+<table><thead><tr><th>Tenant</th><th>Awaiting capture</th><th>Saved, awaiting send</th>
+<th>Sent, awaiting receipt</th><th>Confirmed</th><th>Drain time (ms)</th></tr></thead><tbody>"""
+    for tenant, track in stream['pacing']['send_and_receipt_us'].items():
+        row=window_close(stream['capture'][tenant]['captured_us'],track,stream['interval_ms']*1000)
+        html_out += (f"<tr><td>{escape(tenant)}</td><td>{row['uncaptured']}</td><td>{row['queued']}</td>"
+                     f"<td>{row['awaiting_receipt']}</td><td>{row['confirmed']}</td>"
+                     f"<td>{row['drain_us']/1000:.2f}</td></tr>")
     html_out += "</tbody></table>"
     html_out += """<h3>Late batches by tenant</h3>
 <p>Peak overdue counts scheduled batches past deadline without a stored receipt at the same time.

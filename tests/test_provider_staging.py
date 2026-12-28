@@ -55,6 +55,58 @@ assert.throws(() => net.connect({host:'example.invalid',port:1}), /Loopback requ
                        check=True,timeout=10)
 
 
+class ReaderFilesTests(unittest.TestCase):
+    def setUp(self):
+        from cyberengine.stage import write_private
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.inputs=[Path(folder.name)/name for name in ('issuer','certificate','config','key')]
+        for path in self.inputs:
+            write_private(path,path.name.encode())
+
+    def test_unchanged_inputs_are_stable_and_same_contents_replacement_invalidates_each(self):
+        from scripts.restore_service import reader_identity
+        from cyberengine.stage import write_private
+        for path in self.inputs:
+            with self.subTest(path=path.name):
+                pinned=reader_identity(*self.inputs)
+                self.assertEqual(reader_identity(*self.inputs),pinned)
+                replacement=path.with_name('replacement')
+                write_private(replacement,path.read_bytes())
+                replacement.replace(path)
+                self.assertNotEqual(reader_identity(*self.inputs),pinned)
+
+    def test_refuses_public_or_linked_key_before_use(self):
+        from scripts.restore_service import reader_identity
+        key=self.inputs[-1]
+        key.chmod(0o644)
+        with self.assertRaises(RuntimeError):
+            reader_identity(*self.inputs)
+        key.chmod(0o600)
+        other=key.with_name('other')
+        other.hardlink_to(key)
+        with self.assertRaises(RuntimeError):
+            reader_identity(*self.inputs)
+        key.unlink()
+        key.symlink_to(other)
+        with self.assertRaises(RuntimeError):
+            reader_identity(*self.inputs)
+
+    def test_change_between_file_reads_is_rejected_and_key_contents_are_excluded(self):
+        from unittest.mock import patch
+        from scripts import restore_service
+        from cyberengine.relay import read_file
+        calls=[]
+        def change(path,limit):
+            calls.append(path)
+            if path==self.inputs[1]:
+                self.inputs[0].write_bytes(b'replaced issuer')
+            return read_file(path,limit)
+        with patch.object(restore_service,'read_file',change),self.assertRaisesRegex(RuntimeError,'inputs changed'):
+            restore_service.reader_identity(*self.inputs)
+        self.assertEqual(calls,self.inputs[:3])
+
+
 class PinnedRestoreTests(unittest.TestCase):
     def setUp(self):
         self.pin=dict(namespace='default',name='review',creationTimestamp='2026-12-01T00:00:00Z',resourceVersion='123',
@@ -84,7 +136,8 @@ class PinnedRestoreTests(unittest.TestCase):
             return json.dumps(self.document|dict(metadata=self.pin))
         result=paired_read('default',self.pin,self.backup,fetch,read,lambda:calls.append('grant'),confirm=confirm)
         self.assertEqual(calls,['grant',('backup','default'),'grant','grant',('restore','default'),
-                                'grant','grant',('backup','default'),'grant','grant',('confirmation','default'),'grant'])
+                                'grant','grant',('backup','default'),'grant','grant',('confirmation','default'),'grant',
+                                'grant',('backup','default'),'grant'])
         self.assertEqual(result,dict(kind='Restore',apiVersion='velero.io/v1',
                                      metadata=dict(creationTimestamp=self.pin['creationTimestamp'])))
 
@@ -129,7 +182,7 @@ class PinnedRestoreTests(unittest.TestCase):
     def test_authorization_loss_stops_before_next_provider_operation(self):
         from scripts.restore_service import paired_read
         self.prepare_backup()
-        for limit in range(8):
+        for limit in range(10):
             calls=[]
             grants=iter(range(limit))
             def grant():
@@ -146,7 +199,7 @@ class PinnedRestoreTests(unittest.TestCase):
                 return json.dumps(self.document|dict(metadata=self.pin))
             with self.subTest(limit=limit),self.assertRaises(PermissionError):
                 paired_read('default',self.pin,self.backup,fetch,read,grant,confirm=confirm)
-            self.assertEqual(calls,['backup','restore','backup','confirmation'][:(limit+1)//2])
+            self.assertEqual(calls,['backup','restore','backup','confirmation','backup'][:(limit+1)//2])
 
     def test_restore_metadata_must_still_match_after_second_backup_read(self):
         from scripts.restore_service import paired_read
@@ -183,6 +236,50 @@ class PinnedRestoreTests(unittest.TestCase):
                 raise exc
             with self.assertRaises(exc):
                 check(unavailable)
+
+    def test_final_backup_rechecks_identity_after_successful_confirmation(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        for change in (dict(uid=self.pin['uid']),dict(resourceVersion='124'),dict(namespace='control'),
+                       dict(deletionTimestamp='now'),dict(name='other'),dict(creationTimestamp='later')):
+            events=[]
+            def fetch(ns):
+                if 'confirmed' in events:
+                    events.append('final')
+                    return json.dumps(self.document|dict(metadata=self.backup|change))
+                events.append('backup')
+                return json.dumps(self.document)
+            def confirm(ns):
+                events.append('confirmed')
+                return json.dumps(self.document|dict(metadata=self.pin))
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                paired_read('default',self.pin,self.backup,fetch,lambda ns:self.record,lambda:None,confirm=confirm)
+            self.assertEqual(events,['backup','backup','confirmed','final'])
+
+    def test_readable_restore_alone_cannot_release_a_pair(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        for error in (TimeoutError,PermissionError,FileNotFoundError):
+            confirmed=[]
+            def fetch(ns):
+                if confirmed:
+                    raise error
+                return json.dumps(self.document)
+            def confirm(ns):
+                confirmed.append(ns)
+                return json.dumps(self.document|dict(metadata=self.pin))
+            with self.subTest(error=error),self.assertRaises(error):
+                paired_read('default',self.pin,self.backup,fetch,lambda ns:self.record,lambda:None,confirm=confirm)
+            self.assertEqual(confirmed,['default'])
+
+    def test_full_object_cannot_substitute_for_last_backup_metadata(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        reads=iter([self.document,self.document,self.document|dict(spec={})])
+        with self.assertRaisesRegex(RuntimeError,'backup metadata required'):
+            paired_read('default',self.pin,self.backup,lambda ns:json.dumps(next(reads)),
+                        lambda ns:self.record,lambda:None,
+                        confirm=lambda ns:json.dumps(self.document|dict(metadata=self.pin)))
 
     def test_bad_pins_stop_before_either_provider_read(self):
         from scripts.restore_service import paired_read
