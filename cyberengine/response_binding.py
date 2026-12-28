@@ -4,7 +4,7 @@ from .store import digest
 
 REQUEST = 'X-Collector-Nonce'
 RESPONSE = 'X-Collector-Receipt'
-OPERATIONS = ('assessment-grant', 'assessment-report')
+OPERATIONS = ('assessment-grant', 'assessment-report', 'events')
 
 
 def valid_nonce(value):

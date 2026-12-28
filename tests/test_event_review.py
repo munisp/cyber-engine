@@ -1,4 +1,5 @@
 import json
+import httpx
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cyberengine.store import canonical, digest, txn
 from scripts.anchor import confirm, seal
-from scripts.event_review import manifest, reconcile
+from scripts.event_review import manifest, reconcile, record_tag, read_tags
+from cyberengine.collect import submit_batch
+from cyberengine.types import Batch
 from scripts.release import check_source
 from tests import test_service as base
 
@@ -29,9 +32,11 @@ class CollectorReview(unittest.TestCase):
         self.batches = [dict(events=[base.ev('inventory', str(i)) for i in group])
                         for group in ((1, 2), (3,))]
         self.packet = self.sign(self.batches)
-        for batch in self.batches:
-            self.request('inventory', 'events', batch)
+        self.tags = [self.submit(batch['events'])[1] for batch in self.batches]
         self.receipt = seal(self.cfg, 'harbor', self.auditor)
+
+    def submit(self, events, dropped=0, url='https://127.0.0.1/v1/harbor/events'):
+        return submit_batch(self.c, url, self.token('inventory'), events, dropped)
 
     def sign(self, batches):
         return manifest(self.cfg, 'harbor', 'inventory', batches, self.sender)
@@ -106,7 +111,113 @@ class CollectorReview(unittest.TestCase):
             good=subprocess.run(args,capture_output=True,timeout=20)
             self.assertEqual(good.returncode,0,good.stderr)
             self.assertEqual(json.loads(good.stdout),self.review())
+            files = [Path(folder)/str(i) for i in range(2)]
+            for path, tag in zip(files, self.tags, strict=True):
+                record_tag(path, tag)
+            result = subprocess.run(args + ['--tags', *files], capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), dict(self.review(), matched_receipts=2))
+            bad = subprocess.run(args + ['--tags', *reversed(files)], capture_output=True, timeout=20)
+            self.assertEqual((bad.returncode, bad.stdout), (2, b''))
             paths[0].chmod(0o644)
             bad=subprocess.run(args,capture_output=True,timeout=20)
             self.assertEqual((bad.returncode,bad.stdout),(2,b''))
             self.assertNotIn(folder.encode(),bad.stderr)
+
+    def test_receipt_sequence_matches_only_the_signed_actor_history(self):
+        a, b = self.tags
+        self.assertEqual(self.review(tags=[a,b])['matched_receipts'], 2)
+        for wrong in ([], [a], [a,b,a], [a,a], [b,a], [a,'0'*64], [a,True], {a,b}):
+            with self.subTest(wrong=type(wrong)), self.assertRaises(ValueError):
+                self.review(tags=wrong)
+
+    def test_private_receipts_are_exclusive_and_bounded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'first'
+            record_tag(path, self.tags[0])
+            with self.assertRaises(FileExistsError):
+                record_tag(path, self.tags[1])
+            self.assertEqual(read_tags([path]), self.tags[:1])
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                read_tags([path])
+            path.chmod(0o600)
+            path.write_bytes(b'0'*65)
+            with self.assertRaises(ValueError):
+                read_tags([path])
+
+    def test_batch_receipt_includes_loss_count_and_canonical_defaults(self):
+        events = [base.ev('inventory','loss')]
+        with patch.object(self.c,'post',wraps=self.c.post) as post:
+            data, tag = self.submit(events, 3)
+        self.assertEqual(data, {'accepted':1, 'dropped':3})
+        self.assertNotIn('peer', post.call_args.kwargs['json']['events'][0])
+        model = Batch(events=events, dropped=3).model_dump()
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT ref FROM audit WHERE tag=?',(tag,)).fetchone()[0],
+                             digest([{},model,data]))
+
+    def test_reordered_request_and_stale_equal_count_reply_do_not_confirm(self):
+        real = self.c.post
+        replies = []
+        def swap(url, **kw):
+            kw['json']['events'].reverse()
+            replies.append(real(url, **kw))
+            return replies[-1]
+        events = [base.ev('inventory',i) for i in ('one','two')]
+        with patch.object(self.c,'post',side_effect=swap) as post, self.assertRaises(ValueError):
+            self.submit(events)
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(replies[0].status_code, 200)
+        with patch.object(self.c,'post',return_value=replies[0]), self.assertRaises(ValueError):
+            self.submit(events[::-1])
+
+    def test_bad_envelopes_and_counts_even_with_matching_header(self):
+        events = [base.ev('inventory','counts')]
+        model = Batch(events=events).model_dump()
+        tag = self.tags[0]
+        for tenant, data, copies in [
+                ('summit',dict(accepted=1,dropped=0),1), ('harbor',dict(accepted=True,dropped=0),1),
+                ('harbor',dict(accepted=1,dropped=False),1), ('harbor',dict(accepted=0,dropped=1),1),
+                ('harbor',dict(accepted=1,dropped=1),1), ('harbor',dict(accepted=1,dropped=0),0),
+                ('harbor',dict(accepted=1,dropped=0),2)]:
+            def reply(url, **kw):
+                nonce = kw['headers']['X-Collector-Nonce']
+                value = digest(['collector-response-v1','harbor','events',nonce,digest([{},model,data]),tag])
+                return httpx.Response(200, json=dict(tenant=tenant,data=data,audit_tag=tag),
+                                      headers=[('X-Collector-Receipt',value)]*copies)
+            with patch.object(self.c,'post',side_effect=reply), self.assertRaises(ValueError):
+                self.submit(events)
+
+    def test_ambiguous_endpoints_are_rejected_before_delivery(self):
+        with patch.object(self.c,'post') as post:
+            for path in ('harbor/events?x=1','harbor/events#x','harbor/../summit/events',
+                         'harbor/%65vents','harbor/events\n','harbor/assessment-report'):
+                with self.assertRaises(ValueError):
+                    self.submit([], url='https://localhost/v1/'+path)
+            post.assert_not_called()
+
+    def test_malformed_confirmation_requests_leave_sender_history_unchanged(self):
+        path = '/v1/harbor/events'
+        auth = [('Authorization','Bearer '+self.token('inventory'))]
+        header = ('X-Collector-Nonce','a'*64)
+        body = dict(events=[base.ev('inventory','pending')])
+        for target, headers in [(path,[header,header]), (path+'?offset=1',[header]),
+                                (path,[('X-Collector-Nonce','A'*64)])]:
+            response = self.c.post(target, headers=auth+headers, json=body)
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn('X-Collector-Receipt', response.headers)
+        self.assertEqual(self.review(tags=self.tags)['matched_receipts'], 2)
+        legacy = self.c.post(path, headers=auth, json=body)
+        self.assertEqual(legacy.status_code, 200)
+        self.assertNotIn('X-Collector-Receipt', legacy.headers)
+
+    def test_bound_heartbeat_is_not_a_complete_export(self):
+        data, tag = self.submit([])
+        self.assertEqual(data, dict(accepted=0,dropped=0))
+        self.assertNotIn(tag, self.tags)
+        with self.assertRaises(ValueError):
+            self.sign([dict(events=[])])
+        point = seal(self.cfg, 'harbor', self.auditor)
+        with self.assertRaises(ValueError):
+            self.review(tags=self.tags, receipt=point, checkpoint=digest(point))

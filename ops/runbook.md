@@ -85,10 +85,17 @@ public keys and the two expected digests in independently trusted custody.
    digests. A complete series can contain 1–1,000 nonempty batches of up to 200
    records each, with unique IDs and no reported drops. Do not omit a heartbeat
    or a dropped batch to fit this profile. Use a dedicated synthetic collector.
-2. Stop intake and the local API. Have a separate audit signer seal the current
+2. Upgrade the staging API before the collector. Use `cyberengine.collect.submit_batch`
+   with a private, certificate-verifying loopback HTTPS client and the approved
+   tenant URL. For each confirmed response, pass its second return value to
+   `scripts.event_review.record_tag(path, tag)` with a new private path in
+   manifest order. The helper creates one file per batch and syncs the file
+   and directory. A missing response or a file error can follow a commit.
+   Stop on uncertainty and retain the originals. Never retry blindly.
+3. Stop intake and the local API. Have a separate audit signer seal the current
    tenant history using `scripts.anchor`. Preserve that receipt and its digest.
    Supply raw 32-byte public keys, never private keys, to the review command.
-3. Run the following from the staging checkout with the private file references
+4. Run the following from the staging checkout with the private file references
    and pinned values set locally.
 
 ```sh
@@ -96,6 +103,13 @@ python3 -m scripts.event_review "$CONFIG" harbor inventory \
   "$MANIFEST" "$SENDER_PUBLIC" "$RECEIPT" "$AUDITOR_PUBLIC" \
   --expected "$MANIFEST_DIGEST" --checkpoint "$AUDIT_DIGEST"
 ```
+
+The command above compares the signed histories only. To also compare the
+returned audit tags, append `--tags "$FIRST_TAG" "$SECOND_TAG"` for two
+batches, or supply one path per batch in order. Require `matched_receipts`
+to equal the manifest length for this stronger check. A missing field means
+the tags were never compared. A copy of a ledger tag alone cannot prove
+that a particular client received it.
 
 A match covers historical API acceptance of those normalized batches, including
 order and batch boundaries. It does not prove that upstream collection was complete,

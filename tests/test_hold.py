@@ -719,6 +719,8 @@ class PreflightTests(unittest.TestCase):
             (['interruption'],'graceful'),(['customer_acceptance'],'accepted'),
             (['release'],'approved'),(['tenants','harbor','history','matched_events'],True),
             (['tenants','summit','peer_manifest_rejected'],False),
+            (['tenants','harbor','history','matched_receipts'],True),
+            (['tenants','summit','peer_receipt_rejected'],False),
             (['tenants','summit','stored_events'],2),(['tenants','harbor','duplicate'],200)])
 
     def test_resealed_reference_and_acceptance_substitutions_are_rejected(self):
@@ -931,7 +933,7 @@ class PreflightTests(unittest.TestCase):
         self.assert_evidence_rejected('stream',[
             (['crash_recovery','sender_history',tenant,key],value)
             for tenant in ('harbor','summit')
-            for key,value in [('matched_events',9999),('matched_batches',200.0),
+            for key,value in [('matched_events',9999),('matched_batches',200.0),('matched_receipts',199),
                               ('customer_acceptance','approved'),('release','approved')]])
 
     def test_resealed_metric_receipts_must_match_both_tenants(self):

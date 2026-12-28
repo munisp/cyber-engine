@@ -14,7 +14,8 @@ import time
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_intake import deliver
 from scripts.anchor import seal
-from scripts.event_review import manifest, reconcile
+from cyberengine.collect import submit_batch
+from scripts.event_review import manifest, reconcile, record_tag, read_tags
 from cyberengine.relay import read_file
 from cyberengine.store import canonical
 from legacy.defense import unique_keys
@@ -66,7 +67,7 @@ def prepare(lab,tenant,batches):
     return path,producer.public_key(),digest(packet)
 
 
-def crash_recovery(lab,call,senders,previous):
+def crash_recovery(lab,call,senders,previous,receipts):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
@@ -87,8 +88,8 @@ def crash_recovery(lab,call,senders,previous):
         path,public,pin=senders[tenant]
         packet=json.loads(read_file(path,131072),object_pairs_hook=unique_keys)
         result=reconcile(cfg,tenant,'inventory',packet,public,pin,
-                         checkpoint,auditor.public_key(),digest(checkpoint))
-        require(result['matched_events']==SIZE*ROUNDS and result['matched_batches']==ROUNDS,
+                         checkpoint,auditor.public_key(),digest(checkpoint),tags=read_tags(receipts[tenant]))
+        require(result['matched_receipts']==ROUNDS and result['matched_events']==SIZE*ROUNDS and result['matched_batches']==ROUNDS,
                 'collector history mismatch')
         histories[tenant]=result
         archive=lab.root/(tenant+'.backup')
@@ -264,9 +265,14 @@ def exercise(lab):
     exports={t:[dict(events=batch(t,n)) for n in range(ROUNDS)] for t in TENANTS}
     senders={t:prepare(lab,t,exports[t]) for t in TENANTS}
 
+    receipts={t:[] for t in TENANTS}
     def publish(t,n):
         start = time.monotonic()
-        result = call(t,'inventory','events',exports[t][n])
+        result,tag=submit_batch(lab.client,f'{lab.api}/v1/{t}/events',
+                                tokens[t,'inventory'],exports[t][n]['events'])
+        path=lab.root/f'{t}-{n:04}.tag'
+        record_tag(path,tag)
+        receipts[t].append(path)
         elapsed = time.monotonic()-start
         require(result==dict(accepted=SIZE,dropped=0),'batch delivery')
         return elapsed
@@ -302,7 +308,7 @@ def exercise(lab):
                 timings[t].append(future.result())
             time.sleep(max(0,started+(n+1)*INTERVAL_MS/1000-time.monotonic()))
     seconds = time.monotonic()-started
-    recovery,proofs = crash_recovery(lab,call,senders,previous)
+    recovery,proofs = crash_recovery(lab,call,senders,previous,receipts)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)

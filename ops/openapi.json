@@ -3453,6 +3453,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Collector-Nonce",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "Use one fresh random nonce per collector request. Relays require it. Omit query parameters."
           }
         ],
         "x-allowed-roles": [
@@ -3460,7 +3472,18 @@
         ],
         "responses": {
           "200": {
-            "description": "Scoped envelope with tenant, data, audit_tag"
+            "description": "Scoped envelope with tenant, data, audit_tag",
+            "headers": {
+              "X-Collector-Receipt": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 64,
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "description": "Returned after commit when the request includes X-Collector-Nonce. Check before accepting the grant or advancing a delivery. Requires authenticated TLS. See ops/signed-queue.md."
+              }
+            }
           },
           "default": {
             "description": "Rejected request or unavailable service"

@@ -60,7 +60,9 @@ must fail selection. Only the normalized Kubernetes event reaches Cyber Engine.
 
 Each source signs a batch manifest before sending. After both acknowledgements,
 the exercise stops the Cyber Engine API abruptly, reconciles each signed history
-against a tenant ledger and rejects the peer manifest. Restart requires both
+against a tenant ledger and checks each saved response tag against the same
+ordered history. Swapping just the peer manifest or just the peer tag must
+fail independently. Restart requires both
 tenant checkpoints. Duplicate and cross-tenant submissions must leave one original
 event and one case per tenant. All keys remain under one lab operator. The
 exercise covers local process recovery and has no independent key custody.

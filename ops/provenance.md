@@ -822,3 +822,28 @@ are separate. Effectiveness remains unassessed.
 The general service, broker resilience, custody, browser and financial
 reports are historical. The combined service lab exceeds the available
 scratch space and memory. All production gates remain held.
+
+### Event receipts across an interrupted API
+
+This revision follows bd36d4a. The collector checks the TLS response
+against a fresh nonce, tenant, canonical request, exact counts and audit
+tag. After API interruption the stream checked 400 private tag files
+against the ordered audit entries and two separately signed sender
+manifests. The two-minute run delivered 20,000 events. Timings include
+saving each tag and syncing its directory on temporary storage. This
+measures local process recovery on a shared host. Power failure, storage
+loss, independent key custody and sustained service targets remain open.
+
+The separate Kubernetes and Falco audit-file drill checked two original
+tags and rejected both peer substitutions. No workload or runtime sensor
+was involved. The standalone detection and pinned framework runs kept
+signal linkage, identifiers and effectiveness separate. One early HTTPS
+exercise stopped at the evidence gate while the updated cluster report
+and previous checkpoint differed. Regenerate the inventory with matching
+reports before running the full verification. Never disable that check.
+
+Provider results cover separate disposable service paths as described
+in [the service guide](services.md#provider-assessment-drill). The combined
+general service report is historical. Broker resilience and the browser
+exercise use a separate subset of the pinned service dependencies.
+The release remains held for independent review and customer acceptance.

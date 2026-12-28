@@ -9,7 +9,8 @@ from cyberengine.relay import read_file
 from cyberengine.store import digest, load, txn, verify
 from legacy.defense import unique_keys
 from scripts.anchor import seal
-from scripts.event_review import manifest, reconcile
+from cyberengine.collect import submit_batch
+from scripts.event_review import manifest, reconcile, record_tag, read_tags
 
 import httpx
 from cryptography import x509
@@ -157,19 +158,20 @@ def exercise(lab):
         write_private(path,json.dumps(document).encode())
         signed[tenant]=path,producer.public_key(),digest(document)
 
-    def deliver(tenant,actor,expected):
+    def reject(tenant,actor,expected):
         headers={'Authorization':'Bearer '+issue(lab.path,actor,'kube')}
         response=lab.client.post(lab.api+'/v1/'+tenant+'/events',json=batches[actor],headers=headers)
         require(response.status_code==expected,'unexpected collector response')
-        if expected==200:
-            result=response.json()
-            require(result['tenant']==tenant and result['audit_tag'] and
-                    result['data']==dict(accepted=1,dropped=0),'unconfirmed batch')
         return response.status_code
 
     lab.engine()
+    receipts={}
     for tenant in OBSERVERS:
-        deliver(tenant,tenant,200)
+        _,tag=submit_batch(lab.client,lab.api+'/v1/'+tenant+'/events',
+                           issue(lab.path,tenant,'kube'),batches[tenant]['events'])
+        path=lab.root/(tenant+'.tag')
+        record_tag(path,tag)
+        receipts[tenant]=[path]
     proofs,_=lab.checkpoints(None)
     child=lab.jobs['engine']
     child.kill()
@@ -180,23 +182,24 @@ def exercise(lab):
         peer,=OBSERVERS.keys()-{tenant}
         auditor=Ed25519PrivateKey.generate()
         checkpoint=seal(cfg,tenant,auditor)
-        def review(sender):
+        def review(sender,tags):
             path,key,pin=signed[sender]
             document=json.loads(read_file(path,4096),object_pairs_hook=unique_keys)
             return reconcile(cfg,tenant,'kube',document,key,pin,checkpoint,
-                             auditor.public_key(),digest(checkpoint))
-        confirmed=review(tenant)
-        try:
-            review(peer)
-        except ValueError:
-            tenants[tenant]=dict(history=confirmed,peer_manifest_rejected=True)
-        else:
-            raise RuntimeError('peer history accepted')
+                             auditor.public_key(),digest(checkpoint),tags=read_tags(tags))
+        confirmed=review(tenant,receipts[tenant])
+        for sender,tags in ((peer,receipts[tenant]),(tenant,receipts[peer])):
+            try:
+                review(sender,tags)
+            except ValueError:
+                continue
+            raise RuntimeError('peer history or receipt accepted')
+        tenants[tenant]=dict(history=confirmed,peer_manifest_rejected=True,peer_receipt_rejected=True)
     guarded=lab.engine(proofs)
     for tenant in OBSERVERS:
         peer,=OBSERVERS.keys()-{tenant}
-        denied=deliver(tenant,peer,403)
-        duplicate=deliver(tenant,tenant,409)
+        denied=reject(tenant,peer,403)
+        duplicate=reject(tenant,tenant,409)
         headers={'Authorization':'Bearer '+issue(lab.path,tenant,'analyst')}
         result=lab.client.get(lab.api+'/v1/'+tenant+'/cases',headers=headers).raise_for_status().json()
         case,=result['data']

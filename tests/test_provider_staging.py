@@ -397,7 +397,8 @@ class CollectorContract(unittest.TestCase):
                     self.assertIsNone(re.fullmatch(pattern,invalid))
                 bound.add((method,path))
         self.assertEqual(bound,{('get','/v1/{tenant}/assessment-grant'),
-                                ('post','/v1/{tenant}/assessment-report')})
+                                ('post','/v1/{tenant}/assessment-report'),
+                                ('post','/v1/{tenant}/events')})
 
 
 class AuditPreparationTests(unittest.TestCase):

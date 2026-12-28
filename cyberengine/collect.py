@@ -7,7 +7,11 @@ from urllib.parse import urlsplit
 import httpx
 from legacy.defense import unique_keys
 from .store import digest, now, canonical
-from .types import Event
+import re
+import secrets
+from . import response_binding as rb
+from .relay import response_data, confirm
+from .types import Event, Batch
 from .catalog import RULES
 
 def stamp(raw):
@@ -181,13 +185,32 @@ def poll(url, ca, token, profile, asset, **bindings):
         raise ValueError('invalid page')
     return [normalize(profile, r, asset, **bindings) for r in data]
 
+def submit_batch(client, url, token, events, dropped=0):
+    """Send once. An unconfirmed response may follow a successful commit."""
+    url_check(url)
+    match = re.fullmatch(r'https://(?:127\.0\.0\.1|localhost)(?::[0-9]+)?/v1/([a-z][a-z0-9-]{1,39})/events', url)
+    if not match:
+        raise ValueError('Expected scoped event endpoint')
+    tenant = match[1]
+    batch = Batch.model_validate(dict(events=events, dropped=dropped))
+    nonce = secrets.token_hex(32)
+    headers = {'Authorization': 'Bearer ' + token, rb.REQUEST: nonce}
+    response = client.post(url, headers=headers, json=batch.model_dump(exclude_none=True),
+                           follow_redirects=False)
+    if response.status_code != 200:
+        raise RuntimeError('batch rejected ' + str(response.status_code))
+    data, tag = response_data(response, tenant)
+    if (set(data) != {'accepted', 'dropped'} or any(type(v) is not int for v in data.values())
+            or data != dict(accepted=len(batch.events), dropped=batch.dropped)):
+        raise ValueError('Unconfirmed batch counts')
+    confirm(response, tenant, 'events', nonce, batch.model_dump(), data, tag)
+    return data, tag
+
+
 def deliver(url, ca, token, events, dropped=0):
     url_check(url)
     with httpx.Client(verify=ssl.create_default_context(cafile=str(ca)),trust_env=False,timeout=5,follow_redirects=False) as c:
-        r = c.post(url, headers={'Authorization': 'Bearer ' + token}, json={'events': events, 'dropped': dropped})
-        if r.status_code != 200:
-            raise RuntimeError('batch rejected ' + str(r.status_code))
-        return r.json()['data']
+        return submit_batch(c, url, token, events, dropped)[0]
 
 if __name__=='__main__':
     import argparse

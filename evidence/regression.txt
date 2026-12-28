@@ -142,9 +142,17 @@ test_recovered_report_requires_duplicate_receipt_and_both_withdrawals (tests.tes
 test_release_state_cannot_be_invented_or_removed (tests.test_event_retention.EventRetention.test_release_state_cannot_be_invented_or_removed) ... ok
 test_retention_requires_unambiguous_request_and_valid_period (tests.test_event_retention.EventRetention.test_retention_requires_unambiguous_request_and_valid_period) ... ok
 test_retirement_and_summary_must_commit_together (tests.test_event_retention.EventRetention.test_retirement_and_summary_must_commit_together) ... ok
+test_ambiguous_endpoints_are_rejected_before_delivery (tests.test_event_review.CollectorReview.test_ambiguous_endpoints_are_rejected_before_delivery) ... ok
+test_bad_envelopes_and_counts_even_with_matching_header (tests.test_event_review.CollectorReview.test_bad_envelopes_and_counts_even_with_matching_header) ... ok
+test_batch_receipt_includes_loss_count_and_canonical_defaults (tests.test_event_review.CollectorReview.test_batch_receipt_includes_loss_count_and_canonical_defaults) ... ok
+test_bound_heartbeat_is_not_a_complete_export (tests.test_event_review.CollectorReview.test_bound_heartbeat_is_not_a_complete_export) ... ok
 test_command_returns_counts_only_or_generic_stop (tests.test_event_review.CollectorReview.test_command_returns_counts_only_or_generic_stop) ... ok
 test_exact_history_is_read_only_and_bound_to_origin (tests.test_event_review.CollectorReview.test_exact_history_is_read_only_and_bound_to_origin) ... ok
 test_extra_commit_after_manifest_requires_reconciliation (tests.test_event_review.CollectorReview.test_extra_commit_after_manifest_requires_reconciliation) ... ok
+test_malformed_confirmation_requests_leave_sender_history_unchanged (tests.test_event_review.CollectorReview.test_malformed_confirmation_requests_leave_sender_history_unchanged) ... ok
+test_private_receipts_are_exclusive_and_bounded (tests.test_event_review.CollectorReview.test_private_receipts_are_exclusive_and_bounded) ... ok
+test_receipt_sequence_matches_only_the_signed_actor_history (tests.test_event_review.CollectorReview.test_receipt_sequence_matches_only_the_signed_actor_history) ... ok
+test_reordered_request_and_stale_equal_count_reply_do_not_confirm (tests.test_event_review.CollectorReview.test_reordered_request_and_stale_equal_count_reply_do_not_confirm) ... ok
 test_stale_head_and_change_between_reads_block_review (tests.test_event_review.CollectorReview.test_stale_head_and_change_between_reads_block_review) ... ok
 test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
 test_misp_requires_explicit_flags (tests.test_exports.ExportTests.test_misp_requires_explicit_flags) ... ok
@@ -651,6 +659,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 651 tests in 111.482s
+Ran 659 tests in 108.741s
 
 OK

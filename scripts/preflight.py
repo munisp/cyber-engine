@@ -68,7 +68,7 @@ def check_stream(report):
         ms=row.pop('signed_delivery_ms',None)
         require(type(ms) is float and math.isfinite(ms) and ms>0)
         exact(row,dict(replay='duplicate',result=verdict,review_case=verdict=='unknown',revoked_grant=403))
-    histories={t:dict(matched_batches=200,matched_events=10000,release='held',
+    histories={t:dict(matched_batches=200,matched_receipts=200,matched_events=10000,release='held',
                       customer_acceptance='pending') for t in ('summit','harbor')}
     advanced=dict(harbor='reviewer_signed',summit='reviewer_signed')
     recovery=dict(termination='after_ack',continuity=advanced,checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,sender_history=histories,recovered=dict(harbor=10000,summit=10000),
@@ -110,8 +110,8 @@ def check_services(report,cluster):
         openbao=['version rotation','stale write denial','cross-tenant denial','revocation'],
         prometheus=dict(current=1,failed_controls=list(assessments.values()).count('fail')),
         recovery='verified dump, rows and RLS'))
-    history=dict(matched_batches=1,matched_events=1,release='held',customer_acceptance='pending')
-    tenant=dict(history=history,peer_manifest_rejected=True,cross_tenant=403,duplicate=409,stored_events=1)
+    history=dict(matched_batches=1,matched_receipts=1,matched_events=1,release='held',customer_acceptance='pending')
+    tenant=dict(history=history,peer_manifest_rejected=True,peer_receipt_rejected=True,cross_tenant=403,duplicate=409,stored_events=1)
     exact(cluster,dict(audit='metadata',cases=2,components=['etcd','kube-apiserver','Falco k8saudit'],
                        cross_tenant=403,duplicate=409,falco_alerts=2,rbac_denial=403,workloads=0,
                        runtime_monitoring=False,tenants=dict(harbor=tenant,summit=tenant),checkpoint_tenants=2,
