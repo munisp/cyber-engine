@@ -304,11 +304,19 @@ Run `make stream` in the core environment. This sends two concurrent synthetic i
 
 ### Inventory capture during restarts
 
-Each tenant starts with a frozen synthetic export and a separately signed manifest. A writer persists one batch every 600 ms in a private directory, even while the sender waits for the API to restart. The schedule begins after export preparation. A capture completes after the file and directory sync. Count a capture as late if that takes it past the next slot. Peak unconfirmed depth counts stored batches still awaiting a saved API receipt, including any request in progress. The release check reconstructs these measures from both timelines.
+Each tenant starts with a frozen synthetic export and a separately signed manifest. A writer persists one batch every 600 ms in a private directory, even while the sender waits for the API to restart. The schedule begins after export preparation. A capture completes after the batch and its separate digest file have each been synced along with their directories. Count a capture as late if that takes it past the next slot. Peak unconfirmed depth counts stored batches still awaiting a saved API receipt, including any request in progress. The release check reconstructs these measures from both timelines.
 
 The single sender verifies each saved batch against its signed manifest. A second key signs a numbered journal. Record zero binds the manifest. Before making a request the writer publishes a signed intent and records the claim. After the API confirms the exact request it stores the tag, then publishes the signed receipt. Each entry binds the prior digest. Publication uses exclusive private files and a separate directory of retained digests. A crash between the two writes stops recovery. A missing claim cannot erase an outstanding signed intent.
 
-The lab reconstructs progress after 66, 133 and 200 batches per tenant. The separate interruption drill stops the first sender immediately after saving the first receipt. A fresh process receives the original trust inputs and lab authorization. It reconstructs the prefix from files without an in-memory position. One replacement stops before its second request and the other immediately after response headers. The API can have committed in the latter case. Both outcomes require review and neither permits automatic retry.
+The lab reconstructs progress after 66, 133 and 200 batches per tenant. The separate interruption drill saves two of three planned batches, then stops the first sender immediately after saving the first receipt. A fresh process receives the original trust inputs and lab authorization. It reconstructs delivery from the signed journal and capture progress from the saved batches and separate digests. It checks the entire frozen export before appending the third batch. Neither position is passed into the replacement. The parent checks that the two original batches and digests kept their file identities and change times. One replacement stops before its second request and the other immediately after response headers. The API can have committed in the latter case. Both outcomes require review and neither permits automatic retry.
+
+#### Recover a partially captured inventory export
+
+Use a dedicated private directory per tenant for capture digests. The sender signs the requirement to check these digests in every journal entry. Capture writes the validated canonical batch with exclusive creation, then publishes its SHA-256 digest in the separate directory. Capture can run ahead of delivery. The sender checks the digest when reserving each batch. An interrupted publication can leave a file without a digest. Preserve both directories for review if that happens.
+
+Stop capture and delivery before calling `resume_capture` on a freshly reopened `WitnessedOutbox` with the original `captures` directory. Supply the complete, unchanged synthetic export in its original order. Recovery checks the signed manifest, confirmed prefix, exact filenames, stored batches and capture digests. Gaps, extra files, changed input or an unresolved signed intent block recovery. A valid prefix can include unsent batches. Recovery leaves them in place and writes only the remaining suffix. It returns the number of previously captured batches and never submits an event. Delivery still requires current authorization.
+
+The capture directory is a retained trust input. A digest records local persistence only. The exercise cannot detect coordinated deletion of the same unsent suffix from both copies. Use independent retention before relying on this outside staging. No external store or production custody is demonstrated.
 
 #### Review a stopped inventory sender
 
@@ -316,11 +324,11 @@ Stop capture and delivery before review. Use a verified offline copy of the isol
 
 ```sh
 python -m scripts.inventory_review "$CONFIG" "$TENANT" "$MANIFEST" "$PRODUCER_PUBLIC" \
-  "$CHECKPOINT" "$AUDITOR_PUBLIC" "$OUTBOX" "$JOURNAL" "$PINS" "$WITNESS_PUBLIC" \
+  "$CHECKPOINT" "$AUDITOR_PUBLIC" "$OUTBOX" "$JOURNAL" "$PINS" "$WITNESS_PUBLIC" --capture-pins "$CAPTURE_PINS" \
   --expected "$MANIFEST_DIGEST" --checkpoint "$CHECKPOINT_DIGEST"
 ```
 
-For a single unresolved send add `--interrupted-at N` using the one-based batch number. Exit 0 means the entire captured history matched. Exit 3 means the unresolved claim was reconciled to the stated checkpoint and still needs human review. Exit 2 blocks review on invalid or incomplete evidence. Preserve all files. Neither command authorizes delivery. The verifier checks the transcript before and after the ledger comparison. It emits counts and states only.
+For older journals created without capture digests omit `--capture-pins`. A journal that requires capture digests cannot be reviewed in that mode. The reviewer checks every saved batch against its digest before and after the ledger comparison, including unsent batches. For a single unresolved send add `--interrupted-at N` using the one-based batch number. Exit 0 means the entire captured history matched. Exit 3 means the unresolved claim was reconciled to the stated checkpoint and still needs human review. Exit 2 blocks review on invalid or incomplete evidence. Preserve all files. Neither command authorizes delivery. The verifier checks the transcript before and after the ledger comparison. It emits counts and states only.
 
 The lab operator controls all keys and directories. Loss of every copy, coordinated rollback, power failure and independent custody remain untested. A sender still needs current API authorization. These signatures attest to local observations only. Keep all artifacts private and dispose of the lab after review.
 
@@ -345,5 +353,7 @@ After the exact event comparison, each owner enrolls one synthetic access policy
 Run `make frameworks REFERENCE_DIR="$REFERENCE_DIR"` with the offline inputs in [the reference guide](mitre.md). These two additional exercises are separate from `make full`.
 
 ## Additional failure testing
+
+The disposable Keycloak JVM uses `-XX:TieredStopAtLevel=1` during the service, rollover and browser drills. This limits compilation work for short runs. It is scoped to the test issuer. The 90-second readiness wait, loopback TLS and authentication checks are unchanged. The rotation report times the initial and replacement handoffs separately with a monotonic clock, from setup through the first valid collector token. The handoff includes time outside the readiness wait. These samples do not establish a production startup target or human MFA.
 
 The [single-host recovery drill](resilience.md) uses the existing pinned PostgreSQL, Kafka and Keycloak distributions. Run `make resilience` separately or as the fourth service drill in `make full`. Keep independent heavy service suites on separate hosts or run them in sequence. Compare the results with [the recovery record](../evidence/resilience.json).

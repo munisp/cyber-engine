@@ -98,6 +98,43 @@ class CollectorReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.review(receipt=point,checkpoint=digest(point))
 
+    def test_cli_requires_original_capture_pins_for_new_journals(self):
+        from scripts.event_spool import WitnessedOutbox
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
+            captures = root/'captures'
+            for path in (*paths, captures):
+                path.mkdir(mode=0o700)
+            witness = Ed25519PrivateKey.generate()
+            files = [root/name for name in ('sender','producer','checkpoint','auditor','witness')]
+            for path, raw in zip(files, (canonical(self.packet).encode(),
+                    self.sender.public_key().public_bytes_raw(), canonical(self.receipt).encode(),
+                    self.auditor.public_key().public_bytes_raw(), witness.public_key().public_bytes_raw()), strict=True):
+                path.write_bytes(raw)
+                path.chmod(0o600)
+            sender = files[0], self.sender.public_key(), digest(self.packet)
+            box = WitnessedOutbox(*paths, self.cfg, 'harbor', sender, witness, create=True, captures=captures)
+            for i,batch in enumerate(self.batches):
+                box.capture(i,batch)
+                box.reserve(i)
+                box.record(i,self.tags[i])
+            args = [sys.executable,'-m','scripts.inventory_review',self.path,'harbor',
+                    *files[:4],*paths,files[4],'--expected',digest(self.packet),
+                    '--checkpoint',digest(self.receipt)]
+            opts = ['--capture-pins',captures]
+            valid = subprocess.run(args+opts,capture_output=True,timeout=25,check=True)
+            report = json.loads(valid.stdout)
+            self.assertEqual(report['verified_capture_pins'],2)
+            self.assertFalse(report['resume_authorized'])
+            for option in ([], ['--capture-pins',paths[2]], opts):
+                if option==opts:
+                    (captures/'1.pin').write_bytes((captures/'0.pin').read_bytes())
+                with self.subTest(option=option):
+                    blocked = subprocess.run(args+option,capture_output=True,timeout=25)
+                    self.assertEqual((blocked.returncode,blocked.stdout),(2,b''))
+                    self.assertNotIn(folder.encode(),blocked.stderr)
+
     def test_public_witness_review_matches_acknowledged_and_unresolved_batches(self):
         from scripts.event_spool import WitnessedOutbox
         from scripts.inventory_review import review

@@ -1,12 +1,30 @@
 """Exercise pinned collector key rollover using two disposable Keycloak realm imports."""
 import secrets
+from time import monotonic_ns
 from cyberengine.store import now
 from scripts.lab import require
 
 
+# Only short-lived synthetic realm imports use this JVM setting.
+ISSUER_JVM = '-XX:TieredStopAtLevel=1'
+
+
+def start_issuer(lab, secret, **options):
+    """Scope the dev JVM setting to the issuer and time the complete handoff."""
+    previous = lab.env.copy()
+    started = monotonic_ns()
+    try:
+        lab.env['JAVA_OPTS_APPEND'] = ISSUER_JVM
+        token = lab.keycloak(secret, **options)
+    finally:
+        lab.env.clear()
+        lab.env.update(previous)
+    return token, (monotonic_ns() - started) // 1_000_000
+
+
 def exercise(lab):
     secret=secrets.token_urlsafe(36)
-    first=lab.keycloak(secret,identity_only=True)
+    first,initial_ms=start_issuer(lab,secret,identity_only=True)
     old=lab.cfg['collector_issuer'].copy()
     lab.engine()
 
@@ -20,7 +38,7 @@ def exercise(lab):
     check(first,200)
     lab.stop('keycloak')
     # Recreate only this local realm, keeping issuer, tenant, client and subject stable.
-    second=lab.keycloak(secret,rollover=True,identity_only=True)
+    second,rollover_ms=start_issuer(lab,secret,rollover=True,identity_only=True)
     new=lab.cfg['collector_issuer']
     require(old['key']['kid']!=new['key']['kid'] and old['key']['n']!=new['key']['n'],'key rollover')
     require(all(new[k]==v for k,v in old.items() if k!='key'),'identity changed')
@@ -41,5 +59,6 @@ def exercise(lab):
     lab.cfg['tenants']['harbor']['access']['harbor-gateway']['until']=now()-1
     lab.engine()
     check(second,403)
-    return dict(issuer='local Keycloak re-import',new_before_pin=401,overlap=[200,200],
+    return dict(handoff_ms=dict(initial=initial_ms,rollover=rollover_ms),
+                issuer='local Keycloak re-import',new_before_pin=401,overlap=[200,200],
                 retired=401,current=200,other_tenant=403,disabled=403,human_mfa=False)

@@ -13,6 +13,7 @@ from cyberengine.reports import POLICIES, project
 from cyberengine.stage import issue, write_private
 from cyberengine.store import canonical, now
 from scripts.lab import BASE, Lab, address, require, wait
+from scripts.rotation import ISSUER_JVM
 from tests.test_assessment import fixtures
 from tests.test_exports import exports
 from tests.test_posture import extracts
@@ -91,6 +92,7 @@ def start(lab):
             "--https-certificate-key-file=" + str(lab.key),
             "--cache=local",
         ],
+        JAVA_OPTS_APPEND=ISSUER_JVM,
         JAVA_OPTS_KC_HEAP="-Xms128m -Xmx512m -XX:ActiveProcessorCount=3",
     )
     lab.ready(

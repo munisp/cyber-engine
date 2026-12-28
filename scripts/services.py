@@ -13,6 +13,7 @@ from scripts.delivery import deliver
 from scripts.inventory_service import migrate, inventory
 from scripts.sensors import offline
 from scripts.lab import Lab, require
+from scripts.rotation import start_issuer
 
 
 def exercise(lab):
@@ -25,7 +26,7 @@ def exercise(lab):
     migrate(lab)
     site = inventory(lab)
     lab.stop('netbox')
-    collector = lab.keycloak(lab.secrets())
+    collector, _ = start_issuer(lab, lab.secrets())
     lab.engine()
     tokens = {('harbor','gateway'):collector}
 

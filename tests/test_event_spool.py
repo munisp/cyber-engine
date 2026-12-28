@@ -261,3 +261,137 @@ class DeliveryWitness(unittest.TestCase):
         for unsafe in (self.journal, nested):
             with self.assertRaises(ValueError):
                 WitnessedOutbox(self.data, self.journal, unsafe, self.cfg, 'harbor', self.sender, self.key)
+
+
+class CaptureRecovery(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.data, self.journal, self.pins, self.captures = [
+            self.root/name for name in ('events', 'journal', 'pins', 'captures')]
+        for folder in (self.data, self.journal, self.pins, self.captures):
+            folder.mkdir(mode=0o700)
+        self.cfg = dict(mode='isolated', issuer='lab', tenants={
+            t: dict(sources=['inventory'], assets={'app': {}}, access={
+                t+'-inventory': dict(role='collector', source='inventory')
+            }) for t in ('harbor', 'summit')
+        })
+        self.key = Ed25519PrivateKey.generate()
+        producer = Ed25519PrivateKey.generate()
+        self.export = [dict(events=[ev('inventory', str(i))]) for i in range(4)]
+        path = self.root/'manifest'
+        ref = save(path, manifest(self.cfg, 'harbor', 'inventory', self.export, producer))
+        self.sender = (path, producer.public_key(), ref)
+        box = self.open(create=True)
+        for i in range(2):
+            box.capture(i, self.export[i])
+        box.reserve(0)
+        box.record(0, digest('first receipt'))
+
+    def open(self, **options):
+        from scripts.event_spool import WitnessedOutbox
+        options.setdefault('captures', self.captures)
+        return WitnessedOutbox(self.data, self.journal, self.pins, self.cfg,
+                               'harbor', self.sender, self.key, **options)
+
+    def test_recovers_only_missing_suffix_without_reserving_or_rewriting(self):
+        before = {p:(p.stat().st_ino,p.stat().st_ctime_ns,p.read_bytes())
+                  for p in self.root.glob('*/*')}
+        box = self.open()
+        self.assertEqual(box.resume_capture(self.export), 2)
+        self.assertEqual(self.open().resume_capture(self.export), 4)
+        for p, expected in before.items():
+            self.assertEqual((p.stat().st_ino,p.stat().st_ctime_ns,p.read_bytes()), expected)
+        self.assertFalse((self.data/'1.claim').exists())
+        self.assertEqual(box.position[0], 1)
+        for i in range(1, 4):
+            self.assertEqual(box.reserve(i), Batch.model_validate(self.export[i]).model_dump()['events'])
+            box.record(i, digest(i))
+        self.assertEqual(self.open().position[0], 4)
+
+    def test_checks_the_whole_source_before_appending_even_one_batch(self):
+        for i in (0, 1, 3):
+            changed = deepcopy(self.export)
+            changed[i] = self.export[2]
+            with self.subTest(index=i), self.assertRaises(ValueError):
+                self.open().resume_capture(changed)
+        self.assertFalse((self.data/'2.batch').exists())
+        self.assertFalse((self.captures/'2.pin').exists())
+
+    def test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled(self):
+        for path in (self.data/'1.batch', self.captures/'1.pin'):
+            moved = self.root/'saved'
+            path.rename(moved)
+            with self.subTest(file=path.name), self.assertRaises(ValueError):
+                self.open().resume_capture(self.export)
+            self.assertFalse(path.exists())
+            self.assertFalse((self.data/'2.batch').exists())
+            moved.rename(path)
+
+    def test_interrupted_pin_publication_and_unexpected_files_stop_recovery(self):
+        from unittest.mock import patch
+        box = self.open()
+        with patch('scripts.event_spool.record_tag', side_effect=OSError):
+            with self.assertRaises(OSError):
+                box.capture(2, self.export[2])
+        self.assertTrue((self.data/'2.batch').exists())
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+        (self.data/'2.batch').rename(self.data/'unexpected')
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+
+    def test_capture_pins_cannot_be_downgraded_reordered_or_made_public(self):
+        with self.assertRaises(ValueError):
+            self.open(captures=None)
+        with self.assertRaises(ValueError):
+            self.open(captures=self.pins)
+        self.captures.chmod(0o755)
+        with self.assertRaises(ValueError):
+            self.open()
+        self.captures.chmod(0o700)
+        (self.captures/'1.pin').write_bytes((self.captures/'0.pin').read_bytes())
+        box = self.open()
+        with self.assertRaises(ValueError):
+            box.resume_capture(self.export)
+        with self.assertRaises(ValueError):
+            box.reserve(1)
+        self.assertFalse((self.journal/'3.witness').exists())
+
+    def test_pin_cannot_replace_manifest_validation(self):
+        from hashlib import sha256
+        path = self.data/'1.batch'
+        path.write_bytes((self.data/'0.batch').read_bytes())
+        (self.captures/'1.pin').write_bytes(sha256(path.read_bytes()).hexdigest().encode())
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+
+    def test_lost_confirmed_pin_blocks_sender_recovery(self):
+        (self.captures/'0.pin').unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.open()
+
+    def test_unresolved_intent_also_stops_capture_resume(self):
+        box = self.open()
+        box.reserve(1)
+        with self.assertRaises(ValueError):
+            box.resume_capture(self.export)
+        with self.assertRaises(ReviewRequired):
+            self.open()
+        self.assertFalse((self.data/'2.batch').exists())
+
+    def test_directory_replacement_or_permission_change_blocks_further_writes(self):
+        import shutil
+        box = self.open()
+        self.captures.chmod(0o755)
+        with self.assertRaises(ValueError):
+            box.resume_capture(self.export)
+        self.captures.chmod(0o700)
+        previous = self.root/'prior'
+        self.captures.rename(previous)
+        shutil.copytree(previous, self.captures)
+        with self.assertRaises(ValueError):
+            box.capture(2, self.export[2])
+        with self.assertRaises(ValueError):
+            box.reserve(1)
+        self.assertFalse((self.journal/'3.witness').exists())
+        self.assertFalse((self.data/'2.batch').exists())

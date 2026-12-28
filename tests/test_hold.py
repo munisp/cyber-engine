@@ -1359,6 +1359,18 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             latency_summary(samples)
 
+    def test_capture_recovery_requires_matching_counts_for_each_tenant(self):
+        changes=[]
+        for tenant in ('harbor','summit'):
+            partial=['interrupted_senders','tenants',tenant]
+            complete=['crash_recovery','sender_history',tenant]
+            for path,count in [(partial+['preserved_captures'],2),
+                               (partial+['appended_after_restart'],1),
+                               (partial+['review','verified_capture_pins'],3),
+                               (complete+['verified_capture_pins'],200)]:
+                changes.extend((path,value) for value in (None,True,float(count),count+1,count-1))
+        self.assert_evidence_rejected('stream', changes)
+
     def test_resealed_witness_counts_cannot_authorize_replay_or_claim_custody(self):
         partial = ['interrupted_senders','tenants','harbor']
         complete = ['crash_recovery','sender_history','summit']

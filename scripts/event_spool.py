@@ -1,6 +1,7 @@
 """Bounded single-writer inventory outbox for the two disposable staging tenants."""
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 import re
@@ -44,7 +45,7 @@ def entries(cfg, tenant, sender):
 
 class Outbox:
     """The supervisor retains the expected manifest pin and acknowledged prefix."""
-    def __init__(self, folder, cfg, tenant, sender, expected=None):
+    def __init__(self, folder, cfg, tenant, sender, expected=None, *, captures=None):
         self.entries = entries(cfg, tenant, sender)
         self.assets = frozenset(cfg["tenants"][tenant]["assets"])
         self.pin = sender[2]
@@ -56,7 +57,7 @@ class Outbox:
             record_tag(marker, self.pin)
         require(read_file(marker, 64) == self.pin.encode())
         self.position = (0, self.pin)
-        self._restore(self.position if expected is None else expected)
+        self._restore(self.position if expected is None else expected, captures)
 
     def checked(self, index, raw):
         require(type(index) is int and 0 <= index < len(self.entries))
@@ -70,10 +71,13 @@ class Outbox:
 
     def capture(self, index, batch):
         request = self.checked(index, batch)
-        save(self.folder / f'{index}.batch', dict(purpose=PURPOSE, pin=self.pin, index=index, request=request))
+        return save(self.folder / f'{index}.batch', dict(purpose=PURPOSE, pin=self.pin, index=index, request=request))
 
-    def read(self, index):
+    def read(self, index, *, captures=None):
         raw = read_file(self.folder / f'{index}.batch', 1_048_576)
+        if captures is not None:
+            require(read_file(captures / 'manifest.pin', 64) == self.pin.encode())
+            require(read_file(captures / f'{index}.pin', 64) == sha256(raw).hexdigest().encode())
         item = json.loads(raw, object_pairs_hook=unique_keys)
         request = self.checked(index, item['request'])
         require(raw == canonical(dict(purpose=PURPOSE, pin=self.pin, index=index, request=request)).encode())
@@ -82,9 +86,9 @@ class Outbox:
     def claim(self, index):
         return digest([self.pin, index, self.entries[index], self.position])
 
-    def reserve(self, index):
+    def reserve(self, index, *, captures=None):
         require(self.position[0] == index)
-        events = self.read(index)
+        events = self.read(index, captures=captures)
         if os.path.lexists(self.folder / f'{index}.tag'):
             raise ReviewRequired('unexpected receipt')
         try:
@@ -103,12 +107,12 @@ class Outbox:
         self.position = (index+1, digest([claim, tag]))
         return path
 
-    def _restore(self, expected):
+    def _restore(self, expected, captures):
         """Accept exactly the witnessed prefix. Never infer progress from filenames."""
         count, tip = expected
         require(self.position == (0, self.pin) and type(count) is int and 0 <= count <= len(self.entries))
         for i in range(count):
-            self.read(i)
+            self.read(i, captures=captures)
             claim = self.claim(i)
             require(read_file(self.folder / f'{i}.claim', 64) == claim.encode())
             tag = read_file(self.folder / f'{i}.tag', 64).decode('ascii')
@@ -160,7 +164,7 @@ class WitnessedOutbox:
     Each numbered signature is published before its pin. An unmatched pair
     stops recovery. A signed intent must precede any attempt to send.
     """
-    def __init__(self, folder, journal, pins, cfg, tenant, sender, key, *, create=False):
+    def __init__(self, folder, journal, pins, cfg, tenant, sender, key, *, create=False, captures=None):
         self.journal, self.pins, self.key = journal, pins, key
         self.pin = sender[2]
         self.sequence = 0
@@ -168,23 +172,40 @@ class WitnessedOutbox:
         self.position = (0, self.pin)
         self.pending = False
         require(key.public_key().public_bytes_raw() != sender[1].public_bytes_raw())
-        for directory in (folder, journal, pins):
+        self.captures = captures
+        directories = (folder, journal, pins) + (() if captures is None else (captures,))
+        self.directories = directories
+        self.identities = self._identities()
+        locations = [p.resolve() for p in directories]
+        require(len(set(locations)) == len(directories) and all(
+            a not in b.parents for a in locations for b in locations))
+        if create:
+            require(all(not any(directory.iterdir()) for directory in directories))
+            self.box = Outbox(folder, cfg, tenant, sender)
+            if captures is not None:
+                record_tag(captures / 'manifest.pin', self.pin)
+            self._append('begin', self.position)
+        else:
+            if captures is not None:
+                require(read_file(captures / 'manifest.pin', 64) == self.pin.encode())
+            self._recover(folder, cfg, tenant, sender)
+        require(self.identities == self._identities())
+
+    def _identities(self):
+        result = []
+        for directory in self.directories:
             meta = directory.lstat()
             require(stat.S_ISDIR(meta.st_mode) and not meta.st_mode & 0o077
                     and meta.st_uid == os.geteuid())
-        locations = [p.resolve() for p in (folder, journal, pins)]
-        require(len(set(locations)) == 3 and all(
-            a not in b.parents for a in locations for b in locations))
-        if create:
-            require(not any(pins.iterdir()) and not any(journal.iterdir()) and not any(folder.iterdir()))
-            self.box = Outbox(folder, cfg, tenant, sender)
-            self._append('begin', self.position)
-        else:
-            self._recover(folder, cfg, tenant, sender)
+            result.append((meta.st_dev, meta.st_ino))
+        return result
 
     def _body(self, phase, position):
-        return dict(purpose=WITNESS, manifest=self.pin, previous=self.tip,
+        body = dict(purpose=WITNESS, manifest=self.pin, previous=self.tip,
                     sequence=self.sequence, phase=phase, position=list(position))
+        if self.captures is not None:
+            body['capture_pins'] = True
+        return body
 
     def _advance(self, phase, position, tip):
         self.pending = phase == 'intent'
@@ -192,6 +213,7 @@ class WitnessedOutbox:
         self.position, self.tip = position, tip
 
     def _append(self, phase, position):
+        require(self.identities == self._identities())
         body = self._body(phase, position)
         packet = dict(body=body, signature=self.key.sign(canonical(body).encode()).hex())
         # Exclusive creation fences a stale writer at the next sequence number.
@@ -228,18 +250,68 @@ class WitnessedOutbox:
             self._advance(phase, position, tip)
         if self.pending:
             raise ReviewRequired('unresolved signed inventory intent')
-        self.box = Outbox(folder, cfg, tenant, sender, self.position)
+        self.box = Outbox(folder, cfg, tenant, sender, self.position, captures=self.captures)
 
     def capture(self, index, batch):
-        self.box.capture(index, batch)
+        require(self.identities == self._identities())
+        if self.captures is None:
+            self.box.capture(index, batch)
+            return
+        require(type(index) is int and 0 <= index < len(self.box.entries))
+        require(read_file(self.captures / 'manifest.pin', 64) == self.pin.encode())
+        require(not os.path.lexists(self.captures / f'{index}.pin'))
+        if index:
+            require(len(read_file(self.captures / f'{index-1}.pin', 64)) == 64)
+        ref = self.box.capture(index, batch)
+        require(self.identities == self._identities())
+        record_tag(self.captures / f'{index}.pin', ref)
+
+    def resume_capture(self, export):
+        """Recover a stopped writer from the original frozen export, without sending.
+
+        Require a fresh, successfully recovered sender and exclusive capture
+        access. Both evidence copies must agree before appending anything.
+        """
+        require(self.captures is not None and not self.pending)
+        require(type(export) is list and len(export) == len(self.box.entries))
+        folder = self.box.folder
+        count = sum(1 for _ in self.captures.iterdir()) - 1
+        confirmed = self.position[0]
+        require(confirmed <= count <= len(export))
+
+        def inventory():
+            require(self.identities == self._identities())
+            expected = {'manifest.pin'} | {f'{i}.pin' for i in range(count)}
+            require({p.name for p in self.captures.iterdir()} == expected)
+            require(read_file(self.captures / 'manifest.pin', 64) == self.pin.encode())
+            files = {'manifest.pin'} | {f'{i}.batch' for i in range(count)}
+            files.update(f'{i}.{kind}' for i in range(confirmed) for kind in ('claim','tag'))
+            require({p.name for p in folder.iterdir()} == files)
+            require(read_file(folder / 'manifest.pin', 64) == self.pin.encode())
+            require({p.name for p in self.journal.iterdir()} ==
+                    {f'{i}.witness' for i in range(self.sequence)})
+            require({p.name for p in self.pins.iterdir()} ==
+                    {f'{i}.pin' for i in range(self.sequence)})
+
+        inventory()
+        for i, batch in enumerate(export):
+            self.box.checked(i, batch)
+            if i < count:
+                self.box.read(i, captures=self.captures)
+        inventory()
+        for i in range(count, len(export)):
+            self.capture(i, export[i])
+        return count
 
     def reserve(self, index):
         require(not self.pending and type(index) is int and index == self.position[0])
-        self.box.read(index)
+        require(self.identities == self._identities())
+        self.box.read(index, captures=self.captures)
         self._append('intent', self.position)
-        return self.box.reserve(index)
+        return self.box.reserve(index, captures=self.captures)
 
     def record(self, index, tag):
+        require(self.identities == self._identities())
         require(self.pending and self.position[0] == index)
         path = self.box.record(index, tag)
         self._append('receipt', self.box.position)

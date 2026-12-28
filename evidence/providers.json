@@ -327,21 +327,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 90770
+            "ready_ms": 114643
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 27151
+            "ready_ms": 22408
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 19578
+            "ready_ms": 20316
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 20142,
+        "recovered_ms": 21459,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -879,7 +879,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 17989,
+          "cutover_ms": 16616,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -890,9 +890,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 40318,
+          "restart_ms": 59422,
           "scoped_reads": 2,
-          "withdrawn_ms": 44116
+          "withdrawn_ms": 66095
         }
       },
       "quarantine": {

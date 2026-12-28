@@ -168,6 +168,7 @@ test_ambiguous_endpoints_are_rejected_before_delivery (tests.test_event_review.C
 test_bad_envelopes_and_counts_even_with_matching_header (tests.test_event_review.CollectorReview.test_bad_envelopes_and_counts_even_with_matching_header) ... ok
 test_batch_receipt_includes_loss_count_and_canonical_defaults (tests.test_event_review.CollectorReview.test_batch_receipt_includes_loss_count_and_canonical_defaults) ... ok
 test_bound_heartbeat_is_not_a_complete_export (tests.test_event_review.CollectorReview.test_bound_heartbeat_is_not_a_complete_export) ... ok
+test_cli_requires_original_capture_pins_for_new_journals (tests.test_event_review.CollectorReview.test_cli_requires_original_capture_pins_for_new_journals) ... ok
 test_command_returns_counts_only_or_generic_stop (tests.test_event_review.CollectorReview.test_command_returns_counts_only_or_generic_stop) ... ok
 test_exact_history_is_read_only_and_bound_to_origin (tests.test_event_review.CollectorReview.test_exact_history_is_read_only_and_bound_to_origin) ... ok
 test_extra_commit_after_manifest_requires_reconciliation (tests.test_event_review.CollectorReview.test_extra_commit_after_manifest_requires_reconciliation) ... ok
@@ -188,6 +189,15 @@ test_review_separates_retired_batches_from_stored_payloads (tests.test_event_rev
 test_stale_head_and_change_between_reads_block_review (tests.test_event_review.CollectorReview.test_stale_head_and_change_between_reads_block_review) ... ok
 test_stored_content_must_reproduce_signed_batch_boundary (tests.test_event_review.CollectorReview.test_stored_content_must_reproduce_signed_batch_boundary) ... ok
 test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
+test_capture_pins_cannot_be_downgraded_reordered_or_made_public (tests.test_event_spool.CaptureRecovery.test_capture_pins_cannot_be_downgraded_reordered_or_made_public) ... ok
+test_checks_the_whole_source_before_appending_even_one_batch (tests.test_event_spool.CaptureRecovery.test_checks_the_whole_source_before_appending_even_one_batch) ... ok
+test_directory_replacement_or_permission_change_blocks_further_writes (tests.test_event_spool.CaptureRecovery.test_directory_replacement_or_permission_change_blocks_further_writes) ... ok
+test_interrupted_pin_publication_and_unexpected_files_stop_recovery (tests.test_event_spool.CaptureRecovery.test_interrupted_pin_publication_and_unexpected_files_stop_recovery) ... ok
+test_lost_confirmed_pin_blocks_sender_recovery (tests.test_event_spool.CaptureRecovery.test_lost_confirmed_pin_blocks_sender_recovery) ... ok
+test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled (tests.test_event_spool.CaptureRecovery.test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled) ... ok
+test_pin_cannot_replace_manifest_validation (tests.test_event_spool.CaptureRecovery.test_pin_cannot_replace_manifest_validation) ... ok
+test_recovers_only_missing_suffix_without_reserving_or_rewriting (tests.test_event_spool.CaptureRecovery.test_recovers_only_missing_suffix_without_reserving_or_rewriting) ... ok
+test_unresolved_intent_also_stops_capture_resume (tests.test_event_spool.CaptureRecovery.test_unresolved_intent_also_stops_capture_resume) ... ok
 test_altered_receipt_and_resealed_corrupt_signature (tests.test_event_spool.DeliveryWitness.test_altered_receipt_and_resealed_corrupt_signature) ... ok
 test_crash_between_receipt_and_witness_requires_review (tests.test_event_spool.DeliveryWitness.test_crash_between_receipt_and_witness_requires_review) ... ok
 test_losing_either_side_of_publication_stops_recovery (tests.test_event_spool.DeliveryWitness.test_losing_either_side_of_publication_stops_recovery) ... ok
@@ -287,6 +297,7 @@ test_all_gate_replays_must_be_rejected (tests.test_hold.PreflightTests.test_all_
 test_assessment_summary_cannot_add_assurance_or_hide_review_state (tests.test_hold.PreflightTests.test_assessment_summary_cannot_add_assurance_or_hide_review_state) ... ok
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
+test_capture_recovery_requires_matching_counts_for_each_tenant (tests.test_hold.PreflightTests.test_capture_recovery_requires_matching_counts_for_each_tenant) ... ok
 test_clean_stop_requires_signal_and_same_process_completion (tests.test_hold.PreflightTests.test_clean_stop_requires_signal_and_same_process_completion) ... ok
 test_collector_recovery_requires_exact_counts_and_unknown_preservation (tests.test_hold.PreflightTests.test_collector_recovery_requires_exact_counts_and_unknown_preservation) ... ok
 test_completed_provider_recovery_requires_bound_history_after_withdrawal (tests.test_hold.PreflightTests.test_completed_provider_recovery_requires_bound_history_after_withdrawal) ... ok
@@ -592,6 +603,8 @@ test_grants_are_literal_separate_and_tenant_specific (tests.test_resilience.Brok
 test_missing_phase_or_claimed_denial_fails_review (tests.test_resilience.BrokerAccess.test_missing_phase_or_claimed_denial_fails_review) ... ok
 test_only_named_withdrawal_may_lag (tests.test_resilience.BrokerAccess.test_only_named_withdrawal_may_lag) ... ok
 test_temporary_certificates_and_node_policies (tests.test_resilience.BrokerAccess.test_temporary_certificates_and_node_policies) ... ok
+test_both_measured_handoffs_are_required (tests.test_resilience.IssuerStartup.test_both_measured_handoffs_are_required) ... ok
+test_startup_settings_do_not_escape_a_failed_realm_import (tests.test_resilience.IssuerStartup.test_startup_settings_do_not_escape_a_failed_realm_import) ... ok
 test_durable_monitored_scope (tests.test_resilience.Operations.test_durable_monitored_scope) ... ok
 test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_only_and_bad_responses) ... ok
 test_service_overclaims_and_incomplete_runs (tests.test_resilience.Operations.test_service_overclaims_and_incomplete_runs) ... ok
@@ -786,6 +799,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 786 tests in 357.686s
+Ran 799 tests in 251.889s
 
 OK

@@ -553,3 +553,35 @@ class PublisherReadiness(unittest.TestCase):
         del grants['harbor']
         with self.assertRaises(ValueError):
             check_resilience(report)
+
+
+class IssuerStartup(unittest.TestCase):
+    def test_startup_settings_do_not_escape_a_failed_realm_import(self):
+        from scripts.rotation import start_issuer, ISSUER_JVM
+        from types import SimpleNamespace
+
+        def interrupted(secret, **options):
+            self.assertEqual(lab.env['JAVA_OPTS_APPEND'], ISSUER_JVM)
+            self.assertEqual(options, {'rollover': True, 'identity_only': True})
+            raise RuntimeError('import stopped')
+
+        for initial in ({'LANG':'C'}, {'JAVA_OPTS_APPEND':'prior'}):
+            lab = SimpleNamespace(env=initial.copy(), keycloak=interrupted)
+            with self.assertRaisesRegex(RuntimeError,'import stopped'):
+                start_issuer(lab, None, rollover=True, identity_only=True)
+            self.assertEqual(lab.env, initial)
+
+    def test_both_measured_handoffs_are_required(self):
+        original = json.loads(Path('evidence/resilience.json').read_text())
+        check_resilience(original)
+        for key in ('initial','rollover'):
+            for value in (None, False, 1.0, -1, 0):
+                attempt = copy.deepcopy(original)
+                attempt['keycloak']['handoff_ms'][key] = value
+                with self.subTest(key=key,value=value), self.assertRaises(ValueError):
+                    check_resilience(attempt)
+        for value in (None, {}, {'initial':1}, {'initial':1,'rollover':2,'extra':3}):
+            attempt = copy.deepcopy(original)
+            attempt['keycloak']['handoff_ms'] = value
+            with self.assertRaises(ValueError):
+                check_resilience(attempt)

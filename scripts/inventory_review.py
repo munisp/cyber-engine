@@ -1,5 +1,6 @@
 """Offline, verification-only reconciliation of stopped inventory senders."""
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -18,14 +19,16 @@ from scripts.event_review import reconcile, require
 from scripts.event_spool import PURPOSE, WITNESS, entries
 
 
-def transcript(paths, sender_pin, rows, public, interrupted_at, assets):
+def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures=None):
     """Derive the required files from the manifest and stated stop, never a directory high-water mark."""
     data, journal, pins = paths
+    if captures is not None:
+        paths = (*paths, captures)
     for path in paths:
         meta = path.lstat()
         require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == os.geteuid() and not meta.st_mode & 0o077)
     locations = {p.resolve() for p in paths}
-    require(len(locations) == 3 and not any(a in b.parents for a in locations for b in locations))
+    require(len(locations) == len(paths) and not any(a in b.parents for a in locations for b in locations))
     attempted = len(rows)
     if interrupted_at is not None:
         require(type(interrupted_at) is int and 1 <= interrupted_at <= attempted)
@@ -34,6 +37,10 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets):
     size = 1 + attempted + confirmed
 
     def files():
+        if captures is not None:
+            pins_expected = {'manifest.pin'} | {f'{i}.pin' for i in range(len(rows))}
+            require({p.name for p in captures.iterdir()} == pins_expected)
+            require(read_file(captures/'manifest.pin', 64) == sender_pin.encode())
         expected = {'manifest.pin'} | {f'{i}.batch' for i in range(len(rows))}
         expected.update(f'{i}.claim' for i in range(attempted))
         expected.update(f'{i}.tag' for i in range(confirmed))
@@ -49,6 +56,8 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets):
         require(type(signature) is str and re.fullmatch('[0-9a-f]{128}', signature))
         body = dict(purpose=WITNESS, manifest=sender_pin, sequence=number, previous=previous,
                     position=position, phase=phase)
+        if captures is not None:
+            body['capture_pins'] = True
         require(raw == canonical(dict(body=body, signature=signature)).encode())
         public.verify(bytes.fromhex(signature), canonical(body).encode())
         tip = digest(doc)
@@ -61,6 +70,8 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets):
     previous = verify(0, 'begin', sender_pin, position)
     for i, (count, ref) in enumerate(rows):
         raw = read_file(data/f'{i}.batch', 1_048_576)
+        if captures is not None:
+            require(read_file(captures/f'{i}.pin', 64) == sha256(raw).hexdigest().encode())
         request = Batch.model_validate(json.loads(raw, object_pairs_hook=unique_keys)['request']).model_dump()
         require(raw == canonical(dict(purpose=PURPOSE, pin=sender_pin, index=i, request=request)).encode())
         require(all(event['kind']=='inventory' and event['asset'] in assets for event in request['events']))
@@ -81,17 +92,19 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets):
     return tags, previous, size
 
 
-def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, interrupted_at=None):
+def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, interrupted_at=None, *, captures=None):
     path, producer, pin = sender
     require(len({k.public_bytes_raw() for k in (producer, auditor, witness)}) == 3)
     rows = entries(cfg, tenant, sender)
     assets = cfg["tenants"][tenant]["assets"]
-    tags, tip, size = transcript(paths, pin, rows, witness, interrupted_at, assets)
+    tags, tip, size = transcript(paths, pin, rows, witness, interrupted_at, assets, captures)
     packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
     result = reconcile(cfg, tenant, 'inventory', packet, producer, pin, receipt, auditor,
                        checkpoint, tags=tags, retention=True, interrupted_at=interrupted_at)
     require(entries(cfg, tenant, sender) == rows)
-    require(transcript(paths, pin, rows, witness, interrupted_at, assets) == (tags, tip, size))
+    require(transcript(paths, pin, rows, witness, interrupted_at, assets, captures) == (tags, tip, size))
+    if captures is not None:
+        result['verified_capture_pins'] = len(rows)
     return dict(result, verified_witness_records=size, captured_batches=len(rows), resume_authorized=False)
 
 
@@ -104,6 +117,7 @@ def main():
     parser.add_argument('--expected', required=True)
     parser.add_argument('--checkpoint', required=True)
     parser.add_argument('--interrupted-at', type=int)
+    parser.add_argument('--capture-pins', type=Path)
     args = parser.parse_args()
 
     def public(path):
@@ -113,7 +127,7 @@ def main():
         result = review(load(args.config), args.tenant, (args.manifest, public(args.producer), args.expected),
                         json.loads(read_file(args.receipt, 4096), object_pairs_hook=unique_keys),
                         public(args.auditor), args.checkpoint, (args.outbox, args.journal, args.pins),
-                        public(args.witness), args.interrupted_at)
+                        public(args.witness), args.interrupted_at, captures=args.capture_pins)
     except (InvalidSignature, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
             IndexError, AttributeError, RecursionError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve the stopped histories.\n')

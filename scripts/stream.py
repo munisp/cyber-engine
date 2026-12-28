@@ -137,12 +137,12 @@ def prepare(lab,tenant,batches):
 def state_paths(root, tenant, *, create=False):
     paths = (root/tenant, root/(tenant+'.journal'), root/(tenant+'.pins'))
     if create:
-        for path in paths:
+        for path in (*paths, root/(tenant+'.captures')):
             path.mkdir(mode=0o700)
     return paths
 
 
-def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witness, stage):
+def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witness, batches, stage):
     """Stop a disposable sender without saving a second acknowledgement."""
     def before(request):
         if stage == 'before_send':
@@ -154,15 +154,20 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
 
     sender = (source[0], Ed25519PublicKey.from_public_bytes(source[1]), pin)
     box = WitnessedOutbox(*paths, load(config), tenant, sender,
-                          Ed25519PrivateKey.from_private_bytes(witness))
+                          Ed25519PrivateKey.from_private_bytes(witness),
+                          captures=paths[0].parent/(tenant+'.captures'))
     url = f'{api}/v1/{tenant}/events'
     context = ssl.create_default_context(cafile=str(ca))
     with httpx.Client(verify=context, trust_env=False, timeout=10) as client:
         if stage == 'after_receipt':
+            box.capture(0, batches[0])
+            box.capture(1, batches[1])
             _, tag = submit_batch(client, url, token, box.reserve(0))
             box.record(0, tag)
             os._exit(72)
         require(box.position[0] == 1, 'wrong recovered position')
+        require(box.resume_capture(batches) == 2, 'wrong captured prefix')
+        require(box.position[0] == 1, 'capture changed the acknowledged prefix')
         client.event_hooks = {'request': [before], 'response': [after]}
         submit_batch(client, url, token, box.reserve(1))
         raise RuntimeError('sender did not stop at the requested boundary')
@@ -174,6 +179,12 @@ def interruption_drill(lab):
     lab.engine()
     cfg = load(lab.path)
     prepared = {}
+    preserved = {}
+
+    def identity(path):
+        meta = path.lstat()
+        return meta.st_dev, meta.st_ino, meta.st_ctime_ns
+
     stages = {'harbor': ('after_headers', 74, 2), 'summit': ('before_send', 73, 1)}
     for tenant, (stage, code, _) in stages.items():
         batches = [dict(events=[dict(schema_version='1.0', uid=digest([tenant, n]),
@@ -183,15 +194,14 @@ def interruption_drill(lab):
         paths = state_paths(lab.root,tenant,create=True)
         folder = paths[0]
         witness = Ed25519PrivateKey.generate()
-        box = WitnessedOutbox(*paths,cfg,tenant,sender,witness,create=True)
-        for i,batch in enumerate(batches):
-            box.capture(i,batch)
-        del box
+        captures = lab.root/(tenant+'.captures')
+        WitnessedOutbox(*paths,cfg,tenant,sender,witness,create=True,captures=captures)
         ctx = multiprocessing.get_context('spawn')
-        # Only trust inputs cross the process boundary. No position or receipt
+        # Only trust inputs and the frozen export cross the process boundary. No position or receipt
         # is copied from the first writer to its replacement.
         source = (sender[0], sender[1].public_bytes_raw())
-        args = (lab.api,lab.ca,tenant,token,paths,lab.path,source,sender[2],witness.private_bytes_raw())
+        args = (lab.api,lab.ca,tenant,token,paths,lab.path,source,sender[2],witness.private_bytes_raw(),batches)
+        saved = {}
         for stop, expected in [('after_receipt',72),(stage,code)]:
             child = ctx.Process(target=interrupted_sender, args=(*args,stop))
             child.start()
@@ -203,8 +213,17 @@ def interruption_drill(lab):
                     child.kill()
                     child.join()
                 child.close()
+            if stop == 'after_receipt':
+                stored = set(folder.glob('*.batch'))
+                retained = set(captures.iterdir()) - {captures/'manifest.pin'}
+                require(stored == {folder/'0.batch', folder/'1.batch'} and
+                        retained == {captures/'0.pin', captures/'1.pin'}, 'wrong capture prefix')
+                saved = {path: identity(path) for path in stored | retained}
+                preserved[tenant] = len(stored)
+        require(all(identity(path) == original for path,original in saved.items()),
+                'saved capture replaced during recovery')
         try:
-            WitnessedOutbox(*paths,cfg,tenant,sender,witness)
+            WitnessedOutbox(*paths,cfg,tenant,sender,witness,captures=captures)
         except ReviewRequired:
             require(read_file(folder/'1.claim',64) and not (folder/'1.tag').exists(),'wrong reservation')
         else:
@@ -231,11 +250,14 @@ def interruption_drill(lab):
         else:
             raise RuntimeError('partial sequence reported complete')
         review = review_inventory(cfg, tenant, sender, point, auditor.public_key(), digest(point),
-                                  state_paths(lab.root, tenant), witness_public, interrupted_at=2)
+                                  state_paths(lab.root, tenant), witness_public, interrupted_at=2,
+                                  captures=lab.root/(tenant+'.captures'))
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
         outcomes[tenant] = dict(sender_exit=code, review=review, replay_blocked=True,
-                                first_exit=72, recovered_prefix=1, position_handoff=False)
+                                first_exit=72, recovered_prefix=1, position_handoff=False,
+                                preserved_captures=preserved[tenant],
+                                appended_after_restart=review['verified_capture_pins']-preserved[tenant])
 
     guarded = lab.engine(proofs)
     for tenant, (_, _, token, _) in prepared.items():
@@ -268,7 +290,8 @@ def crash_recovery(lab,call,senders,previous,witnesses):
         auditor=Ed25519PrivateKey.generate()
         checkpoint=seal(cfg,tenant,auditor)
         result=review_inventory(cfg,tenant,senders[tenant],checkpoint,auditor.public_key(),
-                                digest(checkpoint),state_paths(lab.root,tenant),witnesses[tenant])
+                                digest(checkpoint),state_paths(lab.root,tenant),witnesses[tenant],
+                                captures=lab.root/(tenant+'.captures'))
         require(result['matched_receipts']==ROUNDS and result['matched_events']==SIZE*ROUNDS and result['matched_batches']==ROUNDS,
                 'collector history mismatch')
         histories[tenant]=result
@@ -446,7 +469,8 @@ def exercise(lab):
 
     def reopen(t, *, create=False):
         paths=state_paths(lab.root,t,create=create)
-        return WitnessedOutbox(*paths,load(lab.path),t,senders[t],keys[t],create=create)
+        return WitnessedOutbox(*paths,load(lab.path),t,senders[t],keys[t],create=create,
+                               captures=lab.root/(t+'.captures'))
 
     boxes={t:reopen(t,create=True) for t in TENANTS}
     verified={t:[] for t in TENANTS}
