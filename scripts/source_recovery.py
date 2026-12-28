@@ -92,7 +92,7 @@ def exercise(lab):
     send(tenant,'admin','maintenance',window)
     sample('maintenance')
     finish_delivery = collector_recovery.reserve(lab,tenant)
-    finish_review = passive_review.begin(lab,peer)
+    finish_review, reconcile_passive = passive_review.begin(lab,peer)
     lab.stop('engine')
     # Change only this fixture while the API is stopped. Preserve the signed
     # ledger and the exact pre-fault value for the controlled reversal below.
@@ -110,6 +110,7 @@ def exercise(lab):
     peer_state = observe(peer)
     require(peer_state=='healthy','peer monitor interrupted')
     lab.stop('engine')
+    review['history']=reconcile_passive()
     with txn(cfg,tenant) as db:
         require(db.execute('UPDATE health SET until=? WHERE source=? AND until=0',
                            (end,source)).rowcount==1,'unexpected maintenance state')

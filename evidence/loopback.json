@@ -218,7 +218,7 @@
   "metrics": {
     "events": 35,
     "event_bytes": 12992,
-    "p95_seconds": 22,
+    "p95_seconds": 23,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
@@ -268,7 +268,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000529,
+    "restore_seconds": 0.000736,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -299,7 +299,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "8e2ba82b41c5590ba212c3074467af1fb14e0adf1195dda3c39ec923f7388d8f",
+    "scope_version": "7658e3b13f923aa87261c79594fc74cbf7b071f1cc28e9e5e6f459dd9392e6be",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -313,27 +313,27 @@
       "harbor": {
         "verified_receipts": 40,
         "slowest_ms": [
-          107.43,
-          106.66,
-          101.47,
-          100.78,
-          96.12
+          443.56,
+          439.1,
+          430.3,
+          423.72,
+          419.26
         ],
-        "p95_ms": 101.47
+        "p95_ms": 430.3
       },
       "summit": {
         "verified_receipts": 40,
         "slowest_ms": [
-          58.56,
-          55.34,
-          53.53,
-          50.84,
-          45.87
+          290.66,
+          213.01,
+          177.59,
+          105.57,
+          104.06
         ],
-        "p95_ms": 53.53
+        "p95_ms": 177.59
       }
     },
-    "p95_ms": 96.12
+    "p95_ms": 419.26
   },
   "source_recovery": {
     "collector_recovery": {
@@ -370,7 +370,16 @@
       "unreviewed_closure": 403,
       "unchanged_reused": true,
       "reviewed_case": "closed",
-      "revoked": true
+      "revoked": true,
+      "history": {
+        "evaluations": 4,
+        "confirmed": 3,
+        "unknown": 1,
+        "deferred": 0,
+        "tied_evaluations": 2,
+        "matched_receipts": 2,
+        "retained_batches": 2
+      }
     },
     "monitor": {
       "stopped": "stale",

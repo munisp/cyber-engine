@@ -160,7 +160,9 @@ def observe(lab,home,authorized):
             return True
 
         try:
-            wait(online,'OpenCTI '+phase)
+            # Initial schema and data setup may take longer than re-opening
+            # existing state. Never renew the collector grant while waiting.
+            wait(online,'OpenCTI '+phase,seconds=180 if phase=='initial' else 90)
         except RuntimeError:
             require_running(lab.jobs,phase)
             raise

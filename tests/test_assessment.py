@@ -959,3 +959,72 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(self.status()['pending_bindings'],0)
         self.assertEqual(self.request('reviewer','assessment-overview')['awaiting_review'],4)
         self.assertEqual(self.cases('summit'),[])
+
+    def passive_head(self):
+        with txn(self.cfg,'harbor',False) as db:
+            return verify(db,self.cfg,'harbor')
+
+    def test_passive_replay_uses_commit_order_through_withdrawal(self):
+        from scripts.passive_review import replay as history
+        plan,stamp,_=self.prepare_signal_review()
+        binding=('harbor',plan,'network-reporting','app')
+        prior=self.passive_head()
+        self.emit(base.ev('flow_ok','tied',at=stamp,peer='db'))
+        self.emit(base.ev('flow_ok','other',at=stamp,asset='web',peer='app'))
+        self.emit(base.ev('flow_ok','late',at=stamp-1,peer='db'))
+        self.run_due(plan)
+        self.run_due(plan)
+        self.act(plan,'revoke')
+        self.emit(base.ev('flow_ok','after',at=stamp,peer='db'))
+        head=self.passive_head()
+        self.assertEqual(history(self.cfg,binding,head),
+            dict(evaluations=4,confirmed=3,unknown=1,deferred=0,tied_evaluations=2))
+        self.assertEqual(head,self.passive_head())
+        for key,anchor in [(binding,prior),(('summit',*binding[1:]),head),
+                           (binding[:-1]+('web',),head),(('harbor','wrong',*binding[2:]),head)]:
+            with self.subTest(key=key),self.assertRaises(RuntimeError):
+                history(self.cfg,key,anchor)
+
+    def test_passive_replay_separates_maintenance_and_stale(self):
+        from scripts.passive_review import replay as history
+        plan,stamp,_=self.prepare_signal_review()
+        self.request('admin','maintenance',dict(source='network',expires=now()+60))
+        self.run_due(plan)
+        cycle(self.cfg,'harbor',lambda:stamp+601)
+        self.assertEqual(history(self.cfg,('harbor',plan,'network-reporting','app'),self.passive_head()),
+            dict(evaluations=4,confirmed=1,unknown=2,deferred=1,tied_evaluations=0))
+
+    def test_passive_replay_requires_complete_retention(self):
+        from scripts.passive_review import replay as history
+        plan=self.enroll([('network-reporting','app')])
+        self.emit(base.ev('flow_ok','prune',at=now()-1,peer='db'))
+        self.run_due(plan)
+        with patch('cyberengine.api.retention_cutoff',return_value=now()+1):
+            self.assertEqual(self.request('custodian','expire',dict(enabled=True))['pruned'],1)
+        with self.assertRaisesRegex(RuntimeError,'incomplete passive source retention'):
+            history(self.cfg,('harbor',plan,'network-reporting','app'),self.passive_head())
+
+    def test_passive_replay_rejects_completed_report_binding(self):
+        from scripts.passive_review import replay as history
+        plan=self.enroll()
+        with self.assertRaisesRegex(RuntimeError,'passive control required'):
+            history(self.cfg,('harbor',plan,'access-policy','app'),self.passive_head())
+
+    def test_provider_first_pass_updates_the_original_missing_case(self):
+        from scripts.providers import check_gap
+        plan=self.enroll()
+        gap,=self.run_due(plan)
+        self.report(plan,'pass')
+        corrected,=self.run_due(plan)
+        check_gap(gap,corrected)
+        case,=self.cases()
+        self.assertEqual((case['id'],case['state']),(gap['incident'],'open'))
+        for change in [dict(incident=digest('other')),dict(asset='web'),dict(control='other'),
+                       dict(evidence=None),dict(evidence=gap['evidence']),dict(report_ref=None),
+                       dict(result='unknown'),dict(reason='stale')]:
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                check_gap(gap,corrected|change)
+        for change in [dict(reason='stale'),dict(result='pass'),dict(observed_at=now()),
+                       dict(report_ref=digest('prior')),dict(evidence=None)]:
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                check_gap(gap|change,corrected)

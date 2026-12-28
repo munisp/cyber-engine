@@ -60,10 +60,15 @@ test_offline_replay_pins_binding_and_preserves_revoked_backlog (tests.test_asses
 test_offline_replay_requires_original_policy_and_report_control (tests.test_assessment.ScanSuite.test_offline_replay_requires_original_policy_and_report_control) ... ok
 test_overdue_generation_cannot_clear_verified_case_by_requesting_a_run (tests.test_assessment.ScanSuite.test_overdue_generation_cannot_clear_verified_case_by_requesting_a_run) ... ok
 test_pass_requires_verifier_and_owner (tests.test_assessment.ScanSuite.test_pass_requires_verifier_and_owner) ... ok
+test_passive_replay_rejects_completed_report_binding (tests.test_assessment.ScanSuite.test_passive_replay_rejects_completed_report_binding) ... ok
+test_passive_replay_requires_complete_retention (tests.test_assessment.ScanSuite.test_passive_replay_requires_complete_retention) ... ok
+test_passive_replay_separates_maintenance_and_stale (tests.test_assessment.ScanSuite.test_passive_replay_separates_maintenance_and_stale) ... ok
+test_passive_replay_uses_commit_order_through_withdrawal (tests.test_assessment.ScanSuite.test_passive_replay_uses_commit_order_through_withdrawal) ... ok
 test_pause_resume_revoke_expiry (tests.test_assessment.ScanSuite.test_pause_resume_revoke_expiry) ... ok
 test_pending_controls_are_bound_to_asset_and_active_plan (tests.test_assessment.ScanSuite.test_pending_controls_are_bound_to_asset_and_active_plan) ... ok
 test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_change_disables_collection) ... ok
 test_profiles_and_metrics (tests.test_assessment.ScanSuite.test_profiles_and_metrics) ... ok
+test_provider_first_pass_updates_the_original_missing_case (tests.test_assessment.ScanSuite.test_provider_first_pass_updates_the_original_missing_case) ... ok
 test_quality_distinguishes_unprocessed_pass_from_skipped_pass_after_revocation (tests.test_assessment.ScanSuite.test_quality_distinguishes_unprocessed_pass_from_skipped_pass_after_revocation) ... ok
 test_reenrollment_has_distinct_signal_reference (tests.test_assessment.ScanSuite.test_reenrollment_has_distinct_signal_reference) ... ok
 test_relay_rejects_mixed_scope_and_links (tests.test_assessment.ScanSuite.test_relay_rejects_mixed_scope_and_links) ... ok
@@ -320,15 +325,18 @@ test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hol
 test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh (tests.test_hold.PreflightTests.test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh) ... ok
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_index_evidence_requires_distinct_observer_checks (tests.test_hold.PreflightTests.test_resealed_index_evidence_requires_distinct_observer_checks) ... ok
+test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal (tests.test_hold.PreflightTests.test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
 test_resealed_misp_evidence_requires_every_revision_and_read_check (tests.test_hold.PreflightTests.test_resealed_misp_evidence_requires_every_revision_and_read_check) ... ok
 test_resealed_misp_module_restart_needs_both_imports (tests.test_hold.PreflightTests.test_resealed_misp_module_restart_needs_both_imports) ... ok
 test_resealed_offline_review_must_match_the_entire_archive (tests.test_hold.PreflightTests.test_resealed_offline_review_must_match_the_entire_archive) ... ok
 test_resealed_opencti_recovery_requires_a_verified_interruption (tests.test_hold.PreflightTests.test_resealed_opencti_recovery_requires_a_verified_interruption) ... ok
 test_resealed_pacing_rejects_inconsistent_receipts_and_barriers (tests.test_hold.PreflightTests.test_resealed_pacing_rejects_inconsistent_receipts_and_barriers) ... ok
+test_resealed_passive_review_requires_retention_and_tied_history (tests.test_hold.PreflightTests.test_resealed_passive_review_requires_retention_and_tied_history) ... ok
 test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.test_hold.PreflightTests.test_resealed_provider_case_fault_requires_recovery_under_active_grant) ... ok
 test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
 test_resealed_provider_checks_require_internal_authorization (tests.test_hold.PreflightTests.test_resealed_provider_checks_require_internal_authorization) ... ok
+test_resealed_provider_pass_preserves_prior_gap (tests.test_hold.PreflightTests.test_resealed_provider_pass_preserves_prior_gap) ... ok
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
@@ -378,6 +386,11 @@ test_rejects_projection_expansion_and_missing_nested_fields (tests.test_indexer_
 test_same_document_in_new_generation_is_discarded (tests.test_indexer_access.ScaContinuity.test_same_document_in_new_generation_is_discarded) ... ok
 test_settings_must_name_one_exact_index_and_one_field (tests.test_indexer_access.ScaContinuity.test_settings_must_name_one_exact_index_and_one_field) ... ok
 test_stable_generation_brackets_projection_and_rechecks_grant (tests.test_indexer_access.ScaContinuity.test_stable_generation_brackets_projection_and_rechecks_grant) ... ok
+test_closed_restart_cannot_install_or_switch_assignments (tests.test_indexer_access.WithdrawalRecovery.test_closed_restart_cannot_install_or_switch_assignments) ... ok
+test_denials_need_two_retained_revisions (tests.test_indexer_access.WithdrawalRecovery.test_denials_need_two_retained_revisions) ... ok
+test_expired_grant_stops_before_interruption (tests.test_indexer_access.WithdrawalRecovery.test_expired_grant_stops_before_interruption) ... ok
+test_only_owned_session_can_be_interrupted (tests.test_indexer_access.WithdrawalRecovery.test_only_owned_session_can_be_interrupted) ... ok
+test_unmapped_readiness_only_defers_initialization (tests.test_indexer_access.WithdrawalRecovery.test_unmapped_readiness_only_defers_initialization) ... ok
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_no_local_fallback_for_unknown_external_key (tests.test_integrations.Issuer.test_no_local_fallback_for_unknown_external_key) ... ok
 test_previous_pin_cutoff_and_validity (tests.test_integrations.Issuer.test_previous_pin_cutoff_and_validity) ... ok
@@ -742,6 +755,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 742 tests in 188.929s
+Ran 755 tests in 335.636s
 
 OK

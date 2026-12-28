@@ -3,6 +3,8 @@ from collections import Counter
 from contextlib import ExitStack,contextmanager
 from time import monotonic_ns
 import re
+import os
+import signal
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -19,7 +21,18 @@ from scripts.lab import HOST,address,port,require,wait
 from cyberengine.store import digest,now
 
 
-def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False,rotated=False):
+def unmapped_ready(response):
+    """Only an initializing role database may defer this readiness control."""
+    if response.status_code==503:
+        return False
+    require(response.status_code==403,'expected unmapped certificate denial')
+    return True
+
+
+def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False,rotated=False,closed=False):
+    require(type(closed) is bool and (not closed or
+            (restart and not rotated and not cti_restart and service_hash is None)),
+            'invalid withdrawn restart')
     require(type(rotated) is bool and (not rotated or (restart and not cti_restart and service_hash is None)),
             'invalid rotation restart')
     root = lab.root
@@ -61,6 +74,12 @@ def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False,r
         if service:
             return base,version
         # An admin can read the root before the role database has loaded.
+        # Use a distinct negative control after withdrawal. No document or
+        # settings request is retried or counted towards readiness.
+        if closed:
+            with access.client(root,base,'unassigned') as control:
+                wait(lambda:unmapped_ready(control.get('/')),'unmapped certificate')
+            return base,version
         who=access.ROTATED[0] if rotated else 'harbor'
         with access.client(root,base,who) as reader:
             def ready():
@@ -269,11 +288,27 @@ def check_readers(root,base,fixtures,pins,generations,authorized,counts):
     return results
 
 
-def recover(lab,home,generations,authorized,counts,restore,*,rotated=False):
-    lab.stop('wazuh')
+def interrupt_indexer(lab):
+    """Interrupt only the disposable indexer session started by this lab."""
+    proc=lab.jobs['wazuh']
+    require(proc.poll() is None and os.getpgid(proc.pid)==proc.pid,'expected live indexer group')
+    os.killpg(proc.pid,signal.SIGKILL)
+    status=proc.wait(15)
+    require(status==-signal.SIGKILL,'indexer interruption unconfirmed')
+    del lab.jobs['wazuh']
+    return status
+
+
+def recover(lab,home,generations,authorized,counts,restore,*,phase='planned'):
+    require(phase in ('planned','rotated','withdrawn'),'invalid recovery phase')
+    if phase=='planned':
+        lab.stop('wazuh')
+    else:
+        authorized()
+        counts[phase+'_exit']=interrupt_indexer(lab)
     restore()
     authorized()
-    base,_=start_indexer(lab,home,restart=True,rotated=rotated)
+    base,_=start_indexer(lab,home,restart=True,rotated=phase=='rotated',closed=phase=='withdrawn')
     with access.client(lab.root,base,'setup') as setup:
         for tenant in AGENTS:
             def available():
@@ -344,13 +379,25 @@ def check_inactive(reader,observer,tenant,authorized):
     """A transport failure or a missing record cannot prove role withdrawal."""
     path='/'+access.index(tenant)
     authorized()
-    require(reader.get(path+'/_doc/'+UID).status_code==403,'inactive reader denial required')
+    status=reader.get(path+'/_doc/'+UID).status_code
+    require(status==403,f'inactive reader denial required, received {status}')
     authorized()
-    require(observer.get(path+'/_settings/index.uuid').status_code==403,'inactive observer denial required')
+    status=observer.get(path+'/_settings/index.uuid').status_code
+    require(status==403,f'inactive observer denial required, received {status}')
     authorized()
 
 
-def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart):
+def verify_retained(setup,pins,authorized):
+    """Establish that both denied documents still exist at the pinned revisions."""
+    for tenant in AGENTS:
+        authorized()
+        doc=payload(setup.get('/'+access.index(tenant)+'/_doc/'+UID).raise_for_status())
+        authorized()
+        require(doc.get('found') is True,'missing withdrawal control')
+        check_revision(doc,tenant,pins[tenant])
+
+
+def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replacement):
     """Move both grants through a verified blackout and reopen from durable role state."""
     names={'original':('harbor','generation_harbor'),'successor':access.ROTATED,
            'peer':('summit','generation_summit')}
@@ -399,7 +446,7 @@ def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart):
         cutover_ms=(monotonic_ns()-started)//1_000_000
 
     started=monotonic_ns()
-    base=restart(rotated=True)
+    base=restart(phase='rotated')
     with ExitStack() as stack:
         pairs=clients(stack)
         confirm('restarted',pairs)
@@ -407,7 +454,14 @@ def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart):
         authorized()
         access.configure(lab,base,())
         inactive('closed',pairs,names)
-    return dict(**stats,denied_pairs=denied,cutover_ms=cutover_ms,restart_ms=restart_ms)
+    started=monotonic_ns()
+    base=restart(phase='withdrawn')
+    with access.client(lab.root,base,'setup') as setup:
+        verify_retained(setup,pins|{'summit':replacement},authorized)
+    with ExitStack() as stack:
+        inactive('recovered_closed',clients(stack),names)
+    return dict(**stats,denied_pairs=denied,cutover_ms=cutover_ms,restart_ms=restart_ms,
+                withdrawn_ms=(monotonic_ns()-started)//1_000_000)
 
 
 def observe(lab,home,authorized):
@@ -471,8 +525,8 @@ def observe(lab,home,authorized):
             receipt,*sca_writer.reference(receipt,trusted),authorized,digest(fixtures['harbor']))
         evidence['verified_restarts']+=1
 
-    def restart(*,rotated=False):
-        return recover(lab,home,generations,authorized,counts,restore,rotated=rotated)
+    def restart(*,phase='planned'):
+        return recover(lab,home,generations,authorized,counts,restore,phase=phase)
 
     isolation_control(lab,base,fixtures,pins,generations,authorized,counts)
     base=restart()
@@ -482,7 +536,7 @@ def observe(lab,home,authorized):
     retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
     base=restart()
     result=retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
-    rotated=rotation(lab,base,fixtures,pins,generations,authorized,counts,restart)
+    rotated=rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replacement)
     sca_pins.reopen(receipt,*sca_writer.reference(receipt,trusted),authorized(),sca_pins.identities(lab.root),digest(result))
     evidence['closing_checks']+=1
     return result,dict(engine=version,rotation=rotated,

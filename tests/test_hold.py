@@ -496,6 +496,12 @@ class PreflightTests(unittest.TestCase):
             (['checks',provider,'grant_rejections'],['missing','deadline'])
             for provider in ('misp','opencti','wazuh','velero')])
 
+    def test_resealed_provider_pass_preserves_prior_gap(self):
+        path=['checks','opencti','provider','initial_gap']
+        self.assert_evidence_rejected('providers',[(path,None)]+[
+            (path+[key],bad) for key,bad in [('result','pass'),('reason','stale'),('state','closed'),
+                ('new_evidence',False),('same_case',1),('same_case',False)]])
+
     def test_rehashed_provider_overclaims(self):
         from scripts.preflight import inspect
         name = 'evidence/providers.json'
@@ -505,7 +511,7 @@ class PreflightTests(unittest.TestCase):
                    ('wazuh','plugins',['job-scheduler','index-management']),
                    ('wazuh','manager',True),('wazuh','agent',True),('wazuh','duplicate',201),
                    ('misp','core_server',False),('misp','imported',0),('misp','imported',True),
-                   ('opencti','unauthenticated','allowed'),('opencti','review_cases',1),
+                   ('opencti','unauthenticated','allowed'),('opencti','review_cases',0),
                    ('misp','revoked_report',200),('opencti','replay_after_restart','accepted'),
                    ('wazuh','relay_blocked_before_read',False),('misp','cross_tenant',200)]
         for service,key,value in changes:
@@ -603,6 +609,18 @@ class PreflightTests(unittest.TestCase):
               [('before',True),('gap',2),('switched',1),('restarted',1),('closed',2)]]
             +[(path+[key],bad) for key,bad in [('cutover_ms',True),('restart_ms',0),('restart_ms',600000),
                ('scoped_reads',1),('excluded_documents',1),('permission_denials',9),('pki_revoked',True)]])
+
+    def test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal(self):
+        root=['checks','wazuh']
+        path=root+['provider']
+        self.assert_evidence_rejected('providers',[
+            (root+['bound_grants'],138),(path+['receipt','verified_restarts'],3),
+            (path+['rotation','denied_pairs','recovered_closed'],2),
+            (path+['rotation','withdrawn_ms'],0),(path+['rotation','withdrawn_ms'],True),
+            (path+['rotation','withdrawn_ms'],600000)]
+            +[(path+['isolation',key],bad) for key,bad in [
+                ('rotated_exit',0),('withdrawn_exit',-15),('withdrawn_exit',-9.0),
+                ('restarts',3),('generation_checks',6)]])
 
     def test_indexer_evidence_after_rehash(self):
         from scripts.preflight import inspect
@@ -1018,6 +1036,12 @@ class PreflightTests(unittest.TestCase):
                 ('after_restart',False),('same_second',1),('pending','pass'),
                 ('prior_closure',200),('prior_verification',200),('unreviewed_closure',200),
                 ('unchanged_reused',False),('reviewed_case','verified'),('revoked',False)]])
+
+    def test_resealed_passive_review_requires_retention_and_tied_history(self):
+        path=['source_recovery','passive_review','history']
+        self.assert_evidence_rejected('loopback',[(path,None)]+[
+            (path+[key],bad) for key,bad in [('evaluations',3),('confirmed',4),('unknown',True),
+                ('deferred',1),('tied_evaluations',1),('matched_receipts',1),('retained_batches',1)]])
 
     def test_recovery_requires_both_receipt_faults_and_correct_retries(self):
         path=['source_recovery','collector_recovery']

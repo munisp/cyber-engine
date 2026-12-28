@@ -316,25 +316,32 @@
         "application_scope_checks": 3,
         "graphql_reads": 3,
         "indicator_readback": true,
+        "initial_gap": {
+          "new_evidence": true,
+          "reason": "missing",
+          "result": "unknown",
+          "same_case": true,
+          "state": "open"
+        },
         "interruption_exit": -9,
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 44897
+            "ready_ms": 70644
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 15083
+            "ready_ms": 22227
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 12961
+            "ready_ms": 16482
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 13227,
+        "recovered_ms": 16874,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -384,7 +391,7 @@
       "relay_blocked_before_read": true,
       "replay_after_restart": "duplicate",
       "result": "pass",
-      "review_cases": 0,
+      "review_cases": 1,
       "revoked_grant": 403,
       "revoked_report": 404,
       "scheduled": true,
@@ -754,7 +761,7 @@
     "wazuh": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 138,
+      "bound_grants": 156,
       "case_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
@@ -778,7 +785,7 @@
         "customer_acceptance": "pending",
         "grant_bound": true,
         "grant_history": {
-          "matched_grants": 138,
+          "matched_grants": 156,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -826,7 +833,7 @@
           "document_denials": 4,
           "fields": 6,
           "generation_bound_reads": 11,
-          "generation_checks": 6,
+          "generation_checks": 8,
           "identical_recreations": 1,
           "mid_read_rejections": 1,
           "observer_document_denials": 4,
@@ -835,16 +842,18 @@
           "reader_settings_denials": 4,
           "remaining_reader": 200,
           "replacement_rejections": 1,
-          "restarts": 3,
+          "restarts": 4,
           "retained_reads": 2,
           "retired_denials": 2,
           "revoked": 403,
+          "rotated_exit": -9,
           "scoped_reads": 4,
           "search_denials": 4,
           "stale_generation_rejections": 1,
           "tenant_denials": 4,
           "tls_denials": 2,
-          "unassigned_denials": 2
+          "unassigned_denials": 2,
+          "withdrawn_exit": -9
         },
         "manager": false,
         "plugins": [
@@ -858,25 +867,27 @@
           "premature_rotation": 1,
           "prior_checkpoint_rejections": 1,
           "role_swap": 1,
-          "verified_restarts": 3,
+          "verified_restarts": 4,
           "writer_exits": [
             73,
             74
           ]
         },
         "rotation": {
-          "cutover_ms": 8025,
+          "cutover_ms": 12482,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
             "gap": 3,
+            "recovered_closed": 3,
             "restarted": 2,
             "switched": 2
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 15205,
-          "scoped_reads": 2
+          "restart_ms": 41465,
+          "scoped_reads": 2,
+          "withdrawn_ms": 40047
         }
       },
       "quarantine": {
@@ -925,7 +936,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 138,
+              "matched_grants": 156,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -949,7 +960,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 138,
+              "matched_grants": 156,
               "ordered": true,
               "packets": 1,
               "release": "held"

@@ -34,11 +34,21 @@ from scripts import misp_service,opencti_service,restore_service,wazuh_service
 from scripts.lab import BASE,Lab,require,wait
 
 CHECKS = {
-    'misp': (misp_service,'misp-attribute','web','fail'),
-    'opencti': (opencti_service,'indicator-lifetime','web','pass'),
     'wazuh': (wazuh_service,'host-configuration','app','fail'),
     'velero': (restore_service,'restore-report','backup','unknown'),
+    'misp': (misp_service,'misp-attribute','web','fail'),
+    'opencti': (opencti_service,'indicator-lifetime','web','pass'),
 }
+
+
+def check_gap(gap,current):
+    """The report can correct the observation. Only review can close its original case."""
+    require(gap['result']=='unknown' and gap['reason']=='missing' and gap['observed_at'] is None
+            and 'report_ref' not in gap and gap['incident'] and gap['evidence']
+            and current['result']=='pass' and current['reason']=='reported' and current.get('report_ref')
+            and current['evidence'] and current['evidence']!=gap['evidence']
+            and all(gap[k]==current[k] for k in ('incident','control','asset')),
+            'initial gap or corrective evidence changed')
 
 
 def check_retired_copy(db,cfg,head,plans,report,tag):
@@ -63,8 +73,14 @@ def check_retired_copy(db,cfg,head,plans,report,tag):
             'restored evaluation mismatch')
     cases=[tuple(row) for row in db.execute(
         'SELECT control,asset,incident,verdict,last_evidence FROM control_case')]
-    expected=[] if report['result']=='pass' else [
-        (item['control'],item['asset'],item['incident'],item['result'],item['evidence'])]
+    if report['result']=='pass':
+        first=db.execute('SELECT results FROM assessment WHERE plan=? AND generation=1',(plans[0],)).fetchone()
+        require(first is not None,'missing initial evaluation')
+        gap,=json.loads(first[0])
+        check_gap(gap,item)
+        require(db.execute("SELECT state FROM incident WHERE id=?",(item['incident'],)).fetchone()[0]=='open',
+                'restored gap case closed')
+    expected=[(item['control'],item['asset'],item['incident'],item['result'],item['evidence'])]
     require(cases==expected,'restored case projection')
     ref=digest([{},Observation.model_validate(report).model_dump(),dict(accepted=False,duplicate=True)])
     require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND tag=? AND ref=?",
@@ -96,7 +112,7 @@ def recovery_drill(lab,plans,report,tag):
             if change=='case':
                 if report['result']=='pass':
                     db.execute('INSERT INTO control_case VALUES(?,?,?,?,?)',
-                               (report['control'],report['asset'],digest('extra'),'pass',digest('extra')))
+                               (report['control'],'unbound',digest('extra'),'pass',digest('extra')))
                 else:
                     require(db.execute('UPDATE control_case SET last_evidence=?',
                                        (digest('substitution'),)).rowcount==1,'test case missing')
@@ -130,18 +146,18 @@ def interrupted_case(lab,api,actor,report,cases):
     before_fault = lab.stop('engine')
     cfg=load(lab.path)
     plan=report['enrollment']
-    change='false_closure' if cases else 'extra_binding'
+    change='extra_binding' if report['result']=='pass' else 'false_closure'
     with txn(cfg,'harbor') as db:
         head=verify(db,cfg,'harbor')
         state,due,expiry=db.execute('SELECT state,due,expires FROM plan WHERE id=?',(plan,)).fetchone()
         require(state=='active' and now()<due<expiry,'expected a scheduled active plan')
-        if cases:
+        if change=='false_closure':
             case,=cases
             require(case['state']=='open' and db.execute(
                 "UPDATE incident SET state='closed' WHERE id=? AND state='open'",
                 (case['id'],)).rowcount==1,'missing open case')
         else:
-            extra=(report['control'],report['asset'],digest('extra'),'fail',digest('wrong evidence'))
+            extra=(report['control'],'unbound',digest('extra'),'fail',digest('wrong evidence'))
             db.execute('INSERT INTO control_case VALUES(?,?,?,?,?)',extra)
     try:
         cycle(cfg,'harbor',lambda:due)
@@ -159,7 +175,7 @@ def interrupted_case(lab,api,actor,report,cases):
     check_peer(lab)
     before_restore = lab.stop('engine')
     with txn(cfg,'harbor') as db:
-        if cases:
+        if change=='false_closure':
             restored=db.execute("UPDATE incident SET state='open' WHERE id=? AND state='closed'",
                                 (case['id'],))
         else:
@@ -310,6 +326,13 @@ def exercise(lab,home,service,control,asset,expected):
                                              interval_seconds=300,expires=expiry))
     enrollment = plan['enrollment']
     require(collector_end<expiry,'collector deadline')
+    # Slow first launches can cross a scheduled evaluation. Exercise this
+    # ordering consistently without stretching the cadence or the grant.
+    if expected=='pass':
+        api('owner','assessment-command',dict(enrollment=enrollment,command='run'))
+        wait(lambda:api('analyst','assessment-status')['generation']==1,'first gap',20)
+        gap,=api('analyst','assessment-status')['results']
+        require(gap['reason']=='missing' and gap['result']=='unknown','missing initial gap')
     trail=[]
     (raw,facts),grant_checks = observe_bound(lab,home,service,tokens[actor],enrollment,
                                              control,asset,collector_end,trail=trail)
@@ -528,9 +551,14 @@ def exercise(lab,home,service,control,asset,expected):
             rows[0][k]==report[k] for k in ('control','asset','result','observed_at'))
     wait(measured,'bound assessment',20)
     cases = api('analyst','cases')
-    require(len(cases)==int(expected!='pass'),'expected case count')
-    if expected!='pass':
-        require(len(cases)==1 and cases[0]['title']=='Assessment / '+control,'review case')
+    require(len(cases)==1 and cases[0]['title']=='Assessment / '+control and
+            cases[0]['state']=='open','review case')
+    if expected=='pass':
+        current,=api('analyst','assessment-status')['results']
+        check_gap(gap,current)
+        require(current['incident']==cases[0]['id'],'wrong review case')
+        facts['initial_gap']=dict(result=gap['result'],reason=gap['reason'],
+                                  same_case=True,new_evidence=True,state=cases[0]['state'])
     case_fault=interrupted_case(lab,api,actor,report,cases)
     api('owner','assessment-command',dict(enrollment=enrollment,command='revoke'))
     api(actor,'assessment-grant',status=403)

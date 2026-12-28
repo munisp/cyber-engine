@@ -247,7 +247,7 @@ def check_providers(report):
     # minute windows, each limited to 600 requests by the staging API.
     # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
     # seals and a scope control, ten paired fences and six restart grants.
-    minimum = {'misp':174,'opencti':117,'wazuh':138,'velero':179}
+    minimum = {'misp':174,'opencti':117,'wazuh':156,'velero':179}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -302,7 +302,7 @@ def check_providers(report):
                 row['replay_after_restart']=='duplicate' and
                 row['before_opt_in']==row['cross_tenant']==row['revoked_grant']==403 and
                 row['revoked_report']==404 and type(row['review_cases']) is int and
-                row['review_cases']==int(verdict!='pass'))
+                row['review_cases']==1)
     # The MISP drill has no grant polling. The 75 fixed API exchanges
     # each have two checks. Another 24 cover setup, restarts, mutations,
     # the importer and the outer observation.
@@ -341,7 +341,9 @@ def check_providers(report):
     recovered=intel.get('recovered_ms')
     require(integers([*times,recovered]) and min(times)>0 and recovered>=times[-1]
             and sum(times[:-1])+recovered<600_000)
-    expected_intel=dict(version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search,
+    expected_intel=dict(initial_gap=dict(result='unknown',reason='missing',same_case=True,
+                                         new_evidence=True,state='open'),
+                        version='7.261224.0',indicator_readback=True,unauthenticated='denied',search=search,
                         platform_restarts=2,graphql_reads=3,anonymous_denials=3,lifecycle_preserved=True,
                         interruption_exit=-9,application_position_checks=6,application_scope_checks=3,
                         reader_handoff_verified=True,
@@ -351,21 +353,24 @@ def check_providers(report):
     indexer = checks['wazuh']['provider']
     require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation','rotation','receipt'})
     exact(indexer['receipt'],dict(writer_exits=[73,74],prior_checkpoint_rejections=1,
-                                  role_swap=1,premature_rotation=1,verified_restarts=3,
+                                  role_swap=1,premature_rotation=1,verified_restarts=4,
                                   closing_checks=1,independent_custody=False))
-    # The SCA adapter has no grant-bearing readiness polls.
-    exact(checks['wazuh']['bound_grants'],138)
+    # No SCA grant-bearing polls. Two forced stops, three restart
+    # checks for the additional restart, four checks around retained
+    # records and nine around the three final denied pairs add 18.
+    exact(checks['wazuh']['bound_grants'],156)
     rotation=indexer['rotation']
     require(type(rotation) is dict)
-    durations=[rotation.get(name) for name in ('cutover_ms','restart_ms')]
+    durations=[rotation.get(name) for name in ('cutover_ms','restart_ms','withdrawn_ms')]
     require(integers(durations) and min(durations)>0 and sum(durations)<600_000)
-    exact(rotation,dict(denied_pairs=dict(before=1,gap=3,switched=2,restarted=2,closed=3),
+    exact(rotation,dict(denied_pairs=dict(before=1,gap=3,switched=2,restarted=2,closed=3,recovered_closed=3),
                         permission_denials=10,excluded_documents=2,scoped_reads=2,
-                        cutover_ms=durations[0],restart_ms=durations[1]))
+                        cutover_ms=durations[0],restart_ms=durations[1],withdrawn_ms=durations[2]))
     require(indexer['plugins']==['job-scheduler','index-management','security'])
     isolation=indexer['isolation']
     expected=dict(document_denials=4,fields=6,tls_denials=2,unassigned_denials=2,tenant_denials=4,search_denials=4,
-                  scoped_reads=4,restarts=3,revoked=403,remaining_reader=200,generation_checks=6,
+                  scoped_reads=4,restarts=4,revoked=403,remaining_reader=200,generation_checks=8,
+                  rotated_exit=-9,withdrawn_exit=-9,
                   replacement_rejections=1,retired_denials=2,retained_reads=2,
                   generation_bound_reads=11,mid_read_rejections=1,stale_generation_rejections=1,
                   identical_recreations=1,reader_settings_denials=4,observer_retired_denials=2,
@@ -577,7 +582,9 @@ def inspect(files):
                             'misp-attribute':'unknown','restore-report':'fail'}),
               passive_review=dict(after_restart=True,same_second=True,pending='unknown',
                   prior_closure=409,prior_verification=409,unreviewed_closure=403,
-                  unchanged_reused=True,reviewed_case='closed',revoked=True),
+                  unchanged_reused=True,reviewed_case='closed',revoked=True,
+                  history=dict(evaluations=4,confirmed=3,unknown=1,deferred=0,tied_evaluations=2,
+                               matched_receipts=2,retained_batches=2)),
               monitor=dict(stopped='stale',coverage='unknown',resumed='current',
                            gap_over_one_second=True,polls=2,transitions=1,old_pin='unverified'),
               transitions=['alarm','maintenance','unavailable','maintenance']))

@@ -336,3 +336,75 @@ class ScaContinuity(unittest.TestCase):
              self.assertRaisesRegex(RuntimeError,'index generation changed')):
             recover(lab,None,{'harbor':'A'*22,'summit':'B'*22},lambda:None,counts,lambda:None)
         self.assertEqual(counts,Counter())
+
+
+class WithdrawalRecovery(unittest.TestCase):
+    def test_only_owned_session_can_be_interrupted(self):
+        import subprocess
+        import sys
+        from types import SimpleNamespace
+        from scripts.wazuh_service import interrupt_indexer
+        for own in (False,True):
+            with subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)'],
+                                  start_new_session=own) as proc:
+                lab=SimpleNamespace(jobs={'wazuh':proc})
+                try:
+                    if own:
+                        self.assertEqual(interrupt_indexer(lab),-9)
+                        self.assertEqual(lab.jobs,{})
+                    else:
+                        with self.assertRaisesRegex(RuntimeError,'live indexer'):
+                            interrupt_indexer(lab)
+                        self.assertIsNone(proc.poll())
+                        proc.terminate()
+                        proc.wait(5)
+                        with self.assertRaisesRegex(RuntimeError,'live indexer'):
+                            interrupt_indexer(lab)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+
+    def test_expired_grant_stops_before_interruption(self):
+        from scripts.wazuh_service import recover
+        def expired():
+            raise PermissionError
+        for phase in ('rotated','withdrawn'):
+            with self.assertRaises(PermissionError):
+                recover(None,None,None,expired,{},None,phase=phase)
+        with self.assertRaisesRegex(RuntimeError,'recovery phase'):
+            recover(None,None,None,expired,{},None,phase='other')
+
+    def test_closed_restart_cannot_install_or_switch_assignments(self):
+        for args in ({},{'restart':True,'rotated':True},{'restart':True,'cti_restart':True},
+                     {'restart':True,'service_hash':'sample'}):
+            with self.assertRaisesRegex(RuntimeError,'withdrawn restart'):
+                start_indexer(None,None,closed=True,**args)
+
+    def test_denials_need_two_retained_revisions(self):
+        from scripts.wazuh_service import verify_retained
+        pins={t:(t,UID,1,0,1) for t in access.TENANTS}
+        def check(change):
+            grants=[]
+            def reply(request):
+                tenant=access.TENANTS[len(grants)//2]
+                self.assertEqual(request.url.path,'/'+access.index(tenant)+'/_doc/'+UID)
+                doc=dict(found=True,_index=access.index(tenant),_id=UID,_version=1,_seq_no=0,_primary_term=1)
+                if tenant=='summit':
+                    doc.update(change)
+                return httpx.Response(200,json=doc)
+            with httpx.Client(base_url='https://127.0.0.1',transport=httpx.MockTransport(reply)) as client:
+                verify_retained(client,pins,lambda:grants.append(True))
+            self.assertEqual(len(grants),4)
+        check({})
+        for change in [dict(found=False),dict(found=1),dict(_index=access.index('harbor')),
+                       dict(_seq_no=1),dict(_version=2),dict(_primary_term=2),dict(_id=EXCLUDED)]:
+            with self.subTest(change=change),self.assertRaises(RuntimeError):
+                check(change)
+
+    def test_unmapped_readiness_only_defers_initialization(self):
+        from scripts.wazuh_service import unmapped_ready
+        self.assertFalse(unmapped_ready(httpx.Response(503)))
+        self.assertTrue(unmapped_ready(httpx.Response(403)))
+        for status in (200,302,401,404,429,500):
+            with self.subTest(status=status),self.assertRaisesRegex(RuntimeError,'unmapped'):
+                unmapped_ready(httpx.Response(status))

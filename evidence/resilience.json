@@ -98,8 +98,8 @@
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
-        3,
-        3
+        2,
+        2
       ]
     ],
     "tenants": {
@@ -131,10 +131,6 @@
     "withdrawal_observations": {
       "after": [
         [
-          3,
-          "denied"
-        ],
-        [
           2,
           "denied"
         ],
@@ -149,7 +145,15 @@
       ],
       "before": [
         [
+          2,
+          "visible"
+        ],
+        [
           1,
+          "visible"
+        ],
+        [
+          2,
           "visible"
         ],
         [
@@ -162,7 +166,7 @@
         ]
       ]
     },
-    "write_recovery_ms": 10010
+    "write_recovery_ms": 15001
   },
   "keycloak": {
     "current": 200,
@@ -180,7 +184,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 332,
+    "recovery_ms": 383,
     "standby_promoted": true,
     "tenants": {
       "harbor": {
