@@ -519,3 +519,37 @@ class WithdrawalEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_resilience(report)
             observed[stage]=original
+
+
+class PublisherReadiness(unittest.TestCase):
+    def test_setup_requires_visibility_from_all_three_brokers(self):
+        from scripts.quorum import publisher_ready
+        replies = [(2, 'denied'), (1, 'visible'), (2, 'visible'), (1, 'visible'), (3, 'visible')]
+        delays = []
+        self.assertEqual(publisher_ready(iter(replies).__next__, delays.append),
+                         [list(row) for row in replies])
+        self.assertEqual(delays, [.1])
+        for bad in ([(1, 'visible'), (1, 'denied')], [(False, 'visible')],
+                    [(3, 'timeout')], [(1, 'visible'), (2, 'visible')]*18,
+                    [(3, 'denied')]*36):
+            with self.subTest(first=bad[0]), self.assertRaises(RuntimeError):
+                publisher_ready(iter(bad).__next__, lambda _: None)
+
+    def test_release_requires_convergence_for_each_publisher(self):
+        report = json.loads(Path('evidence/resilience.json').read_bytes())
+        grants = report['kafka']['publisher_observations']
+        for tenant in ('harbor', 'summit'):
+            complete = [[i, 'visible'] for i in (1, 2, 3)]
+            grants[tenant] = [[2, 'denied']] + complete
+            check_resilience(report)
+            for rows in (complete[:2], complete + [[2, 'denied']],
+                         [[1, 'visible'], [1, 'denied']] + complete,
+                         [[True, 'visible']] + complete, [[1, 'timeout']] + complete,
+                         [[1, 'visible']]*34 + complete):
+                grants[tenant] = rows
+                with self.subTest(tenant=tenant, count=len(rows)), self.assertRaises(ValueError):
+                    check_resilience(report)
+            grants[tenant] = complete
+        del grants['harbor']
+        with self.assertRaises(ValueError):
+            check_resilience(report)

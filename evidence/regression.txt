@@ -187,6 +187,14 @@ test_review_separates_retired_batches_from_stored_payloads (tests.test_event_rev
 test_stale_head_and_change_between_reads_block_review (tests.test_event_review.CollectorReview.test_stale_head_and_change_between_reads_block_review) ... ok
 test_stored_content_must_reproduce_signed_batch_boundary (tests.test_event_review.CollectorReview.test_stored_content_must_reproduce_signed_batch_boundary) ... ok
 test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
+test_capture_can_finish_before_first_send_and_reopen_each_step (tests.test_event_spool.InventorySpool.test_capture_can_finish_before_first_send_and_reopen_each_step) ... ok
+test_delivery_rechecks_local_payload_privacy_and_bytes (tests.test_event_spool.InventorySpool.test_delivery_rechecks_local_payload_privacy_and_bytes) ... ok
+test_failed_producer_signals_waiting_sender (tests.test_event_spool.InventorySpool.test_failed_producer_signals_waiting_sender) ... ok
+test_pending_claim_requires_review_before_any_retry (tests.test_event_spool.InventorySpool.test_pending_claim_requires_review_before_any_retry) ... ok
+test_reject_new_session_on_existing_folder_and_reordered_batches (tests.test_event_spool.InventorySpool.test_reject_new_session_on_existing_folder_and_reordered_batches) ... ok
+test_release_excludes_state_and_renamed_batch (tests.test_event_spool.InventorySpool.test_release_excludes_state_and_renamed_batch) ... ok
+test_restart_revalidates_scope_key_and_pin (tests.test_event_spool.InventorySpool.test_restart_revalidates_scope_key_and_pin) ... ok
+test_restore_checks_whole_prefix_even_after_a_later_receipt (tests.test_event_spool.InventorySpool.test_restore_checks_whole_prefix_even_after_a_later_receipt) ... ok
 test_misp_requires_explicit_flags (tests.test_exports.ExportTests.test_misp_requires_explicit_flags) ... ok
 test_original_clocks_and_unsorted_rows (tests.test_exports.ExportTests.test_original_clocks_and_unsorted_rows) ... ok
 test_pending_restore_keeps_creation_time (tests.test_exports.ExportTests.test_pending_restore_keeps_creation_time) ... ok
@@ -291,6 +299,7 @@ test_opencti_recovery_time_must_include_the_last_launch (tests.test_hold.Preflig
 test_opencti_requires_both_application_roles_to_retire (tests.test_hold.PreflightTests.test_opencti_requires_both_application_roles_to_retire) ... ok
 test_opencti_scope_requires_both_index_fences_and_retirement_after_restart (tests.test_hold.PreflightTests.test_opencti_scope_requires_both_index_fences_and_retirement_after_restart) ... ok
 test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
+test_partial_report_arrival_requires_distinct_gaps_and_open_reviews (tests.test_hold.PreflightTests.test_partial_report_arrival_requires_distinct_gaps_and_open_reviews) ... ok
 test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
 test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api (tests.test_hold.PreflightTests.test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
@@ -344,6 +353,7 @@ test_resealed_rotation_requires_every_phase_and_recovery (tests.test_hold.Prefli
 test_resealed_sca_receipt_requires_scope_and_fresh_process_checks (tests.test_hold.PreflightTests.test_resealed_sca_receipt_requires_scope_and_fresh_process_checks) ... ok
 test_resealed_sca_writer_must_lose_each_process_in_order (tests.test_hold.PreflightTests.test_resealed_sca_writer_must_lose_each_process_in_order) ... ok
 test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_hold.PreflightTests.test_resealed_shutdown_requires_completion_and_exact_phase_totals) ... ok
+test_resealed_stream_requires_persistence_before_reservation (tests.test_hold.PreflightTests.test_resealed_stream_requires_persistence_before_reservation) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
@@ -567,6 +577,8 @@ test_durable_monitored_scope (tests.test_resilience.Operations.test_durable_moni
 test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_only_and_bad_responses) ... ok
 test_service_overclaims_and_incomplete_runs (tests.test_resilience.Operations.test_service_overclaims_and_incomplete_runs) ... ok
 test_signer_and_reviewed_file_set (tests.test_resilience.Operations.test_signer_and_reviewed_file_set) ... ok
+test_release_requires_convergence_for_each_publisher (tests.test_resilience.PublisherReadiness.test_release_requires_convergence_for_each_publisher) ... ok
+test_setup_requires_visibility_from_all_three_brokers (tests.test_resilience.PublisherReadiness.test_setup_requires_visibility_from_all_three_brokers) ... ok
 test_all_eight_synthetic_reviews_and_withdrawal (tests.test_resilience.Reviews.test_all_eight_synthetic_reviews_and_withdrawal) ... ok
 test_creation_waits_for_named_metadata_from_the_expected_cluster (tests.test_resilience.TopologyContracts.test_creation_waits_for_named_metadata_from_the_expected_cluster) ... ok
 test_limit_metadata_reads_and_propagate_permanent_failure (tests.test_resilience.TopologyContracts.test_limit_metadata_reads_and_propagate_permanent_failure) ... ok
@@ -755,6 +767,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 755 tests in 335.636s
+Ran 767 tests in 288.458s
 
 OK

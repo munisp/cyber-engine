@@ -90,6 +90,23 @@ def check_pacing(pacing, duration, windows, latency):
     exact(latency, sorted(pooled)[379])
 
 
+def check_capture(capture, pacing):
+    """Reconstruct persistence deadlines and unacknowledged depth from both timelines."""
+    require(type(capture) is dict and set(capture)=={'harbor','summit'})
+    for tenant, summary in capture.items():
+        require(type(summary) is dict)
+        stamps = summary.get('captured_us')
+        require(type(stamps) is list and len(stamps)==200 and integers(stamps))
+        track = pacing['send_and_receipt_us'][tenant]
+        require(all(i*600_000 <= at <= track[i][0] and (i==0 or at>stamps[i-1])
+                    for i,at in enumerate(stamps)))
+        ages = sorted(at-i*600_000 for i,at in enumerate(stamps))
+        depth = max(sum(when<=at<end for when,(_,end) in zip(stamps,track)) for at in stamps)
+        counts = [sum(start<=at<end for at in stamps) for start,end in pacing['restart_checks_us']]
+        exact(summary,dict(captured_us=stamps, late=sum(v>600_000 for v in ages),
+                           p95_due_to_disk_us=ages[189],peak_unconfirmed=depth,during_restart=counts))
+
+
 def check_stream(report):
     stream=report.copy()
     duration=stream.pop('duration_seconds')
@@ -116,7 +133,9 @@ def check_stream(report):
             above+=count
             percentiles.append(p95)
     require(min(percentiles)<=latency<=max(percentiles) and (above>20)==(latency>600))
-    check_pacing(stream.pop('pacing', None), duration, windows, latency)
+    pacing=stream.pop('pacing',None)
+    check_pacing(pacing, duration, windows, latency)
+    check_capture(stream.pop('capture',None),pacing)
     reads=stream.pop('loaded_metrics').copy()
     slowest=reads.pop('max_ms',None)
     require(type(slowest) is float and math.isfinite(slowest) and slowest>0)
@@ -145,7 +164,7 @@ def check_stream(report):
                       committed_events=count, retention=retained(count,count), matched_receipts=1, receipt_status='unknown',
                       ledger_status=status, review_required=True, resume_authorized=False,
                       release='held', customer_acceptance='pending')
-        interruptions[tenant] = dict(sender_exit=code, review=review, revoked_status=401,
+        interruptions[tenant] = dict(sender_exit=code, review=review, replay_blocked=True, revoked_status=401,
                                       recovered_events=count)
     exact(stream.pop('interrupted_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
@@ -460,7 +479,7 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'transport','mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'withdrawal_observations','database_transport','inbox','broker_denials','reader_withdrawal','brokers','setup_origins','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'publisher_observations','withdrawal_observations','database_transport','inbox','broker_denials','reader_withdrawal','brokers','setup_origins','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
     for transport in (pg['transport'],kafka['database_transport']):
         exact(transport,dict(protocol='TLSv1.3',server_verification='verify-full',role_bound=True,
                              synchronous_sessions=2,replay_barrier=True,
@@ -490,8 +509,11 @@ def check_resilience(report):
         for phase in ('initial','leader_loss','rejoined')})
     observations=kafka['withdrawal_observations']
     require(type(observations) is dict and set(observations)=={'before','after'})
-    for stage,expected in [('before','visible'),('after','denied')]:
-        rows=observations[stage]
+    grants=kafka['publisher_observations']
+    require(type(grants) is dict and set(grants)=={'harbor','summit'})
+    checks=[(observations['before'],'visible',None), (observations['after'],'denied','visible')]
+    checks.extend((rows,'visible','denied') for rows in grants.values())
+    for rows,expected,transient in checks:
         require(type(rows) is list and 3<=len(rows)<=36)
         seen=set()
         for row in rows:
@@ -501,7 +523,7 @@ def check_resilience(report):
             if status==expected:
                 seen.add(broker)
             else:
-                require(stage=='after' and status=='visible' and broker not in seen)
+                require(transient is not None and status==transient and broker not in seen)
         require(seen=={1,2,3})
     exact(kafka['reader_withdrawal'],dict(harbor='metadata_denied',summit='receipt_verified'))
     exact(kafka['inbox'],{
@@ -608,7 +630,10 @@ def inspect(files):
     for key in ('event_bytes','p95_seconds'):
         value=metrics.pop(key)
         require(type(value) is int and value>=int(key=='event_bytes'))
-    exact(metrics,dict(events=35,by_state=dict(acknowledged=1,closed=1,open=32),
+    # 19 source events, 18 initial report gaps, one failed policy, two silent
+    # sources, 14 changed verdicts and three policy updates. Eight report
+    # passes now retain their open cases from the initial gap.
+    exact(metrics,dict(events=57,by_state=dict(acknowledged=1,closed=1,open=40),
                        p1_ack_missed=0,pending=0))
     exact(loop['release_review'],dict(examined_locally=len(GATES),production_accepted=0,
             stale_replay=409,other_tenant='unreviewed',release='held'))
@@ -644,7 +669,7 @@ def inspect(files):
             stale_confirmation=409,local_retests=32,production_accepted=0,other_tenant_verified=0,coverage=mapped))
     require(integers([value for value in scope.values() if not isinstance(value,(dict,list))]))
     assessments = loop['assessments']
-    require(set(assessments)=={'overview','additional_extracts','signed_extracts','signed_reports',
+    require(set(assessments)=={'late_reports','overview','additional_extracts','signed_extracts','signed_reports',
              'modified_export_rejected','duplicate_recognized','profiles','checks','first','runs',
              'retest','review','human_review_required','revoked','other_tenant'})
     require(assessments['revoked'] is True and assessments['other_tenant']=='disabled' and
@@ -666,12 +691,14 @@ def inspect(files):
     review=dict(intermediate_gaps=1,stale_closure=409,stale_verification=409,
                 unverified_closure=403,verification_reset=True)
     require(json.dumps(assessments.get('review'),sort_keys=True)==json.dumps(review,sort_keys=True))
-    require(type(assessments['runs']) is int and assessments['runs']>=4)
+    require(type(assessments['runs']) is int and assessments['runs']>=5)
     overview=assessments['overview']
     after=assessments['first']|{'access-policy':assessments['retest']}
     require(set(after)==set(POLICIES) and assessments['first']['access-policy']=='fail')
     completed=sorted(name for name,rule in POLICIES.items() if rule['profile']!='heartbeat')
     exact(assessments['profiles'],completed)
+    arrivals={k:initial[k] for k in completed if k!='access-policy'}
+    exact(assessments['late_reports'],arrivals)
     require(assessments['signed_reports']==len(completed))
     counts={status:list(after.values()).count(status) for status in ('fail','pass','unknown','deferred')}
     # Recompute the two reported rates from the synthetic plan independently of the dashboard.
@@ -680,7 +707,7 @@ def inspect(files):
              for control,value in after.items() if value in ('fail','pass')}
     failed=sum(weight for name,weight in weights.items() if after[name]=='fail')
     require(sum(counts.values())==23)
-    exact(overview,dict(counts=counts,awaiting_review=1,overdue=0,
+    exact(overview,dict(counts=counts,awaiting_review=1+list(arrivals.values()).count("pass"),overdue=0,
           coverage_percent=round(100*(counts['pass']+counts['fail'])/23,1),
           failed_weight_percent=round(100*failed/sum(weights.values()),1)))
     check_services(report('services'),report('cluster'))

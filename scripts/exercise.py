@@ -261,9 +261,25 @@ def run(root):
             pass
         else:
             raise RuntimeError('modified export accepted')
-        for name,(_,data) in observations.items():
-            require(publish_input(name,data,collected)['accepted'],'report delivery')
-        first_status, initial = await_result(lambda x: all(x[k]['reason']!='missing' for k in observations))
+        # Do not assume every signed upload finishes before the worker wakes.
+        # Make one complete partial generation observable on every machine.
+        first = 'access-policy'
+        require(publish_input(first,observations[first][1],collected)['accepted'],'first report')
+        early, partial = await_result(lambda x: x[first]['result']=='fail')
+        pending = sorted(set(observations)-{first})
+        require(early['generation']==1 and len(pending)==18 and all(
+            partial[k]['reason']=='missing' and partial[k]['result']=='unknown'
+            and partial[k]['observed_at'] is None and partial[k]['incident'] and partial[k]['evidence']
+            for k in pending), 'missing report did not open a review')
+        require(len({partial[k]['incident'] for k in pending})==18, 'shared gap case')
+        for name in pending:
+            require(publish_input(name,observations[name][1],collected)['accepted'],'report delivery')
+        first_status, initial = await_result(lambda x: all(x[k].get('report_ref') for k in observations))
+        require(first_status['generation']>early['generation'] and all(
+            initial[k]['incident']==partial[k]['incident'] and initial[k]['report_ref']
+            and (initial[k]['evidence']!=partial[k]['evidence'])==(initial[k]['result']!='unknown')
+            for k in pending), 'missing gap or wrong transition')
+        arrivals = {k:initial[k]['result'] for k in pending}
         for key,outcome in [('restore-report','fail'),('indicator-lifetime','pass'),
                             ('misp-attribute','unknown'),('host-configuration','pass')]:
             require(initial[key]['result']==outcome,'provider projection')
@@ -308,7 +324,9 @@ def run(root):
         record=api('analyst','case?id='+latest['access-policy']['incident'])
         require(record['case']['state']=='acknowledged' and record['case']['verifier'] is None,'verification not reset')
         overview=api('reviewer','assessment-overview')
-        require(len(overview['checks'])==len(initial) and overview['awaiting_review']==1,'review queue')
+        waiting = {r['control'] for r in overview['checks'] if r['result']=='pass' and r['case']}
+        require(len(overview['checks'])==len(initial) and overview['awaiting_review']==len(waiting)==9
+                and waiting=={k for k in arrivals if arrivals[k]=='pass'}|{first},'review queue')
         image=next(r for r in overview['checks'] if r['control']=='image-inventory')
         require(image['findings']==image['urgent']==image['priority']==1,'image deduplication')
         html=render('harbor',overview)
@@ -324,7 +342,7 @@ def run(root):
         api('owner','assessment-command',dict(enrollment=binding,command='revoke'))
         api('identity','assessment-grant',expect=403)
         require(not api('owner','assessment-overview')['checks'],'withdrawn plan')
-        summary=dict(overview={k:overview[k] for k in ('coverage_percent','failed_weight_percent',
+        summary=dict(late_reports=arrivals,overview={k:overview[k] for k in ('coverage_percent','failed_weight_percent',
                      'counts','awaiting_review','overdue')},additional_extracts=expected,
                      signed_extracts=len(added),signed_reports=len(signers),modified_export_rejected=True,duplicate_recognized=True,profiles=sorted(observations),checks=len(initial),
                      first={k:v['result'] for k,v in initial.items()},
@@ -404,7 +422,7 @@ def run(root):
         def call(i):
             t = 'summit' if i % 2 else 'harbor'
             answer,sample=metric_evidence.measure(client,base,t,analyst[t])
-            require(answer['events']==(1 if t=='summit' else 35),'wrong scope')
+            require(answer['events']==(1 if t=='summit' else 57),f"unexpected {t} event count {answer['events']}")
             return sample
         with ThreadPoolExecutor(8) as pool:
             read_samples=list(pool.map(call,range(80)))

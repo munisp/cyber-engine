@@ -47,6 +47,17 @@ creation it tolerates a temporary subset. After withdrawal it tolerates only
 the previous set or the exact new one. Both transitions use at most five
 reads. Extra rules stop the run.
 
+The setup client can see the complete grants before every broker applies
+them. One staging run stopped at producer initialization with a cluster
+authorization error before the first write. Each publisher now checks
+its own topic on fresh connections before either idempotent producer
+starts. Record every named reply. All three brokers must show the
+expected partition within 36 replies per tenant. Only an explicit topic
+denial before that broker first shows visibility can be transient. Stop on
+a reversal, timeout or unexpected identity. The drill retains the original
+permissions. Visibility alone proves neither write access nor delivery.
+The subsequent acknowledged offsets and signed readback test delivery.
+
 The drill repeats four checks for each tenant before, during and after
 leader loss. Both clients must receive a topic authorization error when
 requesting the other tenant's topic metadata. On the tenant's own topic

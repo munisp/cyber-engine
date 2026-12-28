@@ -103,6 +103,26 @@
     "release": "held"
   },
   "assessments": {
+    "late_reports": {
+      "backup-current": "unknown",
+      "build-policy": "fail",
+      "cloud-compliance": "pass",
+      "cloud-controls": "pass",
+      "cloud-findings": "fail",
+      "dependency-review": "pass",
+      "endpoint-baseline": "pass",
+      "exposure-review": "fail",
+      "findings-review": "unknown",
+      "host-configuration": "pass",
+      "image-inventory": "fail",
+      "indicator-lifetime": "pass",
+      "infrastructure-review": "pass",
+      "misp-attribute": "unknown",
+      "package-review": "fail",
+      "restore-report": "fail",
+      "sbom-inventory": "pass",
+      "workload-policy": "unknown"
+    },
     "overview": {
       "coverage_percent": 73.9,
       "failed_weight_percent": 35.7,
@@ -112,7 +132,7 @@
         "unknown": 6,
         "deferred": 0
       },
-      "awaiting_review": 1,
+      "awaiting_review": 9,
       "overdue": 0
     },
     "additional_extracts": {
@@ -176,7 +196,7 @@
       "storage-reporting": "pass",
       "workload-policy": "unknown"
     },
-    "runs": 4,
+    "runs": 5,
     "retest": "pass",
     "review": {
       "intermediate_gaps": 1,
@@ -216,13 +236,13 @@
   "live_vendor_services": [],
   "paired_rules": 4,
   "metrics": {
-    "events": 35,
-    "event_bytes": 12992,
-    "p95_seconds": 23,
+    "events": 57,
+    "event_bytes": 22473,
+    "p95_seconds": 20,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
-      "open": 32
+      "open": 40
     },
     "p1_ack_missed": 0,
     "pending": 0
@@ -268,7 +288,7 @@
     "pending_reconciliation": 1
   },
   "business_recovery": {
-    "restore_seconds": 0.000736,
+    "restore_seconds": 0.000761,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -299,7 +319,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "7658e3b13f923aa87261c79594fc74cbf7b071f1cc28e9e5e6f459dd9392e6be",
+    "scope_version": "7577b2b1c772099cc708eaae2201e17a11d5d2b73d3fe168dd434532fad82188",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -313,27 +333,27 @@
       "harbor": {
         "verified_receipts": 40,
         "slowest_ms": [
-          443.56,
-          439.1,
-          430.3,
-          423.72,
-          419.26
+          254.79,
+          244.59,
+          240.43,
+          233.72,
+          218.29
         ],
-        "p95_ms": 430.3
+        "p95_ms": 240.43
       },
       "summit": {
         "verified_receipts": 40,
         "slowest_ms": [
-          290.66,
-          213.01,
-          177.59,
-          105.57,
-          104.06
+          160.64,
+          158.18,
+          135.65,
+          103.24,
+          91.89
         ],
-        "p95_ms": 177.59
+        "p95_ms": 135.65
       }
     },
-    "p95_ms": 419.26
+    "p95_ms": 218.29
   },
   "source_recovery": {
     "collector_recovery": {

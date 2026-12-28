@@ -26,7 +26,7 @@ def partition_ready(topic,expected,leader):
             (leader is None or p.leader==leader))
 
 
-def observe_reader(read,*,withdrawn,pause=sleep):
+def observe_access(read, *, target, transient=None, pause=sleep):
     """Track actual responders. A bootstrap address does not select the replying broker."""
     confirmed=set()
     observations=[]
@@ -35,17 +35,23 @@ def observe_reader(read,*,withdrawn,pause=sleep):
         require(type(node) is int and node in (1,2,3) and status in ('visible','denied'),
                 'unknown broker decision')
         observations.append([node,status])
-        if withdrawn:
-            require(status=='denied' or node not in confirmed,'withdrawn grant reappeared')
-            if status=='visible':
-                pause(.1)
-                continue
-        else:
-            require(status=='visible','permission absent before withdrawal')
+        if status != target:
+            require(status == transient and node not in confirmed, 'unexpected broker permission')
+            pause(.1)
+            continue
         confirmed.add(node)
         if len(confirmed)==3:
             return observations
-    raise RuntimeError('incomplete reader decisions')
+    raise RuntimeError('incomplete broker decisions')
+
+
+def observe_reader(read, *, withdrawn, pause=sleep):
+    return observe_access(read, target='denied' if withdrawn else 'visible',
+                          transient='visible' if withdrawn else None, pause=pause)
+
+
+def publisher_ready(read, pause=sleep):
+    return observe_access(read, target='visible', transient='denied', pause=pause)
 
 
 def named_reader(create, settings, brokers, *, clock=monotonic):
@@ -240,6 +246,15 @@ group.initial.rebalance.delay.ms=0
     keys={t:secrets.token_bytes(32) for t in TENANTS}
     expected={t:[] for t in TENANTS}
     broker_access.policy(admin,topics,install=True)
+    def decision(role, tenant):
+        client=named_reader(AdminClient,clients[role][tenant],brokers)
+        topic=topics[tenant]
+        return metadata_decision(client.list_topics(topic=topic,timeout=6),cluster,brokers,topic,
+                                 KafkaError.TOPIC_AUTHORIZATION_FAILED)
+
+    # An admin readback can precede propagation at another broker. Do not
+    # initialize an idempotent producer until its own grant is visible there.
+    grants={t:publisher_ready(lambda t=t: decision('publisher',t)) for t in TENANTS}
     producers={t:Producer(clients['publisher'][t]|{'enable.idempotence':True,'acks':'all',
                                                    'message.timeout.ms':30000}) for t in TENANTS}
     denials={}
@@ -305,10 +320,7 @@ group.initial.rebalance.delay.ms=0
         finally:
             client.close()
     def reader_decision():
-        client=named_reader(AdminClient,clients['reader']['harbor'],brokers)
-        topic=topics['harbor']
-        return metadata_decision(client.list_topics(topic=topic,timeout=6),cluster,brokers,topic,
-                                 KafkaError.TOPIC_AUTHORIZATION_FAILED)
+        return decision('reader','harbor')
 
     before=observe_reader(reader_decision,withdrawn=False)
     broker_access.policy(admin,topics,withdraw=True)
@@ -319,7 +331,7 @@ group.initial.rebalance.delay.ms=0
     require(key==original['ref'].encode() and unpack(value,keys['summit'],'summit')==original,
             'withdrawal affected retained tenant')
     return dict(database_transport=transport_report(lab),inbox=recovery.report(),broker_denials=denials,
-                withdrawal_observations=dict(before=before,after=after),
+                publisher_observations=grants, withdrawal_observations=dict(before=before,after=after),
                 reader_withdrawal=dict(harbor='metadata_denied',summit='receipt_verified'),brokers=3,topic_setup_attempts=attempts,
                 setup_origins=origins,
                 initial_metadata_attempts=recovery.metadata_attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,

@@ -91,6 +91,80 @@
     "initial_metadata_attempts": 1,
     "leader_loss": true,
     "minimum_in_sync": 2,
+    "publisher_observations": {
+      "harbor": [
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ]
+      ],
+      "summit": [
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ]
+      ]
+    },
     "reader_withdrawal": {
       "harbor": "metadata_denied",
       "summit": "receipt_verified"
@@ -131,42 +205,54 @@
     "withdrawal_observations": {
       "after": [
         [
+          1,
+          "denied"
+        ],
+        [
+          1,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
           2,
           "denied"
         ],
         [
           3,
-          "denied"
-        ],
-        [
-          1,
           "denied"
         ]
       ],
       "before": [
         [
-          2,
-          "visible"
-        ],
-        [
           1,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
           "visible"
         ],
         [
           3,
           "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 15001
+    "write_recovery_ms": 9601
   },
   "keycloak": {
     "current": 200,
@@ -184,7 +270,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 383,
+    "recovery_ms": 560,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

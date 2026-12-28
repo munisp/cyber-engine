@@ -66,3 +66,5 @@ Use the [agent assurance workflow](ops/agent-assurance.md) only for signed synth
 - [Collector deadlines](ops/assessments.md#collector-authorization-deadlines) depend on the local clock and configured identity registry. Keep a private record of the current enrollment and outstanding signed deliveries. A renewed token does not restore a withdrawn enrollment. The isolated exercise cannot establish upstream identity lifecycle or independent key custody.
 
 - [Collector response matching](ops/signed-queue.md#matching-a-live-response-to-its-request) depends on authenticated TLS. The transient digest correlates grant and delivery responses with individual requests. It provides no independent signature or defense against a compromised API. Retain the queue journal and verify the matching tenant audit records separately.
+
+- [Inventory capture](ops/services.md#inventory-capture-during-restarts) stores full synthetic events in private files. Keep the outbox outside source control. Only one sender may reserve a tenant sequence. A surviving lab supervisor retains the trusted position. Stop for independent reconciliation if the witness is lost or a claim lacks a receipt.

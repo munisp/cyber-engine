@@ -986,6 +986,15 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Repeated key'):
             inspect(self.data)
 
+    def test_partial_report_arrival_requires_distinct_gaps_and_open_reviews(self):
+        self.assert_evidence_rejected('loopback',[
+            (['assessments','late_reports'], {}),
+            (['assessments','late_reports','backup-current'], 'pass'),
+            (['assessments','late_reports','cloud-compliance'], 'unknown'),
+            (['assessments','runs'], 4),
+            (['assessments','overview','awaiting_review'], 1),
+            (['metrics','events'], 35), (['metrics','by_state','open'], 32)])
+
     def test_rehashed_dashboard_and_signature_overclaims(self):
         from scripts.preflight import inspect
         path = 'evidence/loopback.json'
@@ -1214,7 +1223,7 @@ class PreflightTests(unittest.TestCase):
             (path+[1,'validation'],float(second['validation']))])
 
     def paced(self, samples, pauses=(4,6)):
-        from scripts.stream import pacing_summary
+        from scripts.stream import capture_summary, pacing_summary
         tracks = {t: [] for t in samples}
         barriers = []
         for i in range(200):
@@ -1229,7 +1238,9 @@ class PreflightTests(unittest.TestCase):
         elapsed = max(120_000_000, *(v[-1][1] for v in tracks.values()))
         phases = [dict(shutdown=1, signing=1, startup=1, validation=p-3-2*i,
                        stale_refusal=i, reviewer_refusal=i) for i,p in enumerate(pauses)]
-        return pacing_summary(tracks, barriers, elapsed, phases)
+        stored = {t:[i*600_000 for i in range(200)] for t in samples}
+        return pacing_summary(tracks, barriers, elapsed, phases) | dict(
+            capture=capture_summary(stored,tracks,barriers))
 
     def test_sender_saves_peer_receipts_without_waiting_for_slow_tenant(self):
         from threading import Event
@@ -1323,6 +1334,15 @@ class PreflightTests(unittest.TestCase):
         samples['summit'].pop()
         with self.assertRaises(RuntimeError):
             latency_summary(samples)
+
+    def test_resealed_stream_requires_persistence_before_reservation(self):
+        prefix = ['capture', 'harbor']
+        self.assert_evidence_rejected('stream', [
+            (['capture'], None), (prefix+['captured_us', 2], 0),
+            (prefix+['captured_us', 2], True), (prefix+['captured_us', 2], 2**63),
+            (prefix+['p95_due_to_disk_us'], -1), (prefix+['late'], False),
+            (prefix+['peak_unconfirmed'], 0), (prefix+['during_restart'], [-1, -1]),
+            (['interrupted_senders', 'tenants', 'summit', 'replay_blocked'], False)])
 
     def test_resealed_stream_windows_require_consistent_samples(self):
         path=['latency_windows']

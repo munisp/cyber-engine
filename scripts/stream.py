@@ -15,13 +15,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_intake import deliver
 from scripts.anchor import save, seal
 from cyberengine.collect import submit_batch
-from scripts.event_review import manifest, reconcile, record_tag, read_tags
+from scripts.event_review import manifest, reconcile, read_tags
 from cyberengine.relay import read_file
 from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
 from scripts import metric_evidence
+from scripts.event_spool import Outbox, ReviewRequired, capture_windows
 
 TENANTS = ('harbor','summit')
 SIZE = 50
@@ -54,7 +55,7 @@ def latency_summary(timings):
                 interval_ms=INTERVAL_MS, latency_windows=windows)
 
 
-def publish_window(pool, publish, first, end, clock, interval_us):
+def publish_window(pool, publish, first, end, clock, interval_us, ready=None):
     """Each tenant has a sequential sender. Only the restart boundary joins them."""
     stop = Event()
 
@@ -68,6 +69,8 @@ def publish_window(pool, publish, first, end, clock, interval_us):
                         return samples
                 if stop.is_set():
                     return samples
+                if ready is not None:
+                    ready[tenant][n].result(timeout=30)
                 start = clock()
                 publish(tenant, n)
                 samples.append([start, clock()])
@@ -104,6 +107,23 @@ def pacing_summary(samples, pauses, elapsed, phases):
                             send_and_receipt_us=samples, tenants=stats))
 
 
+def capture_summary(captured, samples, pauses):
+    """Separate scheduled local persistence from confirmation by the API."""
+    result = {}
+    for tenant, times in captured.items():
+        ages = [at-i*INTERVAL_MS*1000 for i,at in enumerate(times)]
+        track = samples[tenant]
+        pending = peak = 0
+        for i,at in enumerate(times):
+            while pending < i and track[pending][1] <= at:
+                pending += 1
+            peak = max(peak, i+1-pending)
+        result[tenant] = dict(captured_us=times, late=sum(age>INTERVAL_MS*1000 for age in ages),
+            p95_due_to_disk_us=sorted(ages)[189], peak_unconfirmed=peak,
+            during_restart=[sum(start<=at<end for at in times) for start,end in pauses])
+    return result
+
+
 def prepare(lab,tenant,batches):
     cfg=load(lab.path)
     producer=Ed25519PrivateKey.generate()
@@ -113,7 +133,7 @@ def prepare(lab,tenant,batches):
     return path,producer.public_key(),pin
 
 
-def interrupted_sender(api, ca, tenant, token, batches, path, stage):
+def interrupted_sender(api, ca, tenant, token, box, witness, stage):
     """Stop a disposable sender without saving a second acknowledgement."""
     def before(request):
         if stage == 'before_send':
@@ -126,10 +146,12 @@ def interrupted_sender(api, ca, tenant, token, batches, path, stage):
     url = f'{api}/v1/{tenant}/events'
     context = ssl.create_default_context(cafile=str(ca))
     with httpx.Client(verify=context, trust_env=False, timeout=10) as client:
-        _, tag = submit_batch(client, url, token, batches[0]['events'])
-        record_tag(path, tag)
+        _, tag = submit_batch(client, url, token, box.reserve(0))
+        box.record(0, tag)
+        witness.send_bytes(box.position[1].encode('ascii'))
+        witness.close()
         client.event_hooks = {'request': [before], 'response': [after]}
-        submit_batch(client, url, token, batches[1]['events'])
+        submit_batch(client, url, token, box.reserve(1))
         raise RuntimeError('sender did not stop at the requested boundary')
 
 
@@ -145,15 +167,29 @@ def interruption_drill(lab):
                                      asset='app', at=now(), kind='inventory')]) for n in range(3)]
         sender = prepare(lab, tenant, batches)
         token = issue(lab.path, tenant, 'inventory')
-        tag_path = lab.root / (tenant + '.first')
-        child = multiprocessing.get_context('spawn').Process(
-            target=interrupted_sender, args=(lab.api, lab.ca, tenant, token, batches, tag_path, stage))
+        folder = lab.root / tenant
+        folder.mkdir(mode=0o700)
+        box = Outbox(folder, cfg, tenant, sender)
+        for i,batch in enumerate(batches):
+            box.capture(i,batch)
+        ctx = multiprocessing.get_context('spawn')
+        reader,writer = ctx.Pipe(duplex=False)
+        child = ctx.Process(target=interrupted_sender, args=(lab.api, lab.ca, tenant, token, box, writer, stage))
         child.start()
+        writer.close()
         try:
             child.join(30)
             require(child.exitcode == code, 'wrong sender interruption')
-            prepared[tenant] = sender, tag_path, token, child.exitcode
+            prefix = (1,reader.recv_bytes(64).decode('ascii'))
+            try:
+                Outbox(folder,cfg,tenant,sender,prefix)
+            except ReviewRequired:
+                require(read_file(folder/'1.claim',64) and not (folder/'1.tag').exists(),'wrong reservation')
+            else:
+                raise RuntimeError('ambiguous inventory batch reopened')
+            prepared[tenant] = sender, folder/'0.tag', token, child.exitcode
         finally:
+            reader.close()
             if child.is_alive():
                 child.kill()
                 child.join()
@@ -181,7 +217,7 @@ def interruption_drill(lab):
         review = reconcile(*args, retention=True, tags=read_tags([tag_path]), interrupted_at=2)
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
-        outcomes[tenant] = dict(sender_exit=code, review=review)
+        outcomes[tenant] = dict(sender_exit=code, review=review, replay_blocked=True)
 
     guarded = lab.engine(proofs)
     for tenant, (_, _, token, _) in prepared.items():
@@ -390,14 +426,19 @@ def exercise(lab):
     exports={t:[dict(events=batch(t,n)) for n in range(ROUNDS)] for t in TENANTS}
     senders={t:prepare(lab,t,exports[t]) for t in TENANTS}
 
+    def reopen(t,expected=None):
+        folder=lab.root/t
+        if expected is None:
+            folder.mkdir(mode=0o700)
+        return Outbox(folder,load(lab.path),t,senders[t],expected)
+
+    boxes={t:reopen(t) for t in TENANTS}
     receipts={t:[] for t in TENANTS}
     def publish(t,n):
         result,tag=submit_batch(lab.client,f'{lab.api}/v1/{t}/events',
-                                tokens[t,'inventory'],exports[t][n]['events'])
-        path=lab.root/f'{t}-{n:04}.tag'
-        record_tag(path,tag)
-        receipts[t].append(path)
+                                tokens[t,'inventory'],boxes[t].reserve(n))
         require(result==dict(accepted=SIZE,dropped=0),'batch delivery')
+        receipts[t].append(boxes[t].record(n,tag))
 
     timings = {t:[] for t in TENANTS}
     restart_rows=[]
@@ -412,10 +453,12 @@ def exercise(lab):
     def clock():
         return (time.monotonic_ns()-origin)//1000
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with (capture_windows(boxes.copy(),exports,INTERVAL_MS*1000,clock) as staged,
+          ThreadPoolExecutor(max_workers=2) as pool):
         n = 0
         for end in (*RESTARTS, ROUNDS):
             if n in RESTARTS:
+                positions={t:boxes.pop(t).position for t in TENANTS}
                 stopped = clock()
                 shutdown = lab.stop('engine')
                 drained = clock()
@@ -432,6 +475,8 @@ def exercise(lab):
                                     stale_exit=stale_exit, reviewer_exit=reviewer_exit,
                                     continuity=continuity))
                 for t in TENANTS:
+                    require(positions[t][0]==n,'outbox progress mismatch')
+                    boxes[t]=reopen(t,positions[t])
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
                     require(call(t,'custodian','audit')['head'],'audit after restart')
                     resumed_ledgers+=1
@@ -445,7 +490,7 @@ def exercise(lab):
                 phases.append(dict(shutdown=drained-stopped, stale_refusal=reviewed_from-drained,
                                    signing=signed-reviewed_from, reviewer_refusal=launch-signed,
                                    startup=ready-launch, validation=resumed-ready))
-            window = publish_window(pool, publish, n, end, clock, INTERVAL_MS*1000)
+            window = publish_window(pool, publish, n, end, clock, INTERVAL_MS*1000, staged)
             for t in TENANTS:
                 timings[t].extend(window[t])
             n = end
@@ -454,6 +499,10 @@ def exercise(lab):
             while (remaining := target-clock()) > 0:
                 time.sleep(remaining/1_000_000)
     elapsed = clock()
+    captures={t:[slot.result() for slot in staged[t]] for t in TENANTS}
+    for t in TENANTS:
+        require(boxes[t].position[0]==ROUNDS,'incomplete outbox')
+        reopen(t,boxes[t].position)
     recovery,proofs = crash_recovery(lab,call,senders,previous,receipts)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
@@ -467,7 +516,7 @@ def exercise(lab):
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
     return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases),
-        rows_per_tenant=SIZE*ROUNDS,
+        capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
         restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)

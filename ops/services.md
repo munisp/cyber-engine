@@ -300,7 +300,15 @@ Other staging processes shared the host. The medians summarize three small runs 
 
 ## Paced API regression
 
-Run `make stream` in the core environment. This sends two concurrent synthetic inventory streams over loopback HTTPS for two minutes. It restarts the API cleanly after 3,300 and 6,650 events per tenant, checks both per-tenant row counts and ledgers at each restart, submits batches containing both a new and a duplicate record, attempts a cross-tenant submission for each tenant, compares every returned event ID to the expected set and verifies both ledgers. The batch latency includes the client round trip. Both the scorecard and release review require 400 batches of 50, at least 120 seconds, finite positive latency, exact restart counts and the isolated synthetic scope. This measures a short paced SQLite exercise. It cannot establish peak throughput or replicated durability.
+Run `make stream` in the core environment. This sends two concurrent synthetic inventory streams over loopback HTTPS for two minutes. It restarts the API cleanly after 3,300 and 6,650 events per tenant, checks both per-tenant row counts and ledgers at each restart, submits batches containing both a new and a duplicate record, attempts a cross-tenant submission for each tenant, compares every returned event ID to the expected set and verifies both ledgers. The batch latency includes rereading the saved request, reserving its position, the client round trip and saving the receipt. Both the scorecard and release review require 400 batches of 50, at least 120 seconds, finite positive latency, exact restart counts and the isolated synthetic scope. This measures a short paced SQLite exercise. It cannot establish peak throughput or replicated durability.
+
+### Inventory capture during restarts
+
+Each tenant starts with a frozen synthetic export and a separately signed manifest. A writer persists one batch every 600 ms in a private directory, even while the sender waits for the API to restart. The schedule begins after export preparation. A capture completes after the file and directory sync. Count a capture as late if that takes it past the next slot. Peak unconfirmed depth counts stored batches still awaiting a saved API receipt, including any request in progress. The release check reconstructs these measures from both timelines.
+
+The single sender verifies each request against its signed position and records a claim before sending. It stores the matching receipt before advancing. On restart, the supervisor supplies the trusted manifest digest, public key and confirmed count and digest. The sender rereads the entire confirmed sequence and stops on a mismatch or an unresolved claim. A claim alone cannot establish whether the API committed. Preserve the files for offline reconciliation against signed audit history. Never delete a claim to retry.
+
+The supervisor stays alive and the lab controls both keys. The API and sender interruption drills cover process loss only. They cannot prove recovery after supervisor loss, power failure or disk loss. Disposable storage can be memory backed. Keep all batches and markers private and remove the disposable lab after review.
 
 ### How to read a restart
 

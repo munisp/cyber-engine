@@ -159,7 +159,7 @@ def main(target):
     summary = scan['first']
     totals = {k:list(summary.values()).count(k) for k in ['pass','fail','unknown','deferred']}
     html_out += f"""<p>Of the {len(summary)} deliberately mixed test inputs, {totals['pass']} passed, {totals['fail']} failed and {totals['unknown']} were unknown. The failed controls test whether the service can identify issues. All results apply to synthetic tenants.</p>
-    <table><thead><tr><th>Check</th><th>Initial result</th><th>Interpretation</th></tr></thead><tbody>"""
+    <table><thead><tr><th>Check</th><th>After report intake</th><th>Interpretation</th></tr></thead><tbody>"""
     notes = {
         'image-inventory':'Two duplicate Trivy rows represented one high-severity item.',
         'package-review':'The Grype extract contained one low-severity package match.',
@@ -183,7 +183,7 @@ def main(target):
         color = {'pass':'#006359','fail':'#962a38','unknown':'#8a4800','deferred':'#345568'}[outcome]
         explanation = notes.get(control,'An event was received within the coverage window.' if control.endswith('reporting') else 'The test attestation met this policy.')
         html_out += f'<tr><td>{escape(control.replace("-"," ").capitalize())}</td><td style="color:{color}"><strong style="color:inherit;font-size:14px">{outcome.upper()}</strong></td><td>{explanation}</td></tr>'
-    html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. The worker recorded an evidence gap before recovery. The API rejected closure against a replaced report (HTTP {scan['review']['stale_closure']}) and required another verification. Revoking the plan blocked new collection. The second tenant stayed disabled. Nineteen report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
+    html_out += f"""</tbody></table><p>The worker ran {scan['runs']} times without a manual run command. The first evaluation opened {len(scan['late_reports'])} cases for missing reports. After all reports arrived and the access policy was corrected, {scan['overview']['awaiting_review']} passing results still required review. The API rejected closure against a replaced report (HTTP {scan['review']['stale_closure']}) and required another verification. Revoking the plan blocked new collection. The second tenant stayed disabled. Nineteen report formats and four event streams were tested in addition to the original {len(r['synthetic_profiles'])} event profiles.</p>
     <p><a href="https://github.com/munisp/cyber-engine/blob/main/ops/assessments.md">Enrollment and workflow guide</a></p>
     <h2>Fixture and recovery test details</h2><p>Two test tenants used separate databases and keys. Local package inventory and a real file change fed the API. The exercise linked four behavior patterns, obtained approval, applied and rolled back a local decision, checked a replay and closed one case. The separate policy endpoint used a test double.</p>
 <p>Three quarantined restores covered approval, replay after dispatch and rollback. The first had one pending action and no receipt. Each later copy held one receipt. All three detected an edited decision or receipt. Recovery refused the earlier applied copy against the later rollback head. This test retained the head locally. Independent custody is pending.</p>
@@ -199,7 +199,16 @@ def main(target):
                          f"<td>{row['p95_ms']:.2f}</td><td>{row['max_ms']:.2f}</td>"
                          f"<td>{row['above_interval']}</td></tr>")
     html_out += """</tbody></table><p>The sender scheduled one batch per tenant every 600 ms.
-Round trips exclude restart downtime. The interval describes the test schedule. Production targets remain open.</p>
+Batch duration includes local readback, claim and receipt storage. It excludes restart downtime. The interval describes the test schedule. Production targets remain open.</p>
+<h3>Local capture while delivery pauses</h3>
+<p>Capture time starts at the scheduled slot and ends after the local file and directory sync. Peak unconfirmed batches include requests in flight. The final columns count batches saved during each restart check.</p>
+<table><thead><tr><th>Tenant</th><th>Capture p95 (ms)</th><th>Late captures</th><th>Peak unconfirmed</th><th>First pause</th><th>Second pause</th></tr></thead><tbody>"""
+    for tenant, row in stream['capture'].items():
+        first, second = row['during_restart']
+        html_out += (f"<tr><td>{escape(tenant)}</td><td>{row['p95_due_to_disk_us']/1000:.2f}</td>"
+                     f"<td>{row['late']}</td><td>{row['peak_unconfirmed']}</td>"
+                     f"<td>{first}</td><td>{second}</td></tr>")
+    html_out += """</tbody></table>
 <h3>Delivery from the scheduled slot through receipt storage</h3>
 <p>Both senders kept the original schedule through the two guarded restarts. A receipt arriving more than 600 ms after its slot is late. The last two columns show the first on-time batch after each restart.</p>
 <table><thead><tr><th>Tenant</th><th>p95 (ms)</th><th>Worst (ms)</th><th>Late receipts</th><th>After 66</th><th>After 133</th></tr></thead><tbody>"""
@@ -246,7 +255,7 @@ at the same second. The initial gap stayed unknown. A repeat evaluation adds no 
 <h2>Single-host recovery drills</h2>
 <table><thead><tr><th>Service</th><th>Observed result</th><th>Scope limit</th></tr></thead><tbody>
 <tr><td>Kafka</td><td>{sum(row['verified'] for row in kafka['tenants'].values())} receipts matched after leader loss and rejoin. Writes acknowledged in {kafka['write_recovery_ms']/1000:.3f} s.</td><td>Three brokers shared one host.</td></tr>
-<tr><td>Kafka access</td><td>{sum(len(decisions) for phase in kafka['broker_denials'].values() for decisions in phase.values())} broker denials across three phases under mutual TLS. All three brokers denied Harbor metadata after convergence. Observed visible replies during withdrawal: {sum(status=='visible' for _,status in kafka['withdrawal_observations']['after'])}. Summit still read its signed receipt.</td><td>Disposable certificates and new connections only. Independent key custody remains open.</td></tr>
+<tr><td>Kafka access</td><td>Both publishers saw their own topic at all three brokers before sending. Initial denials during propagation totaled {sum(state=='denied' for rows in kafka['publisher_observations'].values() for _,state in rows)}. {sum(len(decisions) for phase in kafka['broker_denials'].values() for decisions in phase.values())} broker denials across three phases under mutual TLS. All three brokers denied Harbor metadata after convergence. Observed visible replies during withdrawal: {sum(status=='visible' for _,status in kafka['withdrawal_observations']['after'])}. Summit still read its signed receipt.</td><td>Disposable certificates and new connections only. Independent key custody remains open.</td></tr>
 <tr><td>Kafka to PostgreSQL</td><td>Consumers resumed from offsets {kafka['inbox']['harbor']['start_positions'][1]} and {kafka['inbox']['summit']['start_positions'][1]} after promotion. They reconciled {sum(row['committed'] for row in kafka['inbox'].values())} receipts and {sum(row['redeliveries'] for row in kafka['inbox'].values())} deliberate redeliveries.</td><td>One host and a supervised switch. Sender history remained available.</td></tr>
 <tr><td>PostgreSQL</td><td>{sum(row['committed'] for row in pg['tenants'].values())} receipts survived standby promotion. Both pairs checked role-bound TLS 1.3, standby reconnection and replay. The interruption and validation took {pg['recovery_ms']} ms.</td><td>Supervised promotion with no client routing test.</td></tr>
 <tr><td>Keycloak</td><td>The retired collector key and disabled account were rejected.</td><td>Two disposable realm imports. Human MFA remains pending.</td></tr>
