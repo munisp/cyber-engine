@@ -143,6 +143,127 @@ class CollectorReview(unittest.TestCase):
                     self.assertEqual((blocked.returncode,blocked.stdout),(2,b''))
                     self.assertNotIn(folder.encode(),blocked.stderr)
 
+    def stopped_sender(self, confirmed=2):
+        from scripts.event_spool import WitnessedOutbox
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
+        captures = root/'captures'
+        for path in (*paths, captures):
+            path.mkdir(mode=0o700)
+        witness = Ed25519PrivateKey.generate()
+        batches = self.batches + [dict(events=[base.ev('inventory', uid)]) for uid in ('saved', 'later')]
+        packet = self.sign(batches)
+        path = root/'manifest'
+        path.write_bytes(canonical(packet).encode())
+        path.chmod(0o600)
+        sender = path, self.sender.public_key(), digest(packet)
+        box = WitnessedOutbox(*paths, self.cfg, 'harbor', sender, witness, create=True, captures=captures)
+        for i, batch in enumerate(batches[:3]):
+            box.capture(i, batch)
+        for i in range(confirmed):
+            box.reserve(i)
+            box.record(i, self.tags[i])
+        return dict(cfg=self.cfg, tenant='harbor', sender=sender, receipt=self.receipt,
+                    auditor=self.auditor.public_key(), checkpoint=digest(self.receipt),
+                    paths=paths, witness=witness.public_key(), captures=captures,
+                    stopped_after=confirmed, witness_tip=box.tip)
+
+    def test_stopped_export_preserves_files_and_reports_only_proven_counts(self):
+        from scripts.inventory_review import review
+        params = self.stopped_sender()
+        def snapshot():
+            return {p:(p.stat().st_ctime_ns, p.read_bytes()) for folder in
+                    (*params['paths'], params['captures']) for p in folder.iterdir()}
+        before = snapshot()
+        self.assertEqual(review(**params), dict(
+            verified_witness_records=5, verified_capture_pins=3, verified_capture_seals=3,
+            witnessed_capture_floor=3, captured_batches=3, planned_batches=4, matched_receipts=2,
+            captured_without_receipt=1, unverified_batches=1, witness_tip_matched=True,
+            committed_batches=2, committed_events=3, review_required=True, resume_authorized=False,
+            release='held', customer_acceptance='pending', retention=self.review(tags=self.tags,
+            retention=True)['retention']))
+        self.assertEqual(snapshot(), before)
+
+    def test_stopped_export_cannot_hide_commits_or_a_later_intent(self):
+        from scripts.inventory_review import review
+        # Both batches reached the API, but this journal stops at the first receipt.
+        with self.assertRaises(ValueError):
+            review(**self.stopped_sender(1))
+        params = self.stopped_sender()
+        self.submit([base.ev('inventory', 'saved')])
+        newer = seal(self.cfg, 'harbor', self.auditor)
+        for change in [{}, dict(receipt=newer, checkpoint=digest(newer))]:
+            with self.assertRaises(ValueError):
+                review(**(params | change))
+
+    def test_partial_capture_requires_its_exact_mode_and_retained_witness_tip(self):
+        from scripts.inventory_review import review
+        params = self.stopped_sender()
+        for change in [dict(captures=None), dict(stopped_after=None), dict(witness_tip=None),
+                       dict(witness_tip='b'*64), dict(stopped_after=True), dict(stopped_after=2.0),
+                       dict(stopped_after=0), dict(stopped_after=4), dict(interrupted_at=3),
+                       dict(witness=params['auditor']), dict(tenant='summit'),
+                       dict(witness_tip=None, stopped_after=None)]:
+            with self.subTest(change=change), self.assertRaises((OSError, ValueError)):
+                review(**(params | change))
+
+    def test_stopped_export_rechecks_unsent_tail_after_ledger_review(self):
+        from scripts.inventory_review import review
+        params = self.stopped_sender()
+        data, journal, pins = params['paths']
+        for path in (data/'2.batch', params['captures']/'2.pin', pins/'2.seal',
+                     data/'1.tag', journal/'4.witness', pins/'4.pin'):
+            original = path.read_bytes()
+            def damage(*args, **kwargs):
+                result = reconcile(*args, **kwargs)
+                path.unlink()
+                return result
+            with patch('scripts.inventory_review.reconcile', side_effect=damage) as check:
+                with self.subTest(name=path.name), self.assertRaises((OSError, ValueError)):
+                    review(**params)
+                check.assert_called_once()
+            path.write_bytes(original)
+            path.chmod(0o600)
+
+    def test_stopped_export_refuses_extra_claim_and_loss_of_complete_unsent_batch(self):
+        from scripts.inventory_review import review
+        params = self.stopped_sender()
+        data, _, pins = params['paths']
+        claim = data/'2.claim'
+        record_tag(claim, 'a'*64)
+        with self.assertRaises(ValueError):
+            review(**params)
+        claim.unlink()
+        for path in (data/'2.batch', params['captures']/'2.pin', pins/'2.seal'):
+            path.unlink()
+        with self.assertRaises(ValueError):
+            review(**params)
+
+    def test_partial_capture_cli_never_returns_success_or_exposes_a_private_pin(self):
+        params = self.stopped_sender()
+        root = params['captures'].parent
+        files = [root/name for name in ('producer', 'checkpoint', 'auditor', 'witness')]
+        path, producer, pin = params['sender']
+        for file, raw in zip(files, (producer.public_bytes_raw(), canonical(self.receipt).encode(),
+                                     params['auditor'].public_bytes_raw(), params['witness'].public_bytes_raw()),
+                             strict=True):
+            file.write_bytes(raw)
+            file.chmod(0o600)
+        args = [sys.executable, '-m', 'scripts.inventory_review', self.path, 'harbor', path,
+                *files[:3], *params['paths'], files[3], '--capture-pins', params['captures'],
+                '--expected', pin, '--checkpoint', params['checkpoint'], '--stopped-after', '2']
+        for extra, code in [([],2), (['--witness-tip','f'*64],2),
+                            (['--witness-tip',params['witness_tip']],3)]:
+            proc = subprocess.run(args+extra, capture_output=True, timeout=25)
+            self.assertEqual(proc.returncode, code)
+            for value in (str(root), pin, params['witness_tip']):
+                self.assertNotIn(value.encode(), proc.stderr + proc.stdout)
+            if code == 3:
+                self.assertTrue(json.loads(proc.stdout)['review_required'])
+                self.assertFalse(json.loads(proc.stdout)['resume_authorized'])
+            else:
+                self.assertEqual(proc.stdout,b'')
+
     def test_interrupted_review_requires_signature_even_on_the_unsent_tail(self):
         from scripts.event_spool import WitnessedOutbox
         from scripts.inventory_review import review

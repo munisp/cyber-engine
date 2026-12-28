@@ -688,6 +688,8 @@ class PreflightTests(unittest.TestCase):
             (['checks',provider,'signed_queue','publication',key],bad)
             for provider in ('wazuh','opencti','misp','velero')
             for key,bad in [('blocked_before_visibility',[]),('retry','accepted'),
+                            ('direct_replacements_blocked',['plain','signed','signature']),
+                            ('direct_replacements_blocked',['plain','plain','signature','pin']),
                             ('repeat','staged'),('preserved_pair',1),('reservations',1),
                             ('observations',False),('observations',1),('release','approved')]])
 
@@ -1159,6 +1161,18 @@ class PreflightTests(unittest.TestCase):
                                      ('authorized_to_delete', True)]:
                     changes.append((path+[field],value))
             self.assert_evidence_rejected(name, changes)
+
+    def test_resealed_prefix_review_must_exclude_the_unverified_suffix(self):
+        changes = []
+        for tenant in ('harbor','summit'):
+            path = ['interrupted_senders','tenants',tenant,'prefix_review']
+            changes.append((path,None))
+            for key,bad in [('witness_tip_matched',False),('captured_without_receipt',0),
+                            ('committed_batches',2),('unverified_batches',0),('matched_receipts',True),
+                            ('verified_capture_seals',3),('verified_witness_records',3.0),
+                            ('resume_authorized',True),('review_required',False)]:
+                changes.append((path+[key],bad))
+        self.assert_evidence_rejected('stream',changes)
 
     def test_interrupted_senders_cannot_be_promoted_to_complete_deliveries(self):
         changes = [(['interrupted_senders','checkpoint_tenants'],1)]

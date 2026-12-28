@@ -105,6 +105,8 @@ printf '{"command":"revoke","enrollment":"%s"}' "$PLAN" |
   python3 -m scripts.client "$LAB" "$LAB/owner.token" assessment-command
 ```
 
+After the first grant both single-file relays sample device, inode, size, modification time and change time for the export. Signed intake includes the detached signature and public key. After projection and a fresh grant the relay checks the same files again before posting. A change discards that attempt. A later attempt must reacquire scope and validate the inputs from scratch. This protects the observed interval only. The plain path still relies on the local writer.
+
 Omit `--once` to run the relay every 60 seconds. Override with `--every` between 10 and 3600 seconds. The relay rereads the private token on every iteration. It stops on access loss or five consecutive delivery errors. It cannot mint its own credentials. Use dedicated private files, trusted parent directories and one input file per approved binding. A producer must preserve the original timestamp. Backdated or stale inputs cannot establish current coverage. Rotate the test token before ten minutes or restart after expiry. Permanent identity lifecycle management remains outstanding.
 
 ## Evaluated formats

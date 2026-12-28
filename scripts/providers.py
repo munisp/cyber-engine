@@ -24,7 +24,7 @@ import tempfile
 import httpx
 
 from cyberengine import response_binding as rb
-from cyberengine.relay import relay,confirm,response_data
+from cyberengine.relay import relay,confirm,response_data,SnapshotChanged
 from cyberengine.reports import POLICIES,project
 from cyberengine.private_files import read_file
 from cyberengine.stage import issue,write_private
@@ -357,9 +357,9 @@ def exercise(lab,home,service,control,asset,expected):
                              observed_at=stamp,report=raw)).encode()
     write_private(export,completed)
 
-    def forward(plan_id=enrollment,*,signed=False):
+    def forward(plan_id=enrollment,*,signed=False,hooks=None):
         with httpx.Client(base_url=lab.api,verify=ssl.create_default_context(cafile=str(lab.ca)),
-                          trust_env=False,timeout=10) as client:
+                          trust_env=False,timeout=10,event_hooks=hooks) as client:
             args=(client,'harbor',plan_id,control,asset,token,export)
             if signed:
                 return deliver(*args,export_signature,pin)
@@ -385,7 +385,30 @@ def exercise(lab,home,service,control,asset,expected):
         observer,1,GENESIS,packet,signature,collector_end,trail)
     grant_path=lab.root/'grant-history.json'
     grant_digest=custody.save(grant_path,[proof])
+    # A direct relay must not issue a POST if a producer file was
+    # replaced while the second grant was in flight, even with identical bytes.
+    stopped=[]
+    for label,target in [('plain',export),('signed',export),('signature',export_signature),('pin',pin)]:
+        grants_seen=[]
+        def only_grants(request):
+            require(request.method=='GET' and request.url.path=='/v1/harbor/assessment-grant',
+                    'changed snapshot reached submission')
+        def replace_input(response):
+            require(response.status_code==200,'unexpected grant response')
+            grants_seen.append(response.status_code)
+            if len(grants_seen)==2:
+                replacement=lab.root/'next-input'
+                write_private(replacement,read_file(target,4194304))
+                replacement.replace(target)
+        try:
+            forward(signed=label!='plain',hooks={'request':[only_grants],'response':[replace_input]})
+        except SnapshotChanged:
+            require(len(grants_seen)==2,'unexpected snapshot boundary')
+            stopped.append(label)
+        else:
+            raise RuntimeError('changed producer file accepted')
     publication=stage_export(lab,binding,token,pin,inbox,state,packet,signature)
+    publication['direct_replacements_blocked']=stopped
     def pending():
         with closing(sqlite3.connect(state/'delivery.sqlite')) as db:
             rows=db.execute('SELECT seq,observation,receipt,duplicate FROM delivery').fetchall()

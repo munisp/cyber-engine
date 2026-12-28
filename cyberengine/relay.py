@@ -1,6 +1,7 @@
 """One local producer file per explicitly assigned tenant/control/asset. Never list directories."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import ssl
@@ -91,7 +92,19 @@ def submit(client,tenant,auth,observation):
     return receipt(response,tenant,nonce,model)
 
 
-def forward_snapshot(client,binding,token,content,*,pin=None,verified_key=None):
+class SnapshotChanged(ValueError):
+    """Stop this attempt and require a new grant and fresh input validation."""
+
+
+def revisions(*paths):
+    """Sample only named files after authorization. read_file checks ownership and contents."""
+    def version(path):
+        stat=os.lstat(path)
+        return stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns
+    return {path:version(path) for path in paths}
+
+
+def forward_snapshot(client,binding,token,content,*,versions,pin=None,verified_key=None):
     tenant,plan,control,asset=binding
     data=json.loads(content.decode('utf8'),object_pairs_hook=unique_keys)
     if (type(data) is not dict or set(data)!={'tenant','enrollment','control','asset','observed_at','report'}
@@ -104,13 +117,18 @@ def forward_snapshot(client,binding,token,content,*,pin=None,verified_key=None):
     auth=grant(client,binding,token)
     if pin is not None and read_file(pin,32)!=verified_key:
         raise PermissionError('Producer key changed')
+    # A new producer generation can have identical bytes. Never release a
+    # previously projected observation after a detected input replacement.
+    if not versions or revisions(*versions)!=versions:
+        raise SnapshotChanged('Producer snapshot changed')
     return submit(client,tenant,auth,observation)[0]
 
 
 def relay(client, tenant, enrollment, control, asset, token_path, report_path):
     binding=(tenant,enrollment,control,asset)
     grant(client,binding,token_path)
-    return forward_snapshot(client,binding,token_path,read_file(report_path,4194304))
+    versions=revisions(report_path)
+    return forward_snapshot(client,binding,token_path,read_file(report_path,4194304),versions=versions)
 
 
 def main():

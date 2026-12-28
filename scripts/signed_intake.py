@@ -11,18 +11,20 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import httpx
 
-from cyberengine.relay import SUPPORTED,forward_snapshot,grant,read_file
+from cyberengine.relay import SUPPORTED,forward_snapshot,grant,read_file,revisions
 
 
 def deliver(client,tenant,enrollment,control,asset,token,export,signature,public_key):
     binding=(tenant,enrollment,control,asset)
     grant(client,binding,token)
+    versions=revisions(public_key,signature,export)
     public=read_file(public_key,32)
     verifier=Ed25519PublicKey.from_public_bytes(public)
     sig=read_file(signature,64)
     content=read_file(export,4194304)
     verifier.verify(sig,content)
-    return forward_snapshot(client,binding,token,content,pin=public_key,verified_key=public)
+    return forward_snapshot(client,binding,token,content,versions=versions,
+                            pin=public_key,verified_key=public)
 
 
 def main():

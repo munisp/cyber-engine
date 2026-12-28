@@ -171,6 +171,52 @@ class Intake(unittest.TestCase):
         with txn(self.cfg,'harbor',False) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],0)
 
+    def test_direct_snapshot_rechecks_all_inputs_after_second_grant(self):
+        from cyberengine.relay import SnapshotChanged
+        self.snapshot()
+        for signed,path in [(False,self.export),(True,self.export),(True,self.signature),(True,self.pin)]:
+            calls=[]
+            get=self.c.get
+            def rotate(*args,**kwargs):
+                response=get(*args,**kwargs)
+                calls.append(response.status_code)
+                if len(calls)==2:
+                    replacement=path.with_name('next')
+                    self.write(replacement,path.read_bytes())
+                    replacement.replace(path)
+                return response
+            with self.subTest(signed=signed,name=path.name), patch.object(self.c,'get',rotate), \
+                    patch.object(self.c,'post') as post:
+                with self.assertRaises(SnapshotChanged):
+                    self.submit_snapshot(signed)
+                post.assert_not_called()
+                self.assertEqual(calls,[200,200])
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],0)
+        self.assertTrue(self.submit_snapshot()['accepted'])
+        self.assertTrue(self.submit_snapshot(False)['duplicate'])
+
+    def test_direct_snapshot_checks_grant_before_file_metadata(self):
+        self.snapshot()
+        self.act(self.plan,'revoke')
+        for signed in (False,True):
+            with patch('cyberengine.relay.revisions') as versions, self.assertRaises(PermissionError):
+                self.submit_snapshot(signed)
+            versions.assert_not_called()
+
+    def test_direct_snapshot_rejects_in_place_revision_during_projection(self):
+        from cyberengine.relay import SnapshotChanged
+        from cyberengine.reports import project
+        self.snapshot()
+        def revise(*args):
+            result=project(*args)
+            self.export.write_bytes(b'{}')
+            return result
+        with patch('cyberengine.relay.project',revise), patch.object(self.c,'post') as post:
+            with self.assertRaises(SnapshotChanged):
+                self.submit_snapshot()
+            post.assert_not_called()
+
     def test_key_rotation_before_submit_requires_new_verification(self):
         from cyberengine.reports import project
         self.snapshot()

@@ -167,7 +167,12 @@ def check_stream(report):
                       committed_events=count, retention=retained(count,count), matched_receipts=1, receipt_status='unknown',
                       ledger_status=status, review_required=True, resume_authorized=False,
                       release='held', customer_acceptance='pending')
-        interruptions[tenant] = dict(sender_exit=code, review=review, replay_blocked=True, revoked_status=401,
+        prefix = dict(planned_batches=3, committed_batches=1, committed_events=1, matched_receipts=1,
+                      verified_witness_records=3, verified_capture_pins=2, verified_capture_seals=2,
+                      captured_batches=2, witnessed_capture_floor=2, captured_without_receipt=1,
+                      unverified_batches=1, witness_tip_matched=True, retention=retained(1,1),
+                      review_required=True, resume_authorized=False, release='held', customer_acceptance='pending')
+        interruptions[tenant] = dict(sender_exit=code, review=review, prefix_review=prefix, replay_blocked=True, revoked_status=401,
                                       first_exit=72, recovered_prefix=1, position_handoff=False,
                                       capture_floor_before_restart=2, triple_loss_rejected=True,
                                       paired_loss_rejected=True, preserved_captures=2, appended_after_restart=1,
@@ -342,6 +347,7 @@ def check_providers(report):
         exact(queue.get('replaced_while_pending'),['signature','scope'])
         exact(queue.get('scope_denials'),['missing','different'])
         exact(queue.get('publication'),dict(blocked_before_visibility=['signature'],retry='staged',
+              direct_replacements_blocked=['plain','signed','signature','pin'],
               repeat='unchanged',preserved_pair=True,reservations=0,observations=0))
         require(set(queue)=={'scope_denials','publication','replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})

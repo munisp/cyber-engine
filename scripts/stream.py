@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from scripts.signed_intake import deliver
 from scripts.anchor import save, seal
 from cyberengine.collect import submit_batch
-from scripts.event_review import manifest, reconcile
+from scripts.event_review import manifest, reconcile, record_tag
 from scripts.inventory_review import review as review_inventory
 from cyberengine.relay import read_file
 from legacy.defense import unique_keys
@@ -164,6 +164,8 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
             box.capture(1, batches[1])
             _, tag = submit_batch(client, url, token, box.reserve(0))
             box.record(0, tag)
+            # The supervisor keeps this receipt pin away from the four sender stores.
+            record_tag(paths[0].parent/(tenant+'.receipt.pin'), box.tip)
             os._exit(72)
         require(box.position[0] == 1, 'wrong recovered position')
         require(box.resume_capture(batches) == 2, 'wrong captured prefix')
@@ -171,6 +173,31 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
         client.event_hooks = {'request': [before], 'response': [after]}
         submit_batch(client, url, token, box.reserve(1))
         raise RuntimeError('sender did not stop at the requested boundary')
+
+
+def review_saved_prefix(cfg, tenant, sender, paths, witness, captures):
+    """Verify the stopped sender against a quarantined copy before any refill."""
+    from cyberengine.stage import write_private
+    from cyberengine.store import key
+    auditor = Ed25519PrivateKey.generate()
+    point = seal(cfg, tenant, auditor)
+    tip = read_file(paths[0].parent/(tenant+'.receipt.pin'), 64).decode('ascii')
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        archive = root/'archive'
+        head = snapshot(cfg, tenant, archive)
+        require(head == point['body']['head'], 'checkpoint moved before copy')
+        directory = root/tenant
+        copy = recover(cfg, tenant, archive, head, directory)
+        require(copy['policy_matches'] and copy['event'] == 1, 'wrong offline prefix')
+        (directory/'recovered.db').rename(directory/'state.db')
+        write_private(directory/'audit.key', key(cfg, tenant, 'audit'))
+        report = review_inventory(cfg | dict(_root=root), tenant, sender, point, auditor.public_key(),
+                                  digest(point), paths, witness, captures=captures,
+                                  stopped_after=1, witness_tip=tip)
+        require(report['captured_without_receipt'] == 1 and report['unverified_batches'] == 1
+                and report['review_required'] and not report['resume_authorized'], 'wrong prefix review')
+        return report
 
 
 def interruption_drill(lab):
@@ -182,6 +209,7 @@ def interruption_drill(lab):
     prepared = {}
     preserved = {}
     floors = {}
+    prefixes = {}
 
     def identity(path):
         meta = path.lstat()
@@ -222,6 +250,8 @@ def interruption_drill(lab):
                         retained == {captures/'0.pin', captures/'1.pin'}, 'wrong capture prefix')
                 seals = set(paths[2].glob('*.seal'))
                 require(seals == {paths[2]/'0.seal', paths[2]/'1.seal'}, 'wrong signed prefix')
+                saved = {path: identity(path) for path in stored | retained | seals}
+                prefixes[tenant] = review_saved_prefix(cfg, tenant, sender, paths, witness.public_key(), captures)
                 # Exercise loss on a stopped copy without touching the original evidence.
                 with tempfile.TemporaryDirectory() as scratch:
                     copies = [shutil.copytree(p, Path(scratch)/p.name) for p in (*paths, captures)]
@@ -250,7 +280,6 @@ def interruption_drill(lab):
                                 'truncated export modified')
                     else:
                         raise RuntimeError('lost signed prefix was silently recreated')
-                saved = {path: identity(path) for path in stored | retained | seals}
                 preserved[tenant] = len(stored)
         require(all(identity(path) == original for path,original in saved.items()),
                 'saved capture replaced during recovery')
@@ -286,7 +315,7 @@ def interruption_drill(lab):
                                   captures=lab.root/(tenant+'.captures'))
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
-        outcomes[tenant] = dict(sender_exit=code, review=review, replay_blocked=True,
+        outcomes[tenant] = dict(sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
                                 first_exit=72, recovered_prefix=1, position_handoff=False,
                                 preserved_captures=preserved[tenant], paired_loss_rejected=True,
                                 capture_floor_before_restart=floors[tenant], triple_loss_rejected=True,

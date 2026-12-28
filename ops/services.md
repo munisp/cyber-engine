@@ -220,6 +220,8 @@ The local pin lasts for this exercise and has no independent custody. No control
 
 ### Delivery and review
 
+For each of the four native reports, the drill replaces the plain export during its second grant. Separate signed attempts replace the export, detached signature and pinned key at the same boundary. Each replacement uses identical bytes. Only grant reads are allowed during these attempts. No report POST may be issued. The subsequent queue delivery and direct replays must still reconcile to one stored observation.
+
 Each provider passes its signed packet and independent expected digest to the publisher. During the last grant request the lab replaces the visible signature with an identical copy. The publisher must stop before JSON visibility. A fresh grant and verification permit staging without overwriting the signature. Repeating the operation must preserve both files. The lab checks for an empty journal and zero server observations after the interruption and again after staging. The relay then obtains its own authorization. The same lab operator controls the expected digest, key and files.
 
 Before reserving a slot, the relay runs with the publisher marker required. Each exercise removes that marker and then supplies a different digest. Both attempts must stop with a binding error and an empty journal. The original marker is restored for delivery.
@@ -338,13 +340,19 @@ The signed count cannot decrease, fall behind the attempted batch or exceed the 
 
 #### Review a stopped inventory sender
 
-Stop capture and delivery before review. Use a verified offline copy of the isolated tenant database. Supply the original enrollment configuration, the signed sender manifest, a signed audit checkpoint and three distinct raw Ed25519 public keys. Obtain both expected digests and the pin directory from their retained copies. Never infer a trusted digest from the files under review. This procedure covers fully captured exports only.
+Stop capture and delivery before review. Use a verified offline copy of the isolated tenant database. Supply the original enrollment configuration, the signed sender manifest, a signed audit checkpoint and three distinct raw Ed25519 public keys. Obtain both expected digests and the pin directory from their retained copies. Never infer a trusted digest from the files under review. The default and unresolved-send modes require a fully captured export.
 
 ```sh
 python -m scripts.inventory_review "$CONFIG" "$TENANT" "$MANIFEST" "$PRODUCER_PUBLIC" \
   "$CHECKPOINT" "$AUDITOR_PUBLIC" "$OUTBOX" "$JOURNAL" "$PINS" "$WITNESS_PUBLIC" --capture-pins "$CAPTURE_PINS" \
   --expected "$MANIFEST_DIGEST" --checkpoint "$CHECKPOINT_DIGEST"
 ```
+
+For a stop immediately after a receipt, before capture finishes, add `--stopped-after N --witness-tip "$TIP"` and supply `--capture-pins`. N is the positive number of acknowledged batches. TIP is the digest of the last signed receipt record, retained by the supervisor at that stop. Never calculate it from the stopped journal during review. Keep it private. This mode cannot be combined with `--interrupted-at`.
+
+The signed count must account for every saved batch and be smaller than the planned total. Both passes check the exact receipt tip, each capture signature and every stored batch including unsent ones. The signed tenant ledger must contain exactly the acknowledged prefix for that collector. Extra files, missing evidence, an open intent, an older journal format or a later commit block review. The unverified suffix may contain lost work. A consistent partial review returns exit 3 with counts only and leaves release held. Exit 2 indicates blocked review. Neither authorizes writes, reenrollment or replay.
+
+The two-tenant drill seals the audit position after the first sender exits, restores an encrypted snapshot to a temporary offline directory and verifies the stopped export against that copy before the second sender starts. The supervisor retains the receipt digest separately. One lab operator controls these inputs. The replacement receives no review decision or position.
 
 The reviewer checks the count independently on both passes and returns the last signed lower bound in `witnessed_capture_floor`. Signed capture journals created before this count was introduced are for offline review only. Their count is null, even when all signatures verify. Do not backfill the count or change formats within a journal.
 

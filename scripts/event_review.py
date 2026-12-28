@@ -123,11 +123,13 @@ def retention_summary(db, policy, source, groups, entries):
 
 
 def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor, checkpoint,
-              *, tags=None, interrupted_at=None, retention=False):
+              *, tags=None, interrupted_at=None, retention=False, stopped_after=None):
     """Compare a complete history or account for one unresolved sequential send.
 
     interrupted_at is the 1-based batch under review, never authority to resume.
     The signed ledger must end immediately before or at that batch for this actor.
+    stopped_after instead requires an exact, acknowledged inventory prefix.
+    It makes no assertion about local files or subsequent delivery.
     """
     require(type(retention) is bool and (not retention or tags is not None))
     required = scope(cfg, tenant, source)
@@ -139,6 +141,10 @@ def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor,
     require(body == dict(required, entries=entries) and type(entries) is list
             and 0 < len(entries) <= LIMIT)
     confirmed = len(entries)
+    if stopped_after is not None:
+        require(source == 'inventory' and interrupted_at is None and retention and tags is not None
+                and type(stopped_after) is int and 0 < stopped_after < len(entries))
+        confirmed = stopped_after
     if interrupted_at is not None:
         require(type(interrupted_at) is int and 1 <= interrupted_at <= len(entries)
                 and tags is not None)
@@ -191,6 +197,11 @@ def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor,
                         matched_receipts=confirmed, receipt_status='unknown',
                         ledger_status='committed' if matched == interrupted_at else 'absent_at_checkpoint',
                         review_required=True, resume_authorized=False,
+                        release='held', customer_acceptance='pending', **details)
+        if stopped_after is not None:
+            require(matched == confirmed)
+            return dict(planned_batches=len(entries), committed_batches=matched, committed_events=total,
+                        matched_receipts=confirmed, review_required=True, resume_authorized=False,
                         release='held', customer_acceptance='pending', **details)
         require(matched == len(entries))
     result = dict(matched_batches=matched, matched_events=total, release='held',
