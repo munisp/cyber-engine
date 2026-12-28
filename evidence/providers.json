@@ -403,21 +403,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 65923
+            "ready_ms": 81565
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 17041
+            "ready_ms": 16238
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 15681
+            "ready_ms": 18346
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 16111,
+        "recovered_ms": 19136,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -882,10 +882,10 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 56,
+        "before_due_seconds": 57,
         "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 5,
+        "generation": 6,
         "interval_seconds": 60,
         "late_seconds": 4,
         "manual_run": false,
@@ -939,12 +939,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 2
+              "unknown": 3
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 2,
+              "missing": 3,
               "reported": 3,
               "stale": 0
             },
@@ -1031,7 +1031,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 8363,
+          "cutover_ms": 12685,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1042,9 +1042,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 14064,
+          "restart_ms": 29027,
           "scoped_reads": 2,
-          "withdrawn_ms": 14451
+          "withdrawn_ms": 30243
         }
       },
       "quarantine": {

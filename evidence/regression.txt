@@ -652,12 +652,18 @@ test_bootstrap_only_reader_times_out_without_a_topic_decision (tests.test_resili
 test_incomplete_withdrawal_or_reappearing_access_rejected (tests.test_resilience.WithdrawalEvidence.test_incomplete_withdrawal_or_reappearing_access_rejected) ... ok
 test_metadata_origin_topic_and_error (tests.test_resilience.WithdrawalEvidence.test_metadata_origin_topic_and_error) ... ok
 test_reader_waits_for_an_up_broker_with_pinned_id_and_address (tests.test_resilience.WithdrawalEvidence.test_reader_waits_for_an_up_broker_with_pinned_id_and_address) ... ok
+test_bad_second_proof_stops_before_any_database_is_opened (tests.test_restart.GuardedRestart.test_bad_second_proof_stops_before_any_database_is_opened) ... ok
 test_full_history_is_checked_even_when_signed_tag_survives (tests.test_restart.GuardedRestart.test_full_history_is_checked_even_when_signed_tag_survives) ... ok
 test_missing_database_cannot_trigger_fresh_bootstrap (tests.test_restart.GuardedRestart.test_missing_database_cannot_trigger_fresh_bootstrap) ... ok
 test_receipt_encoding_scope_and_signature_checked_before_start (tests.test_restart.GuardedRestart.test_receipt_encoding_scope_and_signature_checked_before_start) ... ok
+test_replay_encoding_matches_original_json_across_threads (tests.test_restart.GuardedRestart.test_replay_encoding_matches_original_json_across_threads) ... ok
 test_required_set_is_exact_and_pins_cannot_be_substituted (tests.test_restart.GuardedRestart.test_required_set_is_exact_and_pins_cannot_be_substituted) ... ok
 test_rollback_and_divergence_block_only_changed_store_after_start (tests.test_restart.GuardedRestart.test_rollback_and_divergence_block_only_changed_store_after_start) ... ok
+test_screen_never_authorizes_or_trusts_an_intact_tail_alone (tests.test_restart.GuardedRestart.test_screen_never_authorizes_or_trusts_an_intact_tail_alone) ... ok
+test_screening_is_discarded_when_files_change (tests.test_restart.GuardedRestart.test_screening_is_discarded_when_files_change) ... ok
+test_stale_cli_exits_before_web_stack_import (tests.test_restart.GuardedRestart.test_stale_cli_exits_before_web_stack_import) ... ok
 test_unanchored_append_allowed_offline_but_blocks_restart (tests.test_restart.GuardedRestart.test_unanchored_append_allowed_offline_but_blocks_restart) ... ok
+test_valid_screen_installs_nothing_and_full_replay_covers_both_tenants (tests.test_restart.GuardedRestart.test_valid_screen_installs_nothing_and_full_replay_covers_both_tenants) ... ok
 test_active_and_paused_snapshots_block_even_with_matching_signatures (tests.test_restore_delivery.Recovery.test_active_and_paused_snapshots_block_even_with_matching_signatures) ... ok
 test_before_withdrawal_and_incomplete_journal (tests.test_restore_delivery.Recovery.test_before_withdrawal_and_incomplete_journal) ... ok
 test_independent_digests_key_scope_and_private_image (tests.test_restore_delivery.Recovery.test_independent_digests_key_scope_and_private_image) ... ok
@@ -826,6 +832,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 826 tests in 231.419s
+Ran 832 tests in 260.517s
 
 OK

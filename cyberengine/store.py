@@ -4,8 +4,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+# Reuse the encoder configuration during ledger replay. Each encode call
+# creates its own recursion markers and output, including on concurrent reads.
+_encode = json.JSONEncoder(sort_keys=True, separators=(',', ':'), allow_nan=False).encode
+
+
 def canonical(x):
-    return json.dumps(x, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    return _encode(x)
 
 def digest_canonical(text):
     """Hash JSON already produced or byte-checked by canonical()."""

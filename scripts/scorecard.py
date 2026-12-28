@@ -276,7 +276,7 @@ The final column counts consecutive on-time receipts at the end of the run.</p>
                      f"<td>{summary['on_time_tail']}</td></tr>")
     html_out += "</tbody></table>"
     html_out += """<h3>Planned restart timing (ms)</h3>
-<p>Both planned stops completed application shutdown. The second pause includes two deliberate startup refusals. The total covers every check until the senders can resume.</p>
+<p>Both planned stops completed application shutdown. The second pause includes two deliberate refusals before the web application loads. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
 <table><thead><tr><th>After batch</th><th>Drain and stop</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""
     for batch, phase in zip((66,133), stream['pacing']['restart_phases_us'], strict=True):
         html_out += f"<tr><td>{batch}</td>"

@@ -83,15 +83,19 @@ def issue(path, t, user, minutes=10, **changes):
     return jwt.encode(claims, (cfg['_root'] / 'issuer' / 'signing.key').read_bytes(), algorithm='RS256')
 
 def serve(path, port, *, checkpoints=None):
-    from .api import create
-    import uvicorn
     root = Path(path).resolve().parent
-    from .checkpoints import RestartDenied
+    from .checkpoints import RestartDenied, screen_restart
     try:
+        if checkpoints is not None:
+            screen_restart(load(path), checkpoints)
+        # create() reloads configuration and proofs and verifies the complete
+        # store even if the CLI already screened the last audit position.
+        from .api import create
         app = create(path, checkpoints=checkpoints)
     except RestartDenied:
         print('Restart blocked by audit checkpoint.', file=sys.stderr)
         raise SystemExit(3) from None
+    import uvicorn
     uvicorn.run(app,host='127.0.0.1',port=port,access_log=False,proxy_headers=False,server_header=False,
         ssl_certfile=str(root/'tls.pem'),ssl_keyfile=str(root/'tls.key'),limit_concurrency=48,timeout_keep_alive=5)
 if __name__=='__main__':

@@ -6,7 +6,7 @@ import re
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from legacy.defense import unique_keys
-from .relay import read_file
+from .private_files import read_file
 from .store import canonical, digest, now, txn, verify
 
 
@@ -185,8 +185,8 @@ class RestartDenied(ValueError):
     """Do not initialize, serve or start workers on an unconfirmed store."""
 
 
-def authorize_restart(cfg, checkpoints):
-    """Install transaction guards only after every tenant matches an exact head."""
+def _signed_heads(cfg, checkpoints):
+    """Authenticate every supplied receipt and reviewer before opening any store."""
     required = cfg.get('require_restart_checkpoints', False)
     if type(required) is not bool or '_restart_heads' in cfg:
         raise RestartDenied('invalid restart configuration')
@@ -205,11 +205,50 @@ def authorize_restart(cfg, checkpoints):
                 raise ValueError('invalid tenant directory')
             key = Ed25519PublicKey.from_public_bytes(read_file(Path(public), 32))
             receipt = json.loads(read_file(Path(path), 4096), object_pairs_hook=unique_keys)
-            result = confirm(cfg, tenant, receipt, key, expected)
-            _require_trust(_policy(cfg,tenant),key,receipt['body']['version'],expected)
-            if result['unanchored']:
-                raise ValueError('unconfirmed suffix')
-            heads[tenant] = result['verified_through'], receipt['body']['head']
+            body = _validate(cfg, tenant, receipt, key, expected)
+            _require_trust(_policy(cfg,tenant),key,body['version'],expected)
+            heads[tenant] = body['seq'], body['head']
+        if heads.keys() != cfg['tenants'].keys():
+            raise ValueError('incomplete tenant coverage')
+    except Exception as exc:
+        raise RestartDenied('restart evidence rejected') from exc
+    return heads
+
+
+def _check_tail(db, expected):
+    row = db.execute('SELECT seq,tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
+    if not row or tuple(row) != expected:
+        raise RestartDenied('audit tail differs from checkpoint')
+
+
+def screen_restart(cfg, checkpoints):
+    """Reject stale CLI inputs before loading the web stack. Never install guards."""
+    if cfg.get('mode') != 'isolated' or any(
+            scope.get('acceptance') != 'pending' for scope in cfg['tenants'].values()):
+        raise RestartDenied('invalid staging scope')
+    heads = _signed_heads(cfg, checkpoints)
+    if heads is None:
+        return
+    try:
+        for tenant, expected in heads.items():
+            with txn(cfg, tenant, False) as db:
+                db.execute('PRAGMA query_only=ON')
+                _check_tail(db, expected)
+    except Exception as exc:
+        raise RestartDenied('restart screening failed') from exc
+
+
+def authorize_restart(cfg, checkpoints):
+    """Read the proofs afresh and replay every ledger before installing guards."""
+    heads = _signed_heads(cfg, checkpoints)
+    if heads is None:
+        return
+    try:
+        for tenant, expected in heads.items():
+            with txn(cfg, tenant, False) as db:
+                _check_tail(db, expected)
+                if verify(db, cfg, tenant) != expected[1]:
+                    raise ValueError('replayed head differs from checkpoint')
     except Exception as exc:
         raise RestartDenied('restart evidence rejected') from exc
     cfg['_restart_heads'] = heads
