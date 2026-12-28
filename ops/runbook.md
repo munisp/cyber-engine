@@ -122,6 +122,45 @@ API after acknowledgments and compares both histories before offline restoration
 One operator holds all temporary keys and pins. Independent custody, loss of the
 sender's disk and failure of multiple hosts remain untested.
 
+### Review a missing event receipt
+
+For a sequential sender stopped at the first unresolved batch, keep the
+original signed manifest and the tags already saved in order. Stop intake
+and the API, preserve both histories and obtain the same independently
+pinned audit checkpoint as above. Use the one-based position in the original
+manifest. For an interruption at batch two, run the following command.
+
+```sh
+python3 -m scripts.event_review "$CONFIG" harbor inventory \
+  "$MANIFEST" "$SENDER_PUBLIC" "$RECEIPT" "$AUDITOR_PUBLIC" \
+  --expected "$MANIFEST_DIGEST" --checkpoint "$AUDIT_DIGEST" \
+  --interrupted-at 2 --tags "$FIRST_TAG"
+```
+
+Supply exactly the receipts before that position. Omit the tags argument
+only when reviewing batch one. The index describes the operator's question.
+The reviewer verifies the manifest, earlier tags and exact signed ledger tip.
+It cannot prove when the sender stopped or whether it received a reply.
+
+| Exit | Interpretation | Operator action |
+|---|---|---|
+| 3, `committed` | The ledger contains the exact unresolved batch. | Preserve the evidence and flag the missing acknowledgement. Do not resend. |
+| 3, `absent_at_checkpoint` | The collector history ends immediately before the batch. | Establish whether another copy or later commit exists before any recovery decision. |
+| 2 | Evidence is inconsistent or unavailable. | Quarantine the records and request independent review. |
+
+Both exit 3 results leave the receipt unknown. Neither authorizes a retry,
+resume, case closure or release. Do not reconstruct a missing sender receipt
+from a ledger tag. An extra later commit, skipped prior tag, altered batch
+or stale checkpoint blocks the comparison. The complete-history check keeps
+its original requirements.
+
+The separate interruption drill in `make stream` stops one sender before
+the second request leaves the client and another after HTTP 200 headers
+arrive, before the response body is validated. It revokes both synthetic
+tokens, interrupts the API, checks each ledger offline, then verifies the
+stored event IDs and withdrawal after guarded restart. These small histories
+are excluded from the paced event count and latency samples.
+
 ## Source health integrity stop
 
 Each event batch, including an empty heartbeat, and each administrator maintenance change records a digest of the tenant's complete source register in the authenticated audit chain. The register covers the source alias, last receipt time, delay, cumulative reported drops and maintenance deadline. A heartbeat without events preserves the last measured delay. Maintenance may last up to one hour and must end by the administrator's access deadline.

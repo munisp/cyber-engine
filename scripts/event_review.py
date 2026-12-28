@@ -72,7 +72,13 @@ def read_tags(paths):
     return [read_file(path, 64).decode('ascii') for path in paths]
 
 
-def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor, checkpoint, *, tags=None):
+def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor, checkpoint,
+              *, tags=None, interrupted_at=None):
+    """Compare a complete history or account for one unresolved sequential send.
+
+    interrupted_at is the 1-based batch under review, never authority to resume.
+    The signed ledger must end immediately before or at that batch for this actor.
+    """
     required = scope(cfg, tenant, source)
     require(producer.public_bytes_raw() != auditor.public_bytes_raw())
     require(set(packet) == {'body', 'signature'} and digest(packet) == expected)
@@ -81,8 +87,13 @@ def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor,
     entries = body['entries']
     require(body == dict(required, entries=entries) and type(entries) is list
             and 0 < len(entries) <= LIMIT)
+    confirmed = len(entries)
+    if interrupted_at is not None:
+        require(type(interrupted_at) is int and 1 <= interrupted_at <= len(entries)
+                and tags is not None)
+        confirmed = interrupted_at - 1
     if tags is not None:
-        require(type(tags) in (list, tuple) and len(tags) == len(entries)
+        require(type(tags) in (list, tuple) and len(tags) == confirmed
                 and all(type(tag) is str and re.fullmatch('[0-9a-f]{64}', tag) for tag in tags))
         tags = tuple(tags)
     refs = set()
@@ -105,12 +116,21 @@ def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor,
                 pending += 1
             else:
                 require(matched < len(entries) and entries[matched] == [pending, ref])
-                if tags is not None:
+                if tags is not None and matched < confirmed:
                     require(tags[matched] == tag)
                 matched += 1
                 total += pending
                 pending = 0
-        require(pending == 0 and matched == len(entries))
+        require(pending == 0)
+        if interrupted_at is not None:
+            require(matched in (confirmed, interrupted_at))
+            return dict(interrupted_at=interrupted_at, planned_batches=len(entries),
+                        committed_batches=matched, committed_events=total,
+                        matched_receipts=confirmed, receipt_status='unknown',
+                        ledger_status='committed' if matched == interrupted_at else 'absent_at_checkpoint',
+                        review_required=True, resume_authorized=False,
+                        release='held', customer_acceptance='pending')
+        require(matched == len(entries))
     result = dict(matched_batches=matched, matched_events=total, release='held',
                   customer_acceptance='pending')
     if tags is not None:
@@ -125,6 +145,8 @@ def main():
     parser.add_argument('source')
     for field in ('packet', 'producer', 'receipt', 'auditor'):
         parser.add_argument(field, type=Path)
+    parser.add_argument('--interrupted-at', type=int, metavar='N',
+                        help='review unresolved batch N (1-based) with exactly N-1 earlier tags')
     parser.add_argument('--tags', nargs='+', type=Path, help='private batch receipts in manifest order')
     parser.add_argument('--expected', required=True)
     parser.add_argument('--checkpoint', required=True)
@@ -137,14 +159,19 @@ def main():
         return Ed25519PublicKey.from_public_bytes(read_file(path, 32))
 
     try:
+        tags = read_tags(args.tags) if args.tags is not None else None
+        if args.interrupted_at == 1 and tags is None:
+            tags = []
         result = reconcile(load(args.config), args.tenant, args.source,
                            document(args.packet, 131072), public(args.producer), args.expected,
                            document(args.receipt, 4096), public(args.auditor), args.checkpoint,
-                           tags=read_tags(args.tags) if args.tags is not None else None)
+                           tags=tags, interrupted_at=args.interrupted_at)
     except (InvalidSignature, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
             IndexError, AttributeError, RecursionError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve both histories for reconciliation.\n')
     print(json.dumps(result, sort_keys=True))
+    if args.interrupted_at is not None:
+        parser.exit(3)
 
 
 if __name__ == '__main__':

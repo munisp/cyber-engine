@@ -421,6 +421,34 @@ class WithdrawalEvidence(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             observe_reader(lambda:(1,'denied'),withdrawn=False)
 
+    def test_reader_waits_for_an_up_broker_with_pinned_id_and_address(self):
+        import json
+        from scripts.quorum import named_reader
+        brokers = {1: ('127.0.0.1:9001',None)}
+        ready = dict(nodeid=1,nodename=brokers[1][0],state='UP')
+        frames = [ready | dict(nodeid=-1), ready | dict(nodeid=True),
+                  ready | dict(state='CONNECT'), ready | dict(nodename='127.0.0.1:9002'), ready]
+        settings = {'bootstrap.servers':brokers[1][0]}
+        class Client:
+            def __init__(self, options):
+                self.options = options
+            def poll(self, seconds):
+                self.options['stats_cb'](json.dumps({'brokers':{'reader':frames.pop(0)}}))
+        client = named_reader(Client, settings, brokers)
+        self.assertEqual(frames, [])
+        self.assertEqual(settings, {'bootstrap.servers':'127.0.0.1:9001'})
+        self.assertIs(client.options['allow.auto.create.topics'], False)
+
+    def test_bootstrap_only_reader_times_out_without_a_topic_decision(self):
+        from scripts.quorum import named_reader
+        class Client:
+            def __init__(self, options):
+                self.observe = options['stats_cb']
+            def poll(self, seconds):
+                self.observe('{"brokers":{"bootstrap":{"nodeid":-1,"state":"UP"}}}')
+        with self.assertRaisesRegex(RuntimeError, 'no named broker'):
+            named_reader(Client, {}, {1: ('127.0.0.1:9001',None)}, clock=iter([0,2,6]).__next__)
+
     def test_metadata_origin_topic_and_error(self):
         from types import SimpleNamespace as Row
         from scripts.quorum import metadata_decision
@@ -438,7 +466,9 @@ class WithdrawalEvidence(unittest.TestCase):
             read()
         topic.partitions={}
         self.assertEqual(read(),(2,'denied'))
-        for obj,key,bad in [(meta,'cluster_id','changed'),(meta,'orig_broker_id',True),
+        for obj,key,bad in [(meta,'orig_broker_id',-1),
+                            (meta,'orig_broker_name','ssl://127.0.0.1:9002/bootstrap'),
+                            (meta,'cluster_id','changed'),(meta,'orig_broker_id',True),
                             (meta,'orig_broker_id',1),(meta,'topics',{}),(topic,'topic','receipts.summit'),
                             (topic,'error',Row(code=lambda:7)),(meta.brokers[2],'port',9012)]:
             previous=getattr(obj,key)

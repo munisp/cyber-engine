@@ -53,6 +53,15 @@ Timeouts and connection failures invalidate the run. These checks are
 separate from application signature checks and database row policies.
 
 After matching receipts, verify Harbor reader visibility on each broker.
+A newly created client can receive an answer labelled only with its
+bootstrap address and broker ID -1. Before requesting the topic decision,
+poll the fresh client for up to six seconds for a connected broker with
+a configured numeric ID and the corresponding pinned address. Keep
+client statistics in memory. They only indicate when to issue the request.
+Continue to check the actual response independently. Never record an
+unidentified answer as visibility or denial, infer a broker ID from an
+address, or retry an ambiguous decision to obtain a different outcome.
+
 Remove only its read permission. The initial ACL readback can complete
 while a different broker still serves metadata. Record each responding
 broker ID and decision before and after the change. Check the actual TLS

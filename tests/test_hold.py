@@ -936,6 +936,19 @@ class PreflightTests(unittest.TestCase):
             for key,value in [('matched_events',9999),('matched_batches',200.0),('matched_receipts',199),
                               ('customer_acceptance','approved'),('release','approved')]])
 
+    def test_interrupted_senders_cannot_be_promoted_to_complete_deliveries(self):
+        changes = [(['interrupted_senders','checkpoint_tenants'],1)]
+        for tenant in ('harbor','summit'):
+            path = ['interrupted_senders','tenants',tenant]
+            changes.extend([(path+['sender_exit'],0), (path+['revoked_status'],200),
+                            (path+['recovered_events'],0)])
+            for key,value in [('interrupted_at',2.0),('matched_receipts',2),
+                              ('receipt_status','confirmed'),('resume_authorized',True),
+                              ('ledger_status','unknown'),('committed_events',0),
+                              ('review_required',1),('customer_acceptance','approved')]:
+                changes.append((path+['review',key],value))
+        self.assert_evidence_rejected('stream',changes)
+
     def test_resealed_metric_receipts_must_match_both_tenants(self):
         path=['loaded_metrics']
         self.assert_evidence_rejected('stream',[

@@ -1,5 +1,6 @@
 """Three disposable Kafka brokers. Recover two authenticated tenant streams after leader loss."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 import secrets
 from time import monotonic,sleep
 from cyberengine.bridge import TENANTS,receipt,seal,unpack
@@ -45,6 +46,31 @@ def observe_reader(read,*,withdrawn,pause=sleep):
         if len(confirmed)==3:
             return observations
     raise RuntimeError('incomplete reader decisions')
+
+
+def named_reader(create, settings, brokers, *, clock=monotonic):
+    """Wait for a named connection before asking for a topic decision.
+
+    Client statistics establish readiness only. The reply itself must still
+    identify the responding broker and pass every metadata check.
+    """
+    ready = False
+
+    def observe(raw):
+        nonlocal ready
+        rows = json.loads(raw)['brokers'].values()
+        ready = any(type(row.get('nodeid')) is int and row['nodeid'] in brokers
+                    and row.get('nodename') == brokers[row['nodeid']][0]
+                    and row.get('state') == 'UP' for row in rows)
+
+    client = create(settings | {'allow.auto.create.topics': False,
+                                'statistics.interval.ms': 100, 'stats_cb': observe})
+    deadline = clock() + 6
+    while not ready:
+        remaining = deadline - clock()
+        require(remaining > 0, 'reader has no named broker connection')
+        client.poll(min(.15, remaining))
+    return client
 
 
 def metadata_decision(meta,cluster,brokers,topic,denial_code):
@@ -262,7 +288,7 @@ group.initial.rebalance.delay.ms=0
         finally:
             client.close()
     def reader_decision():
-        client=AdminClient(clients['reader']['harbor']|{'allow.auto.create.topics':False})
+        client=named_reader(AdminClient,clients['reader']['harbor'],brokers)
         topic=topics['harbor']
         return metadata_decision(client.list_topics(topic=topic,timeout=6),cluster,brokers,topic,
                                  KafkaError.TOPIC_AUTHORIZATION_FAILED)

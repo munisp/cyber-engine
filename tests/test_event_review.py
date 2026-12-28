@@ -119,6 +119,14 @@ class CollectorReview(unittest.TestCase):
             self.assertEqual(json.loads(result.stdout), dict(self.review(), matched_receipts=2))
             bad = subprocess.run(args + ['--tags', *reversed(files)], capture_output=True, timeout=20)
             self.assertEqual((bad.returncode, bad.stdout), (2, b''))
+            partial = args + ['--interrupted-at','2','--tags',files[0]]
+            stopped = subprocess.run(partial,capture_output=True,timeout=20)
+            self.assertEqual(stopped.returncode,3,stopped.stderr)
+            self.assertEqual(json.loads(stopped.stdout),self.review(tags=self.tags[:1],interrupted_at=2))
+            files[0].chmod(0o644)
+            bad = subprocess.run(partial,capture_output=True,timeout=20)
+            self.assertEqual((bad.returncode,bad.stdout),(2,b''))
+            self.assertNotIn(folder.encode(),bad.stderr)
             paths[0].chmod(0o644)
             bad=subprocess.run(args,capture_output=True,timeout=20)
             self.assertEqual((bad.returncode,bad.stdout),(2,b''))
@@ -221,3 +229,64 @@ class CollectorReview(unittest.TestCase):
         point = seal(self.cfg, 'harbor', self.auditor)
         with self.assertRaises(ValueError):
             self.review(tags=self.tags, receipt=point, checkpoint=digest(point))
+
+    def test_lost_last_reply_never_issues_a_receipt_or_permission(self):
+        before = self.receipt['body']['head']
+        result = self.review(interrupted_at=2, tags=self.tags[:1])
+        self.assertEqual(result, dict(interrupted_at=2, planned_batches=2,
+            committed_batches=2, committed_events=3, matched_receipts=1,
+            receipt_status='unknown', ledger_status='committed', review_required=True,
+            resume_authorized=False, release='held', customer_acceptance='pending'))
+        self.assertEqual(seal(self.cfg, 'harbor', self.auditor)['body']['head'], before)
+        with self.assertRaises(ValueError):
+            self.review(tags=self.tags[:1])
+
+    def test_planned_tail_without_commit_stays_under_review(self):
+        third = dict(events=[base.ev('inventory','third')])
+        packet = self.sign(self.batches + [third, dict(events=[base.ev('inventory','fourth')])])
+        args = dict(packet=packet, expected=digest(packet), tags=self.tags)
+        result = self.review(**args, interrupted_at=3)
+        self.assertEqual(result['ledger_status'], 'absent_at_checkpoint')
+        self.assertEqual(result['receipt_status'], 'unknown')
+        self.assertEqual(result['planned_batches'], 4)
+        self.assertFalse(result['resume_authorized'])
+        with self.assertRaises(ValueError):
+            self.review(**args)
+        with self.assertRaises(ValueError):
+            self.review(**args, interrupted_at=4)
+        self.submit(third['events'])
+        with self.assertRaises(ValueError):
+            self.review(**args, interrupted_at=3)
+
+    def test_first_send_requires_an_explicit_empty_prefix(self):
+        packet = manifest(self.cfg, 'summit', 'inventory', self.batches, self.sender)
+        point = seal(self.cfg, 'summit', self.auditor)
+        args = dict(tenant='summit', packet=packet, expected=digest(packet),
+                    receipt=point, checkpoint=digest(point), interrupted_at=1)
+        with self.assertRaises(ValueError):
+            self.review(**args)
+        result = self.review(**args, tags=[])
+        self.assertEqual((result['committed_events'],result['matched_receipts']), (0,0))
+        self.assertEqual(result['ledger_status'], 'absent_at_checkpoint')
+        with self.assertRaises(ValueError):
+            self.review(**args, tags=self.tags[:1])
+
+    def test_interruption_cannot_hide_changed_order_or_multiple_missing_tags(self):
+        a, b = self.tags
+        for index, tags in [(True,[]), (1,[]), (0,[]), (2.0,[a]), (2,None), (2,[b]),
+                            (2,[a,b]), (2,[]), (2,['0'*64]), (3,[a,b])]:
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                self.review(interrupted_at=index, tags=tags)
+        wrong = self.sign([self.batches[0], dict(events=[base.ev('inventory','different')])])
+        with self.assertRaises(ValueError):
+            self.review(interrupted_at=2, tags=[a], packet=wrong, expected=digest(wrong))
+
+    def test_incomplete_history_requires_distinct_signers_and_current_pins(self):
+        for changes in (dict(checkpoint='0'*64), dict(expected='0'*64),
+                        dict(tenant='summit'), dict(source='identity')):
+            with self.assertRaises((KeyError, ValueError)):
+                self.review(interrupted_at=2, tags=self.tags[:1], **changes)
+        same = seal(self.cfg, 'harbor', self.sender)
+        with self.assertRaises(ValueError):
+            self.review(interrupted_at=2, tags=self.tags[:1], receipt=same,
+                        checkpoint=digest(same), auditor=self.sender.public_key())

@@ -74,6 +74,15 @@ def check_stream(report):
     recovery=dict(termination='after_ack',continuity=advanced,checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,sender_history=histories,recovered=dict(harbor=10000,summit=10000),
                   offline_deletions_rejected=2,source_edits_rejected=6,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
+    interruptions = {}
+    for tenant, code, count, status in [('harbor',74,2,'committed'), ('summit',73,1,'absent_at_checkpoint')]:
+        review = dict(interrupted_at=2, planned_batches=3, committed_batches=count,
+                      committed_events=count, matched_receipts=1, receipt_status='unknown',
+                      ledger_status=status, review_required=True, resume_authorized=False,
+                      release='held', customer_acceptance='pending')
+        interruptions[tenant] = dict(sender_exit=code, review=review, revoked_status=401,
+                                      recovered_events=count)
+    exact(stream.pop('interrupted_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
                          guarded_restarts=[

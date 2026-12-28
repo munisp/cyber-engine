@@ -13,11 +13,10 @@ import time
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_intake import deliver
-from scripts.anchor import seal
+from scripts.anchor import save, seal
 from cyberengine.collect import submit_batch
 from scripts.event_review import manifest, reconcile, record_tag, read_tags
 from cyberengine.relay import read_file
-from cyberengine.store import canonical
 from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import digest,now,load,snapshot,recover,verify,txn
@@ -60,11 +59,96 @@ def prepare(lab,tenant,batches):
     producer=Ed25519PrivateKey.generate()
     packet=manifest(cfg,tenant,'inventory',batches,producer)
     path=lab.root/(tenant+'.manifest')
-    with path.open('xb') as f:
-        f.write(canonical(packet).encode())
-        f.flush()
-        os.fsync(f.fileno())
-    return path,producer.public_key(),digest(packet)
+    pin=save(path,packet)
+    return path,producer.public_key(),pin
+
+
+def interrupted_sender(api, ca, tenant, token, batches, path, stage):
+    """Stop a disposable sender without saving a second acknowledgement."""
+    def before(request):
+        if stage == 'before_send':
+            os._exit(73)
+
+    def after(response):
+        if stage == 'after_headers' and response.status_code == 200:
+            os._exit(74)
+
+    url = f'{api}/v1/{tenant}/events'
+    context = ssl.create_default_context(cafile=str(ca))
+    with httpx.Client(verify=context, trust_env=False, timeout=10) as client:
+        _, tag = submit_batch(client, url, token, batches[0]['events'])
+        record_tag(path, tag)
+        client.event_hooks = {'request': [before], 'response': [after]}
+        submit_batch(client, url, token, batches[1]['events'])
+        raise RuntimeError('sender did not stop at the requested boundary')
+
+
+def interruption_drill(lab):
+    """Separate small histories so partial delivery never counts toward paced throughput."""
+    import multiprocessing
+    lab.engine()
+    cfg = load(lab.path)
+    prepared = {}
+    stages = {'harbor': ('after_headers', 74, 2), 'summit': ('before_send', 73, 1)}
+    for tenant, (stage, code, _) in stages.items():
+        batches = [dict(events=[dict(schema_version='1.0', uid=digest([tenant, n]),
+                                     asset='app', at=now(), kind='inventory')]) for n in range(3)]
+        sender = prepare(lab, tenant, batches)
+        token = issue(lab.path, tenant, 'inventory')
+        tag_path = lab.root / (tenant + '.first')
+        child = multiprocessing.get_context('spawn').Process(
+            target=interrupted_sender, args=(lab.api, lab.ca, tenant, token, batches, tag_path, stage))
+        child.start()
+        try:
+            child.join(30)
+            require(child.exitcode == code, 'wrong sender interruption')
+            prepared[tenant] = sender, tag_path, token, child.exitcode
+        finally:
+            if child.is_alive():
+                child.kill()
+                child.join()
+            child.close()
+        reply = lab.client.post(f'{lab.api}/v1/{tenant}/logout', json={},
+                                headers={'Authorization': 'Bearer ' + token})
+        require(reply.status_code == 200 and reply.json()['data']['revoked'] is True,
+                'collector withdrawal failed')
+
+    proofs, _ = lab.checkpoints(None)
+    engine = lab.jobs['engine']
+    engine.kill()
+    require(engine.wait(15) == -signal.SIGKILL, 'API not interrupted')
+    lab.stop('engine')
+    outcomes = {}
+    for tenant, (sender, tag_path, token, code) in prepared.items():
+        path, key, pin = sender
+        packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
+        auditor = Ed25519PrivateKey.generate()
+        point = seal(cfg, tenant, auditor)
+        args = cfg, tenant, 'inventory', packet, key, pin, point, auditor.public_key(), digest(point)
+        try:
+            reconcile(*args)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError('partial sequence reported complete')
+        review = reconcile(*args, tags=read_tags([tag_path]), interrupted_at=2)
+        require(review['committed_batches'] == stages[tenant][2] and
+                review['resume_authorized'] is False, 'unexpected interruption status')
+        outcomes[tenant] = dict(sender_exit=code, review=review)
+
+    guarded = lab.engine(proofs)
+    for tenant, (_, _, token, _) in prepared.items():
+        url = f'{lab.api}/v1/{tenant}/'
+        denied = lab.client.post(url + 'events', json={'events': []},
+                                 headers={'Authorization': 'Bearer ' + token})
+        require(denied.status_code == 401, 'withdrawal lost across restart')
+        reader = issue(lab.path, tenant, 'analyst')
+        rows = lab.client.get(url + 'timeline', headers={'Authorization': 'Bearer ' + reader})
+        observed = [event['uid'] for event in rows.raise_for_status().json()['data']]
+        expected = [digest([tenant, n]) for n in range(stages[tenant][2])]
+        require(sorted(observed) == sorted(expected), 'unexpected recovered event set')
+        outcomes[tenant].update(revoked_status=denied.status_code, recovered_events=len(observed))
+    return dict(checkpoint_tenants=guarded, tenants=outcomes)
 
 
 def crash_recovery(lab,call,senders,previous,receipts):
@@ -334,6 +418,12 @@ if __name__=='__main__':
         lab = Lab(Path(d))
         try:
             result = exercise(lab)
+        finally:
+            lab.close()
+    with tempfile.TemporaryDirectory() as d:
+        lab = Lab(Path(d))
+        try:
+            result['interrupted_senders'] = interruption_drill(lab)
         finally:
             lab.close()
     print(json.dumps(result,sort_keys=True,indent=2))

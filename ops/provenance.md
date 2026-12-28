@@ -847,3 +847,27 @@ in [the service guide](services.md#provider-assessment-drill). The combined
 general service report is historical. Broker resilience and the browser
 exercise use a separate subset of the pinned service dependencies.
 The release remains held for independent review and customer acceptance.
+
+### Interrupted event senders and Kafka reader readiness
+
+This revision follows 4bd42ae. In a separate loopback exercise each
+synthetic sender had three planned batches. Both persisted the first tag.
+One stopped before sending batch two. The other stopped after receiving
+HTTP 200 headers and before validating the body. Offline review found
+one and two committed events respectively. Neither review reconstructed a
+receipt or granted permission to resume. After forced API interruption,
+guarded restart preserved the exact event IDs and rejected both withdrawn
+tokens. The paced 20,000-event run excludes these three events.
+
+Two initial resilience attempts stopped at the broker identity check.
+A diagnostic run observed a response from a bootstrap connection with
+ID -1. The revised reader waits for a named connection before requesting
+metadata. Only the response establishes the decision, with the original
+cluster, TLS endpoint, topic and replica checks. A timeout or unverified
+origin still blocks the drill. The recovery timings describe one shared
+machine and do not establish multi-host availability.
+
+Local keys, processes and temporary storage remain under one operator.
+Audit-file signals provide no host runtime coverage. Synthetic detection
+links do not establish effectiveness. Release and customer approval remain
+pending independent review.
