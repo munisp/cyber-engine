@@ -40,6 +40,8 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
     # Legacy digests remain reviewable, but never count as signed captures.
     first = json.loads(read_file(journal/'0.witness', 2048), object_pairs_hook=unique_keys)
     sealed = captures is not None and 'capture_seals' in first['body']
+    tracked = sealed and 'capture_floor' in first['body']
+    floor = None
     expected_pins = {f'{i}.pin' for i in range(size)}
     if sealed:
         expected_pins.update(f'{i}.seal' for i in range(len(rows)))
@@ -58,6 +60,7 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
         require(read_file(data/'manifest.pin', 64) == sender_pin.encode())
 
     def verify(number, phase, previous, position):
+        nonlocal floor
         raw = read_file(journal/f'{number}.witness', 2048)
         doc = json.loads(raw, object_pairs_hook=unique_keys)
         signature = doc['signature']
@@ -68,6 +71,11 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
             body['capture_pins'] = True
             if sealed:
                 body['capture_seals'] = True
+            if tracked:
+                value = doc['body'].get('capture_floor')
+                require(type(value) is int and (number+1)//2 <= value <= len(rows))
+                require(value == 0 if number == 0 else value >= floor)
+                body['capture_floor'] = floor = value
         require(raw == canonical(dict(body=body, signature=signature)).encode())
         public.verify(bytes.fromhex(signature), canonical(body).encode())
         tip = digest(doc)
@@ -102,7 +110,7 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
             position = [i+1, digest([claim, tag])]
             previous = verify(2*i+2, 'receipt', previous, position)
     files()
-    return tags, previous, size, sealed
+    return tags, previous, size, sealed, floor
 
 
 def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, interrupted_at=None, *, captures=None):
@@ -110,15 +118,16 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
     require(len({k.public_bytes_raw() for k in (producer, auditor, witness)}) == 3)
     rows = entries(cfg, tenant, sender)
     assets = cfg["tenants"][tenant]["assets"]
-    tags, tip, size, sealed = transcript(paths, pin, rows, witness, interrupted_at, assets, captures)
+    tags, tip, size, sealed, floor = transcript(paths, pin, rows, witness, interrupted_at, assets, captures)
     packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
     result = reconcile(cfg, tenant, 'inventory', packet, producer, pin, receipt, auditor,
                        checkpoint, tags=tags, retention=True, interrupted_at=interrupted_at)
     require(entries(cfg, tenant, sender) == rows)
-    require(transcript(paths, pin, rows, witness, interrupted_at, assets, captures) == (tags, tip, size, sealed))
+    require(transcript(paths, pin, rows, witness, interrupted_at, assets, captures) == (tags, tip, size, sealed, floor))
     if captures is not None:
         result['verified_capture_pins'] = len(rows)
         result['verified_capture_seals'] = len(rows) if sealed else 0
+        result['witnessed_capture_floor'] = floor
     return dict(result, verified_witness_records=size, captured_batches=len(rows), resume_authorized=False)
 
 

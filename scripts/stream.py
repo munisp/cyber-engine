@@ -181,6 +181,7 @@ def interruption_drill(lab):
     cfg = load(lab.path)
     prepared = {}
     preserved = {}
+    floors = {}
 
     def identity(path):
         meta = path.lstat()
@@ -234,6 +235,21 @@ def interruption_drill(lab):
                                 and not (copies[0]/'2.batch').exists(), 'damaged export modified')
                     else:
                         raise RuntimeError('paired capture loss undetected')
+                    # Remove the remaining capture signature as well. The
+                    # delivery journal must still remember the unsent batch.
+                    (copies[2]/'1.seal').unlink()
+                    truncated = WitnessedOutbox(*copies[:3],cfg,tenant,sender,witness,captures=copies[3])
+                    floors[tenant] = truncated.capture_floor
+                    require(truncated.capture_floor == 2 and truncated.position[0] == 1,
+                            'lost signed capture progress')
+                    try:
+                        truncated.resume_capture(batches)
+                    except ValueError:
+                        require(not (copies[0]/'1.batch').exists() and not (copies[3]/'1.pin').exists()
+                                and not (copies[2]/'1.seal').exists() and not (copies[0]/'2.batch').exists(),
+                                'truncated export modified')
+                    else:
+                        raise RuntimeError('lost signed prefix was silently recreated')
                 saved = {path: identity(path) for path in stored | retained | seals}
                 preserved[tenant] = len(stored)
         require(all(identity(path) == original for path,original in saved.items()),
@@ -273,6 +289,7 @@ def interruption_drill(lab):
         outcomes[tenant] = dict(sender_exit=code, review=review, replay_blocked=True,
                                 first_exit=72, recovered_prefix=1, position_handoff=False,
                                 preserved_captures=preserved[tenant], paired_loss_rejected=True,
+                                capture_floor_before_restart=floors[tenant], triple_loss_rejected=True,
                                 appended_after_restart=review['verified_capture_pins']-preserved[tenant])
 
     guarded = lab.engine(proofs)

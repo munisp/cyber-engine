@@ -127,6 +127,7 @@ class CollectorReview(unittest.TestCase):
             report = json.loads(valid.stdout)
             self.assertEqual(report['verified_capture_pins'],2)
             self.assertEqual(report['verified_capture_seals'],2)
+            self.assertEqual(report['witnessed_capture_floor'],2)
             seal_path = paths[2]/'1.seal'
             original = seal_path.read_bytes()
             seal_path.write_bytes((paths[2]/'0.seal').read_bytes())
@@ -175,6 +176,56 @@ class CollectorReview(unittest.TestCase):
                 review(*args, interrupted_at=2, captures=captures)
             self.assertFalse((paths[0]/'2.claim').exists())
 
+    def test_read_only_replay_checks_every_signed_capture_count_and_legacy_absence(self):
+        from scripts.event_spool import WitnessedOutbox
+        from scripts.inventory_review import review
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
+            captures = root/'captures'
+            for path in (*paths, captures):
+                path.mkdir(mode=0o700)
+            witness = Ed25519PrivateKey.generate()
+            source = root/'manifest'
+            source.write_bytes(canonical(self.packet).encode())
+            source.chmod(0o600)
+            sender = source, self.sender.public_key(), digest(self.packet)
+            box = WitnessedOutbox(*paths, self.cfg, 'harbor', sender, witness, create=True, captures=captures)
+            for i, batch in enumerate(self.batches):
+                box.capture(i, batch)
+            for i, tag in enumerate(self.tags):
+                box.reserve(i)
+                box.record(i, tag)
+            args = (self.cfg, 'harbor', sender, self.receipt, self.auditor.public_key(),
+                    digest(self.receipt), paths, witness.public_key())
+            bodies = [json.loads((paths[1]/f'{i}.witness').read_bytes())['body'] for i in range(5)]
+
+            def resign(counts):
+                previous = sender[2]
+                for i, value in enumerate(counts):
+                    body = dict(bodies[i], previous=previous)
+                    if value is None:
+                        del body['capture_floor']
+                    else:
+                        body['capture_floor'] = value
+                    doc = dict(body=body, signature=witness.sign(canonical(body).encode()).hex())
+                    (paths[1]/f'{i}.witness').write_bytes(canonical(doc).encode())
+                    previous = digest(doc)
+                    (paths[2]/f'{i}.pin').write_text(previous)
+
+            for sequence in ([1,2,2,2,2],[0,0,2,2,2],[0,2,1,2,2],[0,2,2,2,3],
+                             [0,True,2,2,2],[0,2,None,2,2],[None,2,2,2,2]):
+                resign(sequence)
+                with self.subTest(sequence=sequence),self.assertRaises(ValueError):
+                    review(*args,captures=captures)
+            resign([None]*5)
+            older = review(*args,captures=captures)
+            self.assertEqual(older['verified_capture_seals'],2)
+            self.assertIsNone(older['witnessed_capture_floor'])
+            self.assertFalse(older['resume_authorized'])
+            with self.assertRaises(ValueError):
+                WitnessedOutbox(*paths,self.cfg,'harbor',sender,witness,captures=captures)
+
     def test_digest_only_journal_is_reviewable_but_cannot_resume_as_sealed(self):
         from scripts.event_spool import WitnessedOutbox
         from scripts.inventory_review import review
@@ -205,6 +256,7 @@ class CollectorReview(unittest.TestCase):
                 path = paths[1]/f'{i}.witness'
                 body = json.loads(path.read_bytes())['body']
                 del body['capture_seals']
+                del body['capture_floor']
                 body['previous'] = previous
                 doc = dict(body=body, signature=witness.sign(canonical(body).encode()).hex())
                 path.write_bytes(canonical(doc).encode())
@@ -212,6 +264,7 @@ class CollectorReview(unittest.TestCase):
                 (paths[2]/f'{i}.pin').write_text(previous)
             report = review(*args, captures=captures)
             self.assertEqual(report['verified_capture_seals'],0)
+            self.assertIsNone(report['witnessed_capture_floor'])
             self.assertEqual(report['verified_capture_pins'],len(self.batches))
             self.assertFalse(report['resume_authorized'])
             with self.assertRaises(ValueError):

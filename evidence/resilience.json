@@ -94,7 +94,15 @@
     "publisher_observations": {
       "harbor": [
         [
-          3,
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          2,
           "visible"
         ],
         [
@@ -114,7 +122,7 @@
           "visible"
         ],
         [
-          3,
+          2,
           "visible"
         ],
         [
@@ -128,31 +136,19 @@
       ],
       "summit": [
         [
-          1,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          3,
+          2,
           "visible"
         ],
         [
           2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          3,
           "visible"
         ]
       ]
@@ -164,8 +160,8 @@
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
-        2,
-        3
+        1,
+        1
       ]
     ],
     "tenants": {
@@ -197,33 +193,25 @@
     "withdrawal_observations": {
       "after": [
         [
-          1,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          1,
+          3,
           "denied"
         ],
         [
           3,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          1,
           "denied"
         ]
       ],
       "before": [
         [
-          3,
+          1,
           "visible"
         ],
         [
@@ -233,17 +221,33 @@
         [
           2,
           "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 10664
+    "write_recovery_ms": 10458
   },
   "keycloak": {
     "current": 200,
     "disabled": 403,
     "handoff_ms": {
-      "initial": 64250,
-      "rollover": 60543
+      "initial": 45565,
+      "rollover": 40365
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
@@ -258,7 +262,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 699,
+    "recovery_ms": 326,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

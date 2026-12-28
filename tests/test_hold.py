@@ -1391,7 +1391,11 @@ class PreflightTests(unittest.TestCase):
             partial=['interrupted_senders','tenants',tenant]
             complete=['crash_recovery','sender_history',tenant]
             changes.extend((partial+['paired_loss_rejected'], value) for value in (False, None, 1))
+            changes.extend((partial+['triple_loss_rejected'], value) for value in (False, None, 1))
             for path,count in [(partial+['preserved_captures'],2),
+                               (partial+['capture_floor_before_restart'],2),
+                               (partial+['review','witnessed_capture_floor'],3),
+                               (complete+['witnessed_capture_floor'],200),
                                (partial+['review','verified_capture_seals'],3),
                                (complete+['verified_capture_seals'],200),
                                (partial+['appended_after_restart'],1),

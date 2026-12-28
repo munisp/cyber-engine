@@ -102,26 +102,40 @@ class Outbox:
         request = self.checked(index, batch)
         return save(self.folder / f'{index}.batch', dict(purpose=PURPOSE, pin=self.pin, index=index, request=request))
 
-    def read(self, index, *, captures=None):
+    def _snapshot(self, index, captures):
         raw = read_file(self.folder / f'{index}.batch', 1_048_576)
         require(captures is not None or self.seals is None)
         if captures is not None:
             ref = sha256(raw).hexdigest()
             require(read_file(captures / 'manifest.pin', 64) == self.pin.encode())
             require(read_file(captures / f'{index}.pin', 64) == ref.encode())
+        return raw
+
+    def _validated(self, index, captures):
+        raw = self._snapshot(index, captures)
         item = json.loads(raw, object_pairs_hook=unique_keys)
         request = self.checked(index, item['request'])
         require(raw == canonical(dict(purpose=PURPOSE, pin=self.pin, index=index, request=request)).encode())
         if self.seals is not None:
-            verify_capture(*self.seals, self.pin, index, ref)
-        return request['events']
+            verify_capture(*self.seals, self.pin, index, sha256(raw).hexdigest())
+        return raw, request['events']
+
+    def read(self, index, *, captures=None):
+        return self._validated(index, captures)[1]
 
     def claim(self, index):
         return digest([self.pin, index, self.entries[index], self.position])
 
-    def reserve(self, index, *, captures=None):
+    def reserve(self, index, *, captures=None, before_claim=None):
         require(self.position[0] == index)
-        events = self.read(index, captures=captures)
+        raw, events = self._validated(index, captures)
+        if before_claim is not None:
+            before_claim()
+            # Reopen every file after the intent. Only identical bytes can
+            # reuse the schema and manifest checks from this reservation.
+            require(self.position[0] == index and self._snapshot(index, captures) == raw)
+            if self.seals is not None:
+                verify_capture(*self.seals, self.pin, index, sha256(raw).hexdigest())
         if os.path.lexists(self.folder / f'{index}.tag'):
             raise ReviewRequired('unexpected receipt')
         try:
@@ -204,6 +218,7 @@ class WitnessedOutbox:
         self.tip = self.pin
         self.position = (0, self.pin)
         self.pending = False
+        self.capture_floor = 0
         require(key.public_key().public_bytes_raw() != sender[1].public_bytes_raw())
         self.captures = captures
         self.seals = None if captures is None else (pins, key.public_key())
@@ -240,6 +255,7 @@ class WitnessedOutbox:
         if self.captures is not None:
             body['capture_pins'] = True
             body['capture_seals'] = True
+            body['capture_floor'] = self.capture_floor
         return body
 
     def _advance(self, phase, position, tip):
@@ -247,8 +263,27 @@ class WitnessedOutbox:
         self.sequence += 1
         self.position, self.tip = position, tip
 
+    def _observe_captures(self, phase, position):
+        """Sign a lower bound, without waiting for a concurrent capture to finish."""
+        # The next intent already passed a full read. Check any additional
+        # contiguous, sealed batches before including them in the journal.
+        count = max(self.capture_floor, position[0] + int(phase == 'intent'))
+        while count < len(self.box.entries):
+            try:
+                meta = (self.pins / f'{count}.seal').lstat()
+            except FileNotFoundError:
+                break
+            if stat.S_ISREG(meta.st_mode) and meta.st_size < 64:
+                break
+            self.box.read(count, captures=self.captures)
+            count += 1
+        self.capture_floor = count
+
     def _append(self, phase, position):
         require(self.identities == self._identities())
+        if self.captures is not None and phase != 'begin':
+            self._observe_captures(phase, position)
+            require(self.identities == self._identities())
         body = self._body(phase, position)
         packet = dict(body=body, signature=self.key.sign(canonical(body).encode()).hex())
         # Exclusive creation fences a stale writer at the next sequence number.
@@ -281,6 +316,12 @@ class WitnessedOutbox:
                 require(re.fullmatch('[0-9a-f]{64}', tag))
                 claim = digest([self.pin, n, rows[n], position])
                 position = (n+1, digest([claim, tag]))
+            if self.captures is not None:
+                floor = packet['body'].get('capture_floor')
+                minimum = position[0] + int(phase == 'intent')
+                require(type(floor) is int and max(self.capture_floor, minimum) <= floor <= len(rows))
+                require(i != 0 or floor == 0)
+                self.capture_floor = floor
             body = self._body(phase, position)
             signature = packet['signature']
             require(type(signature) is str and re.fullmatch('[0-9a-f]{128}', signature))
@@ -296,7 +337,7 @@ class WitnessedOutbox:
         if self.captures is None:
             self.box.capture(index, batch)
             return
-        require(type(index) is int and 0 <= index < len(self.box.entries))
+        require(type(index) is int and self.capture_floor <= index < len(self.box.entries))
         require(read_file(self.captures / 'manifest.pin', 64) == self.pin.encode())
         require(not os.path.lexists(self.captures / f'{index}.pin'))
         require(not os.path.lexists(self.pins / f'{index}.seal'))
@@ -321,7 +362,7 @@ class WitnessedOutbox:
         folder = self.box.folder
         count = sum(1 for _ in self.captures.iterdir()) - 1
         confirmed = self.position[0]
-        require(confirmed <= count <= len(export))
+        require(confirmed <= self.capture_floor <= count <= len(export))
 
         def inventory():
             require(self.identities == self._identities())
@@ -350,9 +391,12 @@ class WitnessedOutbox:
     def reserve(self, index):
         require(not self.pending and type(index) is int and index == self.position[0])
         require(self.identities == self._identities())
-        self.box.read(index, captures=self.captures)
-        self._append('intent', self.position)
-        return self.box.reserve(index, captures=self.captures)
+
+        def intent():
+            self._append('intent', self.position)
+            require(self.identities == self._identities())
+
+        return self.box.reserve(index, captures=self.captures, before_claim=intent)
 
     def record(self, index, tag):
         require(self.identities == self._identities())

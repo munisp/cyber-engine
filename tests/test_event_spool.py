@@ -317,6 +317,78 @@ class CaptureRecovery(unittest.TestCase):
         self.assertFalse((self.data/'2.batch').exists())
         self.assertFalse((self.captures/'2.pin').exists())
 
+    def test_all_three_unsent_files_lost_cannot_be_refilled(self):
+        for path in (self.data/'1.batch', self.captures/'1.pin', self.pins/'1.seal'):
+            path.unlink()
+        box = self.open()
+        self.assertEqual((box.capture_floor, box.position[0]), (2, 1))
+        with self.assertRaises(ValueError):
+            box.resume_capture(self.export)
+        with self.assertRaises(ValueError):
+            box.capture(1, self.export[1])
+        self.assertFalse((self.data/'1.batch').exists())
+        self.assertFalse((self.data/'2.batch').exists())
+
+    def test_later_capture_during_send_advances_signed_receipt_floor(self):
+        import json
+        box = self.open()
+        box.reserve(1)
+        box.capture(2, self.export[2])
+        box.record(1, digest('receipt'))
+        self.assertEqual([json.loads((self.journal/f'{i}.witness').read_bytes())['body']['capture_floor']
+                          for i in range(5)], [0, 2, 2, 2, 3])
+        self.assertEqual(self.open().capture_floor, 3)
+        self.assertEqual(self.open().resume_capture(self.export), 3)
+
+    def test_partial_future_seal_does_not_block_an_earlier_send_or_count_as_saved(self):
+        box = self.open()
+        path = self.pins/'2.seal'
+        path.write_bytes(b'partial')
+        path.chmod(0o600)
+        box.reserve(1)
+        box.record(1, digest('receipt'))
+        self.assertEqual(self.open().capture_floor, 2)
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export)
+
+    def test_valid_signature_cannot_lower_or_inflate_the_receipt_floor(self):
+        import json
+        from cyberengine.store import canonical
+        path = self.journal/'2.witness'
+        original = json.loads(path.read_bytes())['body']
+        for value in (1, -1, 5, 2.0, True, None):
+            body = dict(original, capture_floor=value)
+            packet = dict(body=body, signature=self.key.sign(canonical(body).encode()).hex())
+            path.write_bytes(canonical(packet).encode())
+            (self.pins/'2.pin').write_text(digest(packet))
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.open()
+
+    def test_changed_payload_after_intent_is_not_claimed_even_with_matching_pin(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+        box = self.open()
+        write = box._append
+        def change(phase, position):
+            write(phase, position)
+            raw = (self.data/'0.batch').read_bytes()
+            (self.data/'1.batch').write_bytes(raw)
+            (self.captures/'1.pin').write_text(sha256(raw).hexdigest())
+        with patch.object(box, '_append', side_effect=change), self.assertRaises(ValueError):
+            box.reserve(1)
+        self.assertFalse((self.data/'1.claim').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_reservation_opens_twice_but_parses_identical_bytes_once(self):
+        from unittest.mock import patch
+        box = self.open()
+        with patch.object(box.box, '_snapshot', wraps=box.box._snapshot) as reads, \
+                patch.object(box.box, 'checked', wraps=box.box.checked) as checks:
+            events = box.reserve(1)
+        self.assertEqual(events, Batch.model_validate(self.export[1]).model_dump()['events'])
+        self.assertEqual((reads.call_count, checks.call_count), (2, 1))
+
     def test_lost_pair_cannot_be_recreated_by_either_capture_path(self):
         box = self.open()
         (self.data/'1.batch').unlink()
