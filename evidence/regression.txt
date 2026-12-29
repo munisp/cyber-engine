@@ -108,12 +108,18 @@ test_wrong_pin_signer_changed_scope_and_unsigned_tail_refused (tests.test_checkp
 test_approval_window_is_for_issuance_only (tests.test_checkpoint_approval.SignedRenewal.test_approval_window_is_for_issuance_only) ... ok
 test_changed_head_and_replayed_review_rejected (tests.test_checkpoint_approval.SignedRenewal.test_changed_head_and_replayed_review_rejected) ... ok
 test_cli_requires_approval_and_preserves_inputs (tests.test_checkpoint_approval.SignedRenewal.test_cli_requires_approval_and_preserves_inputs) ... ok
+test_current_baseline_alone_does_not_prove_review (tests.test_checkpoint_approval.SignedRenewal.test_current_baseline_alone_does_not_prove_review) ... ok
 test_fail_closed_policy_and_legacy_baseline (tests.test_checkpoint_approval.SignedRenewal.test_fail_closed_policy_and_legacy_baseline) ... ok
+test_independent_witness_matches_without_installing_worker_guards (tests.test_checkpoint_approval.SignedRenewal.test_independent_witness_matches_without_installing_worker_guards) ... ok
 test_multiple_generations_reject_old_signature_and_policy_drift (tests.test_checkpoint_approval.SignedRenewal.test_multiple_generations_reject_old_signature_and_policy_drift) ... ok
 test_private_approval_and_policy_stay_out_of_release (tests.test_checkpoint_approval.SignedRenewal.test_private_approval_and_policy_stay_out_of_release) ... ok
 test_review_schema_even_with_valid_reviewer_signature (tests.test_checkpoint_approval.SignedRenewal.test_review_schema_even_with_valid_reviewer_signature) ... ok
+test_reviewed_start_requires_complete_unchanged_proofs_and_policy (tests.test_checkpoint_approval.SignedRenewal.test_reviewed_start_requires_complete_unchanged_proofs_and_policy) ... ok
 test_reviewer_is_required_and_cannot_be_replaced_by_custodian (tests.test_checkpoint_approval.SignedRenewal.test_reviewer_is_required_and_cannot_be_replaced_by_custodian) ... ok
 test_two_keys_guard_growth_and_idle_tenant (tests.test_checkpoint_approval.SignedRenewal.test_two_keys_guard_growth_and_idle_tenant) ... ok
+test_witness_cannot_authorize_a_later_reviewed_head (tests.test_checkpoint_approval.SignedRenewal.test_witness_cannot_authorize_a_later_reviewed_head) ... ok
+test_witness_cannot_double_as_custodian_or_reviewer (tests.test_checkpoint_approval.SignedRenewal.test_witness_cannot_double_as_custodian_or_reviewer) ... ok
+test_witness_pin_signature_and_tenant_checked_independently (tests.test_checkpoint_approval.SignedRenewal.test_witness_pin_signature_and_tenant_checked_independently) ... ok
 test_absent_or_swapped_index_fixture_invalidates_scope_check (tests.test_cti_search.SearchTests.test_absent_or_swapped_index_fixture_invalidates_scope_check) ... ok
 test_application_handoff_rejects_same_lifecycle_after_replacement (tests.test_cti_search.SearchTests.test_application_handoff_rejects_same_lifecycle_after_replacement) ... ok
 test_application_revision_requires_metadata_only_and_a_closing_grant (tests.test_cti_search.SearchTests.test_application_revision_requires_metadata_only_and_a_closing_grant) ... ok
@@ -376,6 +382,7 @@ test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_
 test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api (tests.test_hold.PreflightTests.test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_provider_publication_cannot_claim_early_delivery (tests.test_hold.PreflightTests.test_provider_publication_cannot_claim_early_delivery) ... ok
+test_provider_recovery_requires_all_restart_guards (tests.test_hold.PreflightTests.test_provider_recovery_requires_all_restart_guards) ... ok
 test_provider_repeated_reads_do_not_increase_coverage (tests.test_hold.PreflightTests.test_provider_repeated_reads_do_not_increase_coverage) ... ok
 test_provider_restart_cannot_claim_a_manual_or_early_evaluation (tests.test_hold.PreflightTests.test_provider_restart_cannot_claim_a_manual_or_early_evaluation) ... ok
 test_provider_shutdown_proof_required_at_each_boundary (tests.test_hold.PreflightTests.test_provider_shutdown_proof_required_at_each_boundary) ... ok
@@ -885,6 +892,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 885 tests in 400.383s
+Ran 892 tests in 339.709s
 
 OK

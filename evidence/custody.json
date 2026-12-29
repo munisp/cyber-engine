@@ -20,8 +20,8 @@
         "final_pass_sequence": 64,
         "ordered_references": 31,
         "partial_restart": true,
-        "restart_consumed": 7,
-        "restart_pending": 8,
+        "restart_consumed": 4,
+        "restart_pending": 11,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,
@@ -90,7 +90,7 @@
         "waiting_checked": true
       },
       "quality": {
-        "distinct_references": 34,
+        "distinct_references": 33,
         "last_evaluation": {
           "reason": "reported",
           "result": "pass"
@@ -98,18 +98,18 @@
         "outcomes": {
           "deferred": 0,
           "fail": 21,
-          "pass": 3,
+          "pass": 2,
           "unknown": 10
         },
         "pending_latest_pass": false,
         "reasons": {
           "maintenance": 0,
           "missing": 0,
-          "reported": 34,
+          "reported": 33,
           "stale": 0
         },
         "repeat_references": 0,
-        "superseded_passes": 30
+        "superseded_passes": 31
       },
       "restored_next": 33,
       "revoked_before_read": true,
@@ -123,8 +123,8 @@
         "final_pass_sequence": 64,
         "ordered_references": 31,
         "partial_restart": true,
-        "restart_consumed": 8,
-        "restart_pending": 7,
+        "restart_consumed": 5,
+        "restart_pending": 10,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,

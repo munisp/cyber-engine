@@ -492,6 +492,18 @@ class PreflightTests(unittest.TestCase):
                                  (['grant_history','release'],'approved'),
                                  (['rejected_inputs'],['omitted'])]])
 
+    def test_provider_recovery_requires_all_restart_guards(self):
+        self.assert_evidence_rejected('providers', [
+            (['checks', provider, *path, *field], value)
+            for provider in ('misp', 'opencti', 'wazuh', 'velero')
+            for path in (['cadence', 'guard'], ['case_fault'], ['scope_fault'])
+            for field, value in [
+                (['checkpoint_tenants'], 1), (['checkpoint_tenants'], 2.0),
+                (['continuity', 'harbor'], 'initial'), (['continuity', 'summit'], 'reviewer_signed'),
+                *([(['stale_exit'], 0), (['reviewer_exit'], 3.0), (['missing_peer_exit'], None),
+                   (['matched_deadline'], 1)] if path[0] == 'cadence' else
+                  [(['corrupt_exit'], 0), (['fault_copy'], False)])]])
+
     def test_provider_restart_cannot_claim_a_manual_or_early_evaluation(self):
         self.assert_evidence_rejected('providers', [
             (['checks',provider,'cadence',key],bad)

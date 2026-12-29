@@ -252,3 +252,30 @@ def authorize_restart(cfg, checkpoints):
     except Exception as exc:
         raise RestartDenied('restart evidence rejected') from exc
     cfg['_restart_heads'] = heads
+
+
+def confirm_restart(cfg, checkpoints, tenant, receipt, witness, expected):
+    """Match a separate offline witness to a reviewed restart without installing guards."""
+    try:
+        pins = _policy(cfg, tenant)
+        if pins is None:
+            raise RestartDenied('reviewed restart required')
+        proofs = tuple(tuple(proof) for proof in checkpoints)
+        identity = witness.public_bytes_raw().hex()
+        if any(identity in (roles['custodian'], roles['reviewer'])
+               for roles in cfg['checkpoint_reviewers'].values()):
+            raise RestartDenied('witness must be independent of restart signers')
+        body = _validate(cfg, tenant, receipt, witness, expected)
+        local = cfg.copy()
+        authorize_restart(local, proofs)
+        # Under pinned policy only a signed continuation may differ from the baseline.
+        if any(t == tenant and pin == pins['baseline'] for t, _, _, pin in proofs):
+            raise RestartDenied('reviewed continuation required')
+        if local['_restart_heads'][tenant] != (body['seq'], body['head']):
+            raise RestartDenied('restart position differs from witness')
+        return dict(verified_through=body['seq'], checkpoint_tenants=len(local['_restart_heads']),
+                    customer_acceptance='pending')
+    except RestartDenied:
+        raise
+    except Exception as exc:
+        raise RestartDenied('restart witness rejected') from exc

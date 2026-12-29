@@ -5,10 +5,21 @@
       "before_opt_in": 403,
       "bound_grants": 174,
       "cadence": {
-        "before_due_seconds": 56,
+        "before_due_seconds": 54,
         "elapsed_seconds": 65,
         "following_seconds": 60,
         "generation": 4,
+        "guard": {
+          "checkpoint_tenants": 2,
+          "continuity": {
+            "harbor": "reviewer_signed",
+            "summit": "unchanged"
+          },
+          "matched_deadline": true,
+          "missing_peer_exit": 3,
+          "reviewer_exit": 3,
+          "stale_exit": 3
+        },
         "interval_seconds": 60,
         "late_seconds": 5,
         "manual_run": false,
@@ -26,7 +37,14 @@
         "cases": 503,
         "cases_restored": true,
         "change": "false_closure",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "metrics": 503,
@@ -170,7 +188,14 @@
       "scope_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "overview": 503,
@@ -295,10 +320,21 @@
       "before_opt_in": 403,
       "bound_grants": 117,
       "cadence": {
-        "before_due_seconds": 56,
+        "before_due_seconds": 55,
         "elapsed_seconds": 64,
         "following_seconds": 60,
         "generation": 8,
+        "guard": {
+          "checkpoint_tenants": 2,
+          "continuity": {
+            "harbor": "reviewer_signed",
+            "summit": "unchanged"
+          },
+          "matched_deadline": true,
+          "missing_peer_exit": 3,
+          "reviewer_exit": 3,
+          "stale_exit": 3
+        },
         "interval_seconds": 60,
         "late_seconds": 4,
         "manual_run": false,
@@ -316,7 +352,14 @@
         "cases": 503,
         "cases_restored": true,
         "change": "extra_binding",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "metrics": 503,
@@ -412,21 +455,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 83275
+            "ready_ms": 80721
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 20221
+            "ready_ms": 20630
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 16410
+            "ready_ms": 18103
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 16908,
+        "recovered_ms": 19315,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -483,7 +526,14 @@
       "scope_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "overview": 503,
@@ -608,16 +658,27 @@
       "before_opt_in": 403,
       "bound_grants": 209,
       "cadence": {
-        "before_due_seconds": 55,
+        "before_due_seconds": 54,
         "elapsed_seconds": 65,
         "following_seconds": 60,
         "generation": 3,
+        "guard": {
+          "checkpoint_tenants": 2,
+          "continuity": {
+            "harbor": "reviewer_signed",
+            "summit": "unchanged"
+          },
+          "matched_deadline": true,
+          "missing_peer_exit": 3,
+          "reviewer_exit": 3,
+          "stale_exit": 3
+        },
         "interval_seconds": 60,
         "late_seconds": 5,
         "manual_run": false,
         "new_observations": 0,
-        "offline_past_due_seconds": 3,
-        "recovery_seconds": 2,
+        "offline_past_due_seconds": 4,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -629,7 +690,14 @@
         "cases": 503,
         "cases_restored": true,
         "change": "false_closure",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "metrics": 503,
@@ -790,7 +858,14 @@
       "scope_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "overview": 503,
@@ -915,10 +990,21 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 53,
+        "before_due_seconds": 54,
         "elapsed_seconds": 64,
-        "following_seconds": 60,
-        "generation": 7,
+        "following_seconds": 61,
+        "generation": 6,
+        "guard": {
+          "checkpoint_tenants": 2,
+          "continuity": {
+            "harbor": "reviewer_signed",
+            "summit": "unchanged"
+          },
+          "matched_deadline": true,
+          "missing_peer_exit": 3,
+          "reviewer_exit": 3,
+          "stale_exit": 3
+        },
         "interval_seconds": 60,
         "late_seconds": 4,
         "manual_run": false,
@@ -936,7 +1022,14 @@
         "cases": 503,
         "cases_restored": true,
         "change": "false_closure",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "metrics": 503,
@@ -972,12 +1065,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 4
+              "unknown": 3
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 4,
+              "missing": 3,
               "reported": 3,
               "stale": 0
             },
@@ -1064,7 +1157,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 18211,
+          "cutover_ms": 12493,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1075,9 +1168,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 51332,
+          "restart_ms": 33813,
           "scoped_reads": 2,
-          "withdrawn_ms": 48408
+          "withdrawn_ms": 39186
         }
       },
       "quarantine": {
@@ -1103,7 +1196,14 @@
       "scope_fault": {
         "before_fault": "lifespan_complete",
         "before_restore": "lifespan_complete",
+        "checkpoint_tenants": 2,
         "command": 503,
+        "continuity": {
+          "harbor": "reviewer_signed",
+          "summit": "unchanged"
+        },
+        "corrupt_exit": 3,
+        "fault_copy": true,
         "grant": 503,
         "ledger_unchanged": true,
         "overview": 503,

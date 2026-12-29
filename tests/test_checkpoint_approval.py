@@ -12,7 +12,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cyberengine.checkpoints import (RestartDenied, advance, approve, authorize_restart,
-                                     confirm, review, seal)
+                                     confirm, confirm_restart, review, seal)
 from cyberengine.stage import write_private
 from cyberengine.store import audit, canonical, digest, load, txn
 from scripts.release import check_document
@@ -81,6 +81,79 @@ class SignedRenewal(unittest.TestCase):
         authorize_restart(self.cfg,current)
         self.assertEqual(set(self.cfg['_restart_heads']),{'summit','harbor'})
         self.assertEqual(self.cfg['_restart_heads']['harbor'],(body['seq'],body['head']))
+
+    def reviewed_set(self):
+        doc = self.renew(self.sign())
+        return [self.proof('harbor', self.signer, doc),
+                next(proof for proof in self.proofs if proof[0] == 'summit')]
+
+    def test_independent_witness_matches_without_installing_worker_guards(self):
+        key = Ed25519PrivateKey.generate()
+        observation = seal(self.cfg, 'harbor', key)
+        proofs = self.reviewed_set()[::-1]
+        result = confirm_restart(self.cfg, proofs, 'harbor', observation, key.public_key(),
+                                 digest(observation))
+        self.assertEqual(result, dict(verified_through=observation['body']['seq'],
+                                      checkpoint_tenants=2, customer_acceptance='pending'))
+        self.assertNotIn('_restart_heads', self.cfg)
+        self.append()
+        with self.assertRaises(RestartDenied):
+            authorize_restart(self.cfg, proofs)
+
+    def test_witness_cannot_double_as_custodian_or_reviewer(self):
+        proofs = self.reviewed_set()
+        for signer in (self.signer, self.reader):
+            observation = seal(self.cfg, 'harbor', signer)
+            with self.assertRaisesRegex(RestartDenied, 'independent'):
+                confirm_restart(self.cfg, proofs, 'harbor', observation, signer.public_key(),
+                                digest(observation))
+
+    def test_current_baseline_alone_does_not_prove_review(self):
+        key = Ed25519PrivateKey.generate()
+        observation = seal(self.cfg, 'summit', key)
+        with self.assertRaisesRegex(RestartDenied, 'continuation'):
+            confirm_restart(self.cfg, self.reviewed_set(), 'summit', observation, key.public_key(),
+                            digest(observation))
+
+    def test_witness_cannot_authorize_a_later_reviewed_head(self):
+        key = Ed25519PrivateKey.generate()
+        observation = seal(self.cfg, 'harbor', key)
+        self.append()
+        self.reviewed = review(self.cfg, 'harbor', self.prior, self.signer.public_key(),
+                               self.pin)['review_digest']
+        self.assertEqual(confirm(self.cfg, 'harbor', observation, key.public_key(),
+                                 digest(observation))['unanchored'], 1)
+        with self.assertRaisesRegex(RestartDenied, 'position'):
+            confirm_restart(self.cfg, self.reviewed_set(), 'harbor', observation, key.public_key(),
+                            digest(observation))
+
+    def test_reviewed_start_requires_complete_unchanged_proofs_and_policy(self):
+        key = Ed25519PrivateKey.generate()
+        observation = seal(self.cfg, 'harbor', key)
+        proofs = self.reviewed_set()
+        for supplied in (None, [], proofs[:1], proofs + proofs, self.proofs):
+            with self.assertRaises(RestartDenied):
+                confirm_restart(self.cfg, supplied, 'harbor', observation, key.public_key(),
+                                digest(observation))
+        cfg = self.cfg.copy()
+        del cfg['checkpoint_reviewers']
+        with self.assertRaises(RestartDenied):
+            confirm_restart(cfg, proofs, 'harbor', observation, key.public_key(), digest(observation))
+        proofs[1][2].write_text('{}')
+        with self.assertRaises(RestartDenied):
+            confirm_restart(self.cfg, proofs, 'harbor', observation, key.public_key(), digest(observation))
+
+    def test_witness_pin_signature_and_tenant_checked_independently(self):
+        key = Ed25519PrivateKey.generate()
+        wrong = Ed25519PrivateKey.generate()
+        proofs = self.reviewed_set()
+        observed = seal(self.cfg, 'harbor', key)
+        peer = seal(self.cfg, 'summit', key)
+        for packet, reader, pin in [(observed, wrong, digest(observed)), (observed, key, '0'*64),
+                                    (peer, key, digest(peer))]:
+            with self.assertRaises(RestartDenied):
+                confirm_restart(self.cfg, proofs, 'harbor', packet, reader.public_key(), pin)
+        self.assertNotIn('_restart_heads', self.cfg)
 
     def test_approval_window_is_for_issuance_only(self):
         start=self.prior['body']['at']+1

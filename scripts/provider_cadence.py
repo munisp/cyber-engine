@@ -23,7 +23,15 @@ def stopped_checkpoint(cfg, before, key):
     return receipt, digest(receipt)
 
 
-def restart(lab, api, report, case, witness):
+def continuation(lab, previous):
+    """Advance the original queue proofs without re-baselining either tenant."""
+    proofs, continuity = lab.checkpoints(previous)
+    require(continuity == dict(harbor='reviewer_signed', summit='unchanged'),
+            'unexpected provider checkpoint history')
+    return proofs, continuity
+
+
+def restart(lab, api, report, case, witness, previous):
     """Use the persisted deadline. Do not submit another report or request a run."""
     before = api('analyst', 'assessment-status')
     due = before['due']
@@ -38,14 +46,23 @@ def restart(lab, api, report, case, witness):
     cfg = load(lab.path)
     prior = stopped_checkpoint(cfg, before, witness)
     require(prior[0]['body']['at'] < due, 'shutdown missed deadline')
+    proofs, continuity = continuation(lab, previous)
+    stale = lab.reject_restart(previous)
+    incomplete = lab.reject_restart([proof for proof in proofs if proof[0] == 'harbor'])
+    reviewer = lab.reject_changed_reviewer(proofs)
     time.sleep(max(0, due + HOLD_SECONDS - now()))
     overdue = stopped_checkpoint(cfg, before, witness)
     require(due + HOLD_SECONDS <= overdue[0]['body']['at'] < before['expires']
             and prior[0]['body']['head'] == overdue[0]['body']['head'], 'offline evidence changed')
-    lab.engine()
+    match = checkpoints.confirm_restart(load(lab.path), proofs, 'harbor', overdue[0],
+                                        witness.public_key(), overdue[1])
+    checked = lab.engine(proofs)
+    require(checked == match['checkpoint_tenants'] == 2, 'incomplete deadline recovery')
     recovered = next_run(api, before, case)
     following = next_run(api, recovered, case)
-    return stopped, before, recovered, following, prior, overdue
+    guard = dict(checkpoint_tenants=checked, continuity=continuity, stale_exit=stale,
+                 missing_peer_exit=incomplete, reviewer_exit=reviewer, matched_deadline=True)
+    return (stopped, before, recovered, following, prior, overdue), proofs, guard
 
 
 def next_run(api, before, case):

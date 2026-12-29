@@ -4,10 +4,11 @@ import os
 from pathlib import Path
 import ssl
 import secrets
+import shutil
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from contextlib import closing,contextmanager
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged,ScopeChanged,review_journal
@@ -134,100 +135,128 @@ def recovery_drill(lab,plans,report,tag):
                 evaluated=report['result'],case_checked=True,wrong_tenant='denied',rejected=rejected)
 
 
-def check_peer(lab):
-    peer=issue(lab.path,'summit','analyst')
+@contextmanager
+def fault_copy(lab):
+    """Keep deliberate damage and unguarded 503 checks off the recovery path."""
+    require('engine' not in lab.jobs, 'stop before copying')
+    original = lab.path
+    peer = issue(original, 'summit', 'analyst')
+    with tempfile.TemporaryDirectory(dir=lab.root) as tmp:
+        clone = shutil.copytree(original.parent, Path(tmp)/'engine',
+                                ignore=shutil.ignore_patterns('issuer'))
+        lab.path = clone/original.name
+        try:
+            yield peer
+            require('engine' not in lab.jobs, 'fault API still running')
+        finally:
+            lab.path = original
+            if 'engine' in lab.jobs:
+                lab.stop('engine')
+
+
+def check_peer(lab,peer):
     response=lab.client.get(lab.api+'/v1/summit/assessment-status',
                             headers={'Authorization':'Bearer '+peer})
     require(response.status_code==200 and response.json()['tenant']=='summit'
             and response.json()['data']['state']=='disabled','unaffected peer')
 
 
-def interrupted_case(lab,api,actor,report,cases):
+def interrupted_case(lab,previous,api,actor,report,cases):
     """Damage only a stopped synthetic tenant while its source is still authorized."""
     before_fault = lab.stop('engine')
-    cfg=load(lab.path)
-    plan=report['enrollment']
-    change='extra_binding' if report['result']=='pass' else 'false_closure'
-    with txn(cfg,'harbor') as db:
-        head=verify(db,cfg,'harbor')
-        state,due,expiry=db.execute('SELECT state,due,expires FROM plan WHERE id=?',(plan,)).fetchone()
-        require(state=='active' and now()<due<expiry,'expected a scheduled active plan')
-        if change=='false_closure':
-            case,=cases
-            require(case['state']=='open' and db.execute(
-                "UPDATE incident SET state='closed' WHERE id=? AND state='open'",
-                (case['id'],)).rowcount==1,'missing open case')
+    proofs, continuity = provider_cadence.continuation(lab, previous)
+    with fault_copy(lab) as peer:
+        cfg=load(lab.path)
+        plan=report['enrollment']
+        change='extra_binding' if report['result']=='pass' else 'false_closure'
+        with txn(cfg,'harbor') as db:
+            head=verify(db,cfg,'harbor')
+            state,due,expiry=db.execute('SELECT state,due,expires FROM plan WHERE id=?',(plan,)).fetchone()
+            require(state=='active' and now()<due<expiry,'expected a scheduled active plan')
+            if change=='false_closure':
+                case,=cases
+                require(case['state']=='open' and db.execute(
+                    "UPDATE incident SET state='closed' WHERE id=? AND state='open'",
+                    (case['id'],)).rowcount==1,'missing open case')
+            else:
+                extra=(report['control'],'unbound',digest('extra'),'fail',digest('wrong evidence'))
+                db.execute('INSERT INTO control_case VALUES(?,?,?,?,?)',extra)
+        try:
+            cycle(cfg,'harbor',lambda:due)
+        except ValueError as exc:
+            require(str(exc)=='assessment case integrity','unrelated scheduler failure')
         else:
-            extra=(report['control'],'unbound',digest('extra'),'fail',digest('wrong evidence'))
-            db.execute('INSERT INTO control_case VALUES(?,?,?,?,?)',extra)
-    try:
-        cycle(cfg,'harbor',lambda:due)
-    except ValueError as exc:
-        require(str(exc)=='assessment case integrity','unrelated scheduler failure')
-    else:
-        raise RuntimeError('worker accepted a changed case')
-    lab.engine()
-    api(actor,'assessment-grant',status=503)
-    api(actor,'assessment-report',report,status=503)
-    api('analyst','cases',status=503)
-    api('analyst','metrics',status=503)
-    api('analyst','assessment-overview',status=503)
-    api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
-    check_peer(lab)
-    before_restore = lab.stop('engine')
-    with txn(cfg,'harbor') as db:
-        if change=='false_closure':
-            restored=db.execute("UPDATE incident SET state='open' WHERE id=? AND state='closed'",
-                                (case['id'],))
-        else:
-            restored=db.execute('DELETE FROM control_case WHERE control=? AND asset=? AND incident=?',
-                                extra[:3])
-        require(restored.rowcount==1 and verify(db,cfg,'harbor')==head,'case fault modified ledger')
-        require(db.execute('SELECT count(*) FROM report_history').fetchone()[0]==1,'report count changed')
-    lab.engine()
+            raise RuntimeError('worker accepted a changed case')
+        refused = lab.reject_restart(proofs)
+        # Only this disposable copy runs the separate per-request integrity checks.
+        lab.engine()
+        api(actor,'assessment-grant',status=503)
+        api(actor,'assessment-report',report,status=503)
+        api('analyst','cases',status=503)
+        api('analyst','metrics',status=503)
+        api('analyst','assessment-overview',status=503)
+        api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
+        check_peer(lab,peer)
+        before_restore = lab.stop('engine')
+        with txn(cfg,'harbor') as db:
+            if change=='false_closure':
+                restored=db.execute("UPDATE incident SET state='open' WHERE id=? AND state='closed'",
+                                    (case['id'],))
+            else:
+                restored=db.execute('DELETE FROM control_case WHERE control=? AND asset=? AND incident=?',
+                                    extra[:3])
+            require(restored.rowcount==1 and verify(db,cfg,'harbor')==head,'case fault modified ledger')
+            require(db.execute('SELECT count(*) FROM report_history').fetchone()[0]==1,'report count changed')
+    checked = lab.engine(proofs)
     require(api(actor,'assessment-grant')['enrollment']==plan,'grant not restored')
     require(api('analyst','cases')==cases,'case list not restored')
     require(api('analyst','metrics')['by_state']==({'open':1} if cases else {}),'case metrics not restored')
     require(api(actor,'assessment-report',report)==dict(accepted=False,duplicate=True),'unexpected replay')
-    return dict(before_fault=before_fault,before_restore=before_restore,
+    return proofs, dict(corrupt_exit=refused, checkpoint_tenants=checked, continuity=continuity,
+                fault_copy=True, before_fault=before_fault,before_restore=before_restore,
                 change=change,scheduler='blocked',grant=503,report=503,cases=503,overview=503,
                 command=503,peer='disabled',ledger_unchanged=True,restored_grant=200,
                 cases_restored=True,metrics=503,metrics_restored=True,replay='duplicate')
 
 
-def interrupted_scope(lab,api,actor,report):
+def interrupted_scope(lab,previous,api,actor,report):
     """Disposable fault drill after both revocations. The restored copy stays offline."""
     before_fault = lab.stop('engine')
-    cfg=load(lab.path)
-    plan=report['enrollment']
-    with txn(cfg,'harbor') as db:
-        head=verify(db,cfg,'harbor')
-        state,due,expiry=db.execute('SELECT state,due,expires FROM plan WHERE id=?',(plan,)).fetchone()
-        require(state=='revoked' and expiry>now(),'expected unexpired revoked plan')
-        db.execute("UPDATE plan SET state='active',due=? WHERE id=?",(now(),plan))
-    try:
-        cycle(cfg,'harbor')
-    except ValueError as exc:
-        require(str(exc)=='assessment plan integrity','unrelated scheduler failure')
-    else:
-        raise RuntimeError('scheduler did not reject altered enrollment')
-    lab.engine()
-    api(actor,'assessment-grant',status=503)
-    api(actor,'assessment-report',report,status=503)
-    api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
-    api('analyst','assessment-overview',status=503)
-    check_peer(lab)
-    before_restore = lab.stop('engine')
-    with txn(cfg,'harbor') as db:
-        # Undo only the two test edits. No replacement receipt can be issued.
-        db.execute('UPDATE plan SET state=?,due=? WHERE id=?',(state,due,plan))
-        require(verify(db,cfg,'harbor')==head,'unexpected ledger change')
-        require(db.execute('SELECT count(*) FROM report_history').fetchone()[0]==1,
-                'new observation during fault')
-    lab.engine()
+    proofs, continuity = provider_cadence.continuation(lab, previous)
+    with fault_copy(lab) as peer:
+        cfg=load(lab.path)
+        plan=report['enrollment']
+        with txn(cfg,'harbor') as db:
+            head=verify(db,cfg,'harbor')
+            state,due,expiry=db.execute('SELECT state,due,expires FROM plan WHERE id=?',(plan,)).fetchone()
+            require(state=='revoked' and expiry>now(),'expected unexpired revoked plan')
+            db.execute("UPDATE plan SET state='active',due=? WHERE id=?",(now(),plan))
+        try:
+            cycle(cfg,'harbor')
+        except ValueError as exc:
+            require(str(exc)=='assessment plan integrity','unrelated scheduler failure')
+        else:
+            raise RuntimeError('scheduler did not reject altered enrollment')
+        refused = lab.reject_restart(proofs)
+        # Only this disposable copy runs the separate per-request integrity checks.
+        lab.engine()
+        api(actor,'assessment-grant',status=503)
+        api(actor,'assessment-report',report,status=503)
+        api('owner','assessment-command',dict(command='run',enrollment=plan),status=503)
+        api('analyst','assessment-overview',status=503)
+        check_peer(lab,peer)
+        before_restore = lab.stop('engine')
+        with txn(cfg,'harbor') as db:
+            # Undo only the two test edits. No replacement receipt can be issued.
+            db.execute('UPDATE plan SET state=?,due=? WHERE id=?',(state,due,plan))
+            require(verify(db,cfg,'harbor')==head,'unexpected ledger change')
+            require(db.execute('SELECT count(*) FROM report_history').fetchone()[0]==1,
+                    'new observation during fault')
+    checked = lab.engine(proofs)
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
-    return dict(before_fault=before_fault,before_restore=before_restore,
+    return proofs, dict(corrupt_exit=refused, checkpoint_tenants=checked, continuity=continuity,
+                fault_copy=True, before_fault=before_fault,before_restore=before_restore,
                 scheduler='blocked',grant=503,report=503,command=503,overview=503,
                 peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404)
 
@@ -606,9 +635,9 @@ def exercise(lab,home,service,control,asset,expected):
         require(current['incident']==cases[0]['id'],'wrong review case')
         facts['initial_gap']=dict(result=gap['result'],reason=gap['reason'],
                                   same_case=True,new_evidence=True,state=cases[0]['state'])
-    case_fault=interrupted_case(lab,api,actor,report,cases)
+    previous,case_fault=interrupted_case(lab,previous,api,actor,report,cases)
     clock_witness=Ed25519PrivateKey.generate()
-    trial=provider_cadence.restart(lab,api,report,cases[0],clock_witness)
+    trial,previous,guard=provider_cadence.restart(lab,api,report,cases[0],clock_witness,previous)
     api('owner','assessment-command',dict(enrollment=enrollment,command='revoke'))
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
@@ -704,8 +733,8 @@ def exercise(lab,home,service,control,asset,expected):
             failures=int(expected=='fail'),unknowns=int(expected=='unknown'),
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
-    scope_fault=interrupted_scope(lab,api,actor,report)
-    return dict(provider=facts,cadence=cadence,drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
+    _,scope_fault=interrupted_scope(lab,previous,api,actor,report)
+    return dict(provider=facts,cadence=cadence | dict(guard=guard),drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
                 bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,

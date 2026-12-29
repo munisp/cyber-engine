@@ -304,7 +304,9 @@ def provider_quality(row, verdict):
             and 3 <= generation <= 17 and 1 <= lead <= 60 and offline >= 3
             and recovery >= 0 and elapsed == 60+offline+recovery
             and following >= 60 and elapsed+following < 900)
-    exact(timing, dict(shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=elapsed,
+    guard = dict(checkpoint_tenants=2, stale_exit=3, missing_peer_exit=3, reviewer_exit=3,
+                 matched_deadline=True, continuity=dict(harbor='reviewer_signed', summit='unchanged'))
+    exact(timing, dict(guard=guard, shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=elapsed,
                        late_seconds=elapsed-60, generation=generation, same_report=True,
                        before_due_seconds=lead, offline_past_due_seconds=offline,
                        recovery_seconds=recovery, following_seconds=following, verified_stopped_checkpoints=2,
@@ -348,7 +350,9 @@ def check_providers(report):
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
-        stops = dict(before_fault='lifespan_complete',before_restore='lifespan_complete')
+        stops = dict(before_fault='lifespan_complete',before_restore='lifespan_complete',
+                     fault_copy=True, corrupt_exit=3, checkpoint_tenants=2,
+                     continuity=dict(harbor='reviewer_signed', summit='unchanged'))
         exact(row['case_fault'],dict(**stops,change='extra_binding' if verdict=='pass' else 'false_closure',
               scheduler='blocked',grant=503,report=503,cases=503,overview=503,command=503,
               peer='disabled',ledger_unchanged=True,restored_grant=200,cases_restored=True,metrics=503,metrics_restored=True,replay='duplicate'))
