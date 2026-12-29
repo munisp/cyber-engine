@@ -25,7 +25,23 @@ retains previously seen topic IDs. Both topics must appear together with their
 original identities. Missing futures, changed partitions and other errors stop
 the drill. After initialization even an unknown topic stops delivery.
 
-PostgreSQL timing starts before the primary stop and includes promotion, all verification reads, replay and new writes. Kafka timing starts before leader termination and ends when all degraded writes have been acknowledged. Catch-up is verified separately. Both use a monotonic clock on one machine. These results do not set service objectives.
+PostgreSQL timing starts before the primary stop and includes promotion, all verification reads, replay and new writes. Kafka timing starts before leader termination and ends after the supervisor checks every degraded write acknowledgement. Catch-up is verified separately. Both use a monotonic clock on one machine. These results do not set service objectives.
+
+## Kafka history before a write
+
+The isolated drill waits for the expected in-sync replicas on both topics. Before each group of writes it checks the original cluster and topic IDs, then uses a fresh read-only consumer for each synthetic tenant. Each consumer uses a fixed partition and explicit offsets with automatic creation, offset storage and commits disabled. The broker range must be exactly zero through the expected end offset, with the end excluded. Two uncached watermark reads bracket a complete read of the retained records. The expected end is zero initially, 12 after leader loss and 24 after rejoin. The checks compare each record with its ordered sender digest, tenant key, signed body, partition and offset.
+
+Both histories must match and both topic IDs must still match before the first submission. A failed check stops both publishers. The supervisor keeps each expected position with its own delivery callback. It checks all 12 acknowledgements per tenant in each phase against the submitted records and rejects missing, duplicate, misdirected or failed callbacks. The initial and two recovery phases together account for 72 unique writes. The prefix reads repeat earlier records. They do not add deliveries or change the database resume positions.
+
+The public `write_checks` record the observed partition leaders and counts. The four `recovery_marks_us` values are cumulative microseconds from the stop request through child exit, observation of both replacement leaders with the required replicas, completion of both history checks and verification of the 24 degraded write acknowledgements. The final mark rounded to milliseconds must match `write_recovery_ms`. These intervals include client and local verification time. The prior timer omitted the new prefix and callback checks.
+
+The lab assumes a single writer per topic and keeps the independent sender history in memory. The metadata checks cannot prevent a concurrent replacement after the last read. An uncertain acknowledgement can follow a committed write. Stop and reconcile from retained evidence before retrying. Independent custody, multi-host recovery and sustained availability remain open.
+
+### Observations on 29 December 2026
+
+Both topics moved from broker 1 to broker 2 and remained there when broker 1 rejoined the replica set. The supervisor measured 116 ms through child exit, 12,018 ms more until both leaders and replica sets were visible, 1,684 ms for history checks and 3,140 ms for submission and confirmation. The 16,959 ms total uses unrounded intervals. These observations describe one host. The [prior 15,563 ms measurement](https://github.com/munisp/cyber-engine/blob/cd2008cd14427bc907a7081aa59021abeb9ed8a4/evidence/resilience.json) used a narrower timer, so the difference cannot establish a performance trend.
+
+Two other checks failed during overlapping local setup and testing. The desk issuer missed its 90-second startup deadline and the custody drill did not observe a partially consumed backlog at shutdown. Fresh runs in isolation used the same inputs, deadlines and assertions. The issuer became ready in 44,646 ms. Each tenant had consumed six adverse observations at restart with nine still pending. Both subsequently reconciled all 31 adverse observations in order. The desk and custody reports describe these retries. The first failures remain evidence of timing variability. The runs do not isolate its cause or demonstrate availability under concurrent load.
 
 ## Kafka transport and tenant access
 

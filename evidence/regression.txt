@@ -427,6 +427,7 @@ test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh (tests.
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_index_evidence_requires_distinct_observer_checks (tests.test_hold.PreflightTests.test_resealed_index_evidence_requires_distinct_observer_checks) ... ok
 test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal (tests.test_hold.PreflightTests.test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal) ... ok
+test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks (tests.test_hold.PreflightTests.test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks) ... ok
 test_resealed_local_issuer_source_and_startup_must_match (tests.test_hold.PreflightTests.test_resealed_local_issuer_source_and_startup_must_match) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
 test_resealed_misp_evidence_requires_every_revision_and_read_check (tests.test_hold.PreflightTests.test_resealed_misp_evidence_requires_every_revision_and_read_check) ... ok
@@ -477,6 +478,11 @@ test_velero_recovery_requires_both_signed_pairs_and_fresh_process_checks (tests.
 test_velero_requires_backup_only_denial_and_reader_file_evidence (tests.test_hold.PreflightTests.test_velero_requires_backup_only_denial_and_reader_file_evidence) ... ok
 test_velero_requires_paired_metadata_and_scope_checks (tests.test_hold.PreflightTests.test_velero_requires_paired_metadata_and_scope_checks) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
+test_missing_changed_and_reordered_interior_records_stop_resume (tests.test_inbox.ProducerProofs.test_missing_changed_and_reordered_interior_records_stop_resume) ... ok
+test_prior_receipts_checked_from_zero_on_each_resume (tests.test_inbox.ProducerProofs.test_prior_receipts_checked_from_zero_on_each_resume) ... ok
+test_range_loss_or_new_tail_stops_the_next_write (tests.test_inbox.ProducerProofs.test_range_loss_or_new_tail_stops_the_next_write) ... ok
+test_reports_may_arrive_in_any_order_but_each_must_match_its_submission (tests.test_inbox.ProducerProofs.test_reports_may_arrive_in_any_order_but_each_must_match_its_submission) ... ok
+test_wrong_ack_binding_fails_even_with_all_offsets (tests.test_inbox.ProducerProofs.test_wrong_ack_binding_fails_even_with_all_offsets) ... ok
 test_damaged_prefix_or_missing_reference_blocks_resume (tests.test_inbox.SignedPositions.test_damaged_prefix_or_missing_reference_blocks_resume) ... ok
 test_known_signature_at_wrong_position_or_key_is_rejected (tests.test_inbox.SignedPositions.test_known_signature_at_wrong_position_or_key_is_rejected) ... ok
 test_mutable_or_unbounded_sender_history_is_rejected (tests.test_inbox.SignedPositions.test_mutable_or_unbounded_sender_history_is_rejected) ... ok
@@ -957,6 +963,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 957 tests in 384.995s
+Ran 963 tests in 373.784s
 
 OK

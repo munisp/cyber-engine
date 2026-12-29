@@ -460,7 +460,7 @@ The lab compared [the prior report](https://github.com/munisp/cyber-engine/blob/
 | Due to receipt p95 for Harbor (ms) | 3321.76 | 1247.56 |
 | Due to receipt p95 for Summit (ms) | 3324.65 | 1323.75 |
 
-Send to receipt excludes waiting for the sender to resume. It increased while scheduled delivery delays fell. Both tenants still missed deadlines. These are single observations under variable host load. They do not establish causation, availability or a production service level. The new stream report has SHA-256 `9a21b59a9a979aa9f6df29b908982c76a87861b32a4c48f31ac3886d7dff9c12`.
+Send to receipt excludes waiting for the sender to resume. It increased while scheduled delivery delays fell. Both tenants still missed deadlines. These are single observations under variable host load. They do not establish causation, availability or a production service level. The [second historical observation](https://github.com/munisp/cyber-engine/blob/cd2008cd14427bc907a7081aa59021abeb9ed8a4/evidence/stream.json) has SHA-256 `9a21b59a9a979aa9f6df29b908982c76a87861b32a4c48f31ac3886d7dff9c12`.
 
 #### Sender replay during checkpoint review on 29 December 2026
 

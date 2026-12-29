@@ -90,3 +90,70 @@ class SignedPositions(unittest.TestCase):
         inbox['harbor'],inbox['summit']=inbox['summit'],inbox['harbor']
         with self.assertRaises(ValueError):
             check_resilience(report)
+
+
+class ProducerProofs(unittest.TestCase):
+    """Offline signed records for the publisher checks. No broker runs here."""
+
+    def setUp(self):
+        self.stream = Stream('harbor', 'c'*21+'A', 'g'*22)
+        self.key = secrets.token_bytes(32)
+        self.items = [receipt('harbor', dict(id=digest(i), p=1, created=100+i))
+                      for i in range(36)]
+        self.manifest = tuple(map(digest, self.items))
+
+    def message(self, index, **changes):
+        item = self.items[index]
+        data = dict(offset=index, partition=0, topic=self.stream.topic, error=None,
+                    key=item['ref'].encode(), value=seal(item, self.key))
+        return SimpleNamespace(**{k:lambda v=v:v for k,v in (data|changes).items()})
+
+    def test_prior_receipts_checked_from_zero_on_each_resume(self):
+        from scripts.quorum import confirm_prefix
+        for size in (0,12,24):
+            bounds = iter([(0,size)]*2)
+            history = iter(self.message(i) for i in range(size))
+            self.assertEqual(confirm_prefix(self.stream, self.manifest[:size], self.key,
+                                             bounds.__next__, history.__next__), size)
+            self.assertEqual(list(history), [])
+            self.assertEqual(list(bounds), [])
+
+    def test_range_loss_or_new_tail_stops_the_next_write(self):
+        from scripts.quorum import confirm_prefix
+        for bad in [(1,12),(0,13),(0,11),(False,12),(0,12.0),None]:
+            for order in [(bad,(0,12)), ((0,12),bad)]:
+                with self.subTest(order=order), self.assertRaises(RuntimeError):
+                    confirm_prefix(self.stream, self.manifest[:12], self.key,
+                                   iter(order).__next__, iter(map(self.message,range(12))).__next__)
+
+    def test_missing_changed_and_reordered_interior_records_stop_resume(self):
+        from scripts.quorum import confirm_prefix
+        for bad in [None, self.message(5), self.message(7), self.message(6,error='failed'),
+                    self.message(6,topic='receipts.summit'), self.message(6,key=b'changed'),
+                    self.message(6,value=seal(self.items[5],self.key))]:
+            history = [self.message(i) for i in range(12)]
+            history[6] = bad
+            with self.assertRaises((RuntimeError,ValueError)):
+                confirm_prefix(self.stream, self.manifest[:12], self.key, lambda:(0,12),
+                               iter(history).__next__)
+
+    def test_reports_may_arrive_in_any_order_but_each_must_match_its_submission(self):
+        from scripts.quorum import confirm_acks
+        for end in (12,24,36):
+            rows = [(i,None,self.message(i)) for i in reversed(range(end-12,end))]
+            self.assertEqual(confirm_acks(self.stream,self.manifest[:end],self.key,rows),12)
+            shifted = [(rows[i-1][0],err,msg) for i,(_,err,msg) in enumerate(rows)]
+            for changed in [shifted, rows[1:], rows+[rows[0]], rows[1:]+[rows[1]]]:
+                with self.assertRaises(RuntimeError):
+                    confirm_acks(self.stream,self.manifest[:end],self.key,changed)
+
+    def test_wrong_ack_binding_fails_even_with_all_offsets(self):
+        from scripts.quorum import confirm_acks
+        rest = [(i,None,self.message(i)) for i in range(1,12)]
+        for first in [(False,None,self.message(0)),(0,'failed',self.message(0)),(0,None,None),
+                      (0,None,self.message(0,topic='receipts.summit')),
+                      (0,None,self.message(0,partition=1)),(0,None,self.message(0,offset=False)),
+                      (0,None,self.message(0,key=b'other')),
+                      (0,None,self.message(0,value=seal(self.items[1],self.key)))]:
+            with self.assertRaises((RuntimeError,ValueError)):
+                confirm_acks(self.stream,self.manifest[:12],self.key,[first]+rest)

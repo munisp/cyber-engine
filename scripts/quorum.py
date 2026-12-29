@@ -2,7 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import secrets
-from time import monotonic,sleep
+from time import monotonic,monotonic_ns,sleep
+from cyberengine.inbox import decode
 from cyberengine.bridge import TENANTS,receipt,seal,unpack
 from cyberengine.store import digest,now
 from scripts.lab import address,require,wait
@@ -141,6 +142,38 @@ def create_streams(names,connect,create):
     raise AssertionError('unreachable')
 
 
+def check_range(bounds, count):
+    require(type(bounds) is tuple and len(bounds)==2 and all(type(n) is int for n in bounds)
+            and bounds==(0,count), 'unexpected retained receipt range')
+
+
+def confirm_prefix(stream, manifest, key, bounds, read):
+    """Replay a bounded sender commitment. Never advance a group offset."""
+    count=len(manifest)
+    require(type(manifest) is tuple and count in (0,12,24), 'unexpected producer history')
+    check_range(bounds(),count)
+    for n in range(count):
+        offset,_=decode(stream,manifest,key,read())
+        require(offset==n, 'receipt prefix reordered')
+    check_range(bounds(),count)
+    return count
+
+
+def confirm_acks(stream, manifest, key, deliveries):
+    """Check the callback attached to each specific submission, in any callback order."""
+    end=len(manifest)
+    require(end in (12,24,36) and len(deliveries)==12, 'incomplete producer reports')
+    remaining=set(range(end-12,end))
+    for expected,error,message in deliveries:
+        require(error is None and type(expected) is int and expected in remaining,
+                'duplicate or failed producer report')
+        offset,_=decode(stream,manifest,key,message)
+        require(offset==expected, 'mismatched producer report')
+        remaining.remove(expected)
+    require(not remaining,'missing producer report')
+    return len(deliveries)
+
+
 def exercise(lab):
     from scripts.broker_recovery import Recovery
     from scripts.standby import transport_report
@@ -237,11 +270,15 @@ group.initial.rebalance.delay.ms=0
     # pass the topology check and produce contiguous offsets starting at zero.
     admin,attempts=create_streams(list(topics.values()),connect,create)
     stages=[]
+    leaders={}
     def healthy(expected,leader=None):
         try:
             meta=admin.list_topics(timeout=3)
-            return (same_cluster(meta,cluster,brokers,expected) and
-                    all(partition_ready(meta.topics[name],expected,leader) for name in topics.values()))
+            if (same_cluster(meta,cluster,brokers,expected) and
+                    all(partition_ready(meta.topics[name],expected,leader) for name in topics.values())):
+                leaders.update({t:meta.topics[name].partitions[0].leader for t,name in topics.items()})
+                return True
+            return False
         except (KeyError,KafkaException):
             return False
     wait(lambda:healthy({1,2,3},1),'fully replicated original leaders',45)
@@ -264,32 +301,46 @@ group.initial.rebalance.delay.ms=0
     def check_access():
         broker_access.policy(admin,topics)
         denials[stages[-1]]=broker_access.isolation(clients,topics)
+    writes=[]
     def publish():
-        delivered=[]
-        def ack(err,msg):
-            if err is None:
-                delivered.append((msg.topic(),msg.offset()))
-        scheduled=[]
+        phase=len(writes)
+        require(phase<3 and len(stages)==phase+1 and
+                all(len(expected[t])==phase*12 for t in TENANTS),'wrong sender phase')
+        # No writes until both retained prefixes match, including their topic IDs.
+        prefixes=recovery.prefixes(expected)
+        validated=monotonic_ns()
+        deliveries={t:[] for t in TENANTS}
         for t,topic in topics.items():
             for _ in range(12):
                 n=len(expected[t])
                 item=receipt(t,dict(id=digest([t,n]),p=2,created=now()))
-                producers[t].produce(topic,partition=0,key=item['ref'].encode(),value=seal(item,keys[t]),on_delivery=ack)
+                def ack(err,msg,tenant=t,index=n):
+                    deliveries[tenant].append((index,err,msg))
+                producers[t].produce(topic,partition=0,key=item['ref'].encode(),
+                                     value=seal(item,keys[t]),on_delivery=ack)
                 expected[t].append(item)
-                scheduled.append((topic,n))
-        require(all(p.flush(35)==0 for p in producers.values()) and sorted(delivered)==sorted(scheduled),'missing broker acknowledgement')
+        pending=[producer.flush(35) for producer in producers.values()]
+        require(pending==[0,0],'missing broker acknowledgement')
+        reports={t:confirm_acks(recovery.streams[t],tuple(map(digest,expected[t])),
+                                keys[t],deliveries[t]) for t in TENANTS}
+        writes.append(dict(phase=stages[-1],leaders=dict(leaders),prefixes=prefixes,
+                           verified_reports=reports))
+        return validated,monotonic_ns()
     recovery=Recovery(lab,clients['reader'],admin,cluster,topics,keys)
     publish()
     recovery.drain(expected,0)
     check_access()
-    started=monotonic()
+    started=monotonic_ns()
     # Terminate only the disposable child that holds both partition leaders.
     lab.jobs['broker-1'].kill()
     lab.jobs['broker-1'].wait(10)
+    stopped=monotonic_ns()
     wait(lambda:healthy({2,3}),'quorum leadership transfer',60)
+    elected=monotonic_ns()
     stages.append('leader_loss')
-    publish()
-    elapsed=round((monotonic()-started)*1000)
+    validated,acknowledged=publish()
+    timeline=[(stamp-started)//1000 for stamp in (stopped,elected,validated,acknowledged)]
+    elapsed=round(timeline[-1]/1000)
     recovery.promote()
     recovery.drain(expected,1)
     check_access()
@@ -338,4 +389,5 @@ group.initial.rebalance.delay.ms=0
                 reader_withdrawal=dict(harbor='metadata_denied',summit='receipt_verified'),brokers=3,topic_setup_attempts=attempts,
                 setup_origins=origins,
                 initial_metadata_attempts=recovery.metadata_attempts,verified_topology=stages,minimum_in_sync=2,leader_loss=True,replicas_after_rejoin=3,
-                tenants=result,write_recovery_ms=elapsed)
+                tenants=result,write_recovery_ms=elapsed,write_checks=writes,
+                recovery_marks_us=timeline)

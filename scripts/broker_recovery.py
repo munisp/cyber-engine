@@ -9,7 +9,8 @@ from cyberengine.inbox import Stream,position,apply,topic_generation
 from cyberengine.store import digest
 from scripts.lab import require
 from scripts import standby
-from scripts.quorum import initial_descriptions
+from scripts.quorum import initial_descriptions,confirm_prefix
+from time import monotonic
 
 
 def install(owner):
@@ -147,6 +148,34 @@ class Recovery:
         self.roles,self.replica=standby.pair(lab)
         install(lab.pg)
         self.records={t:dict(start_positions=[],committed=0,redeliveries=0) for t in TENANTS}
+
+    def prefixes(self,expected):
+        """Use each tenant's read-only identity before allowing either publisher."""
+        require(describe(self.admin,self.cluster,self.topics)==self.streams,'topic replaced before replay')
+        counts={}
+        for tenant in TENANTS:
+            stream=self.streams[tenant]
+            manifest=tuple(map(digest,expected[tenant]))
+            client=Consumer(self.readers[tenant]|{'group.id':'inbox-'+tenant,
+                'enable.auto.commit':False,'enable.auto.offset.store':False,
+                'auto.offset.reset':'error','allow.auto.create.topics':False})
+            try:
+                part=TopicPartition(stream.topic,0,0)
+                if manifest:
+                    client.assign([part])
+                deadline=monotonic()+30
+                def remaining():
+                    left=deadline-monotonic()
+                    require(left>0,'publisher history deadline')
+                    return min(left,15)
+                def bounds():
+                    return client.get_watermark_offsets(part,timeout=remaining(),cached=False)
+                counts[tenant]=confirm_prefix(stream,manifest,self.keys[tenant],bounds,
+                                               lambda:client.poll(remaining()))
+            finally:
+                client.close()
+        require(describe(self.admin,self.cluster,self.topics)==self.streams,'topic changed during replay')
+        return counts
 
     def drain(self,expected,phase):
         require(phase in (0,1,2) and all(len(v['start_positions'])==phase for v in self.records.values()),

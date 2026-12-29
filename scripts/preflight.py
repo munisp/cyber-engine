@@ -644,6 +644,23 @@ def check_custody(report):
     require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
 
 
+def check_kafka_writes(kafka):
+    marks=kafka['recovery_marks_us']
+    require(type(marks) is list and len(marks)==4 and integers(marks)
+            and 0<marks[0]<marks[1]<marks[2]<marks[3]<2**63
+            and round(marks[3]/1000)==kafka['write_recovery_ms'])
+    writes=kafka['write_checks']
+    require(type(writes) is list and len(writes)==3)
+    for i,(phase,allowed) in enumerate([('initial',{1}),('leader_loss',{2,3}),('rejoined',{1,2,3})]):
+        row=writes[i]
+        require(type(row) is dict and set(row)=={'leaders','prefixes','verified_reports','phase'}
+                and row['phase']==phase and type(row['leaders']) is dict
+                and set(row['leaders'])=={'harbor','summit'} and integers(row['leaders'].values())
+                and set(row['leaders'].values())<=allowed)
+        exact(row['prefixes'],dict(harbor=12*i,summit=12*i))
+        exact(row['verified_reports'],dict(harbor=12,summit=12))
+
+
 def check_resilience(report):
     require(set(report)=={'scope','production','customer_acceptance','postgres','kafka','keycloak','watchdog','kafka_origin'})
     check_kafka_origin(report['kafka_origin'],True)
@@ -652,7 +669,8 @@ def check_resilience(report):
     pg=report['postgres']
     kafka=report['kafka']
     require(set(pg)=={'transport','mode','primary_stopped','standby_promoted','tenants','recovery_ms'} and
-            set(kafka)=={'publisher_observations','withdrawal_observations','database_transport','inbox','broker_denials','reader_withdrawal','brokers','setup_origins','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+            set(kafka)=={'write_checks','recovery_marks_us','publisher_observations','withdrawal_observations','database_transport','inbox','broker_denials','reader_withdrawal','brokers','setup_origins','topic_setup_attempts','initial_metadata_attempts','verified_topology','minimum_in_sync','leader_loss','replicas_after_rejoin','tenants','write_recovery_ms'})
+    check_kafka_writes(kafka)
     for transport in (pg['transport'],kafka['database_transport']):
         exact(transport,dict(protocol='TLSv1.3',server_verification='verify-full',role_bound=True,
                              synchronous_sessions=2,replay_barrier=True,

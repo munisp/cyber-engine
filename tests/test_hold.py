@@ -925,6 +925,22 @@ class PreflightTests(unittest.TestCase):
         self.data[path]=original
         self.seal()
 
+    def test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks(self):
+        changes = []
+        marks = json.loads(self.data['evidence/resilience.json'])['kafka']['recovery_marks_us']
+        for bad in [marks[:3], [True,*marks[1:]], [marks[0],marks[0],*marks[2:]],
+                    [marks[1],marks[0],*marks[2:]], [*marks[:3],marks[3]+1000]]:
+            changes.append((['kafka','recovery_marks_us'],bad))
+        for i in range(3):
+            path = ['kafka','write_checks',i]
+            for tenant in ('harbor','summit'):
+                changes.extend([(path+['verified_reports',tenant],11),
+                                (path+['prefixes',tenant],float(i*12)),
+                                (path+['prefixes',tenant],i*12+1),
+                                (path+['leaders',tenant], [2,1,False][i])])
+            changes.extend([(path+['phase'],'other'),(path+['verified_reports'],{'harbor':12})])
+        self.assert_evidence_rejected('resilience', changes)
+
     def test_resealed_broker_evidence_requires_both_inventories_and_every_launch(self):
         for name in ('services','resilience'):
             self.assert_evidence_rejected(name, [
