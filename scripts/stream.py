@@ -85,7 +85,47 @@ def publish_window(pool, publish, first, end, clock, interval_us, ready=None):
     return {t: job.result() for t, job in jobs.items()}
 
 
-def pacing_summary(samples, pauses, elapsed, phases):
+def pause_senders(boxes, first):
+    """Retain only private comparison data while the delivery threads are idle."""
+    require(set(boxes) == set(TENANTS), 'incomplete sender set')
+    require(all(boxes[t].tenant == t and boxes[t].position[0] == first for t in TENANTS),
+            'wrong tenant or restart position')
+    return {t: boxes[t].restart_boundary() for t in TENANTS}
+
+
+def restart_senders(pool, expected, first, reopen, start_api, check_api, clock):
+    """Overlap local replay with guarded startup. No publishing in this phase."""
+    require(set(expected) == set(TENANTS), 'incomplete restart boundary')
+
+    def rebuild(t):
+        start = clock()
+        box = reopen(t)
+        require(box.tenant == t and box.position[0] == first, 'outbox progress mismatch')
+        box.confirm_restart(expected[t])
+        return box, start, clock()
+
+    jobs = {t: pool.submit(rebuild, t) for t in TENANTS}
+    try:
+        checked = start_api()
+        ready = clock()
+        require(type(checked) is int and checked == len(TENANTS), 'incomplete checkpoint startup')
+    finally:
+        wait(jobs.values())
+    results = {t: job.result() for t,job in jobs.items()}
+    for tenant in TENANTS:
+        check_api(tenant)
+    restored, timings = {}, {}
+    for tenant, (box, start, finish) in results.items():
+        # A successful replay may have finished before the server started.
+        # Recheck after both tenant API checks and before returning either sender.
+        require(box.restart_boundary() == expected[tenant], 'sender changed during restart')
+        restored[tenant] = box
+        timings[tenant] = dict(first_us=start, last_us=finish, records=box.sequence,
+                               overlap_us=max(0, min(ready, finish)-start))
+    return restored, checked, ready, timings
+
+
+def pacing_summary(samples, pauses, elapsed, phases, replays):
     """All times are relative microseconds. A deadline is the next scheduled slot."""
     interval = INTERVAL_MS * 1000
     stats = {}
@@ -104,7 +144,7 @@ def pacing_summary(samples, pauses, elapsed, phases):
                              missed_slots=sum(v > interval for v in ages),
                              first_on_time_after_restart=after)
     return dict(**latency_summary(durations), duration_seconds=round(elapsed/1_000_000, 2),
-                pacing=dict(elapsed_us=elapsed, restart_checks_us=pauses, restart_phases_us=phases,
+                pacing=dict(elapsed_us=elapsed, restart_checks_us=pauses, restart_phases_us=phases, sender_replay=replays,
                             send_and_receipt_us=samples, tenants=stats))
 
 
@@ -545,9 +585,9 @@ def exercise(lab):
 
     keys={t:Ed25519PrivateKey.generate() for t in TENANTS}
 
-    def reopen(t, *, create=False):
+    def reopen(t, *, create=False, config=None):
         paths=state_paths(lab.root,t,create=create)
-        return WitnessedOutbox(*paths,load(lab.path),t,senders[t],keys[t],create=create,
+        return WitnessedOutbox(*paths,config if config is not None else load(lab.path),t,senders[t],keys[t],create=create,
                                captures=lab.root/(t+'.captures'))
 
     boxes={t:reopen(t,create=True) for t in TENANTS}
@@ -566,6 +606,7 @@ def exercise(lab):
     resumed_ledgers=0
     pauses = []
     phases = []
+    replays = []
     origin = time.monotonic_ns()
 
     def clock():
@@ -576,6 +617,8 @@ def exercise(lab):
         n = 0
         for end in (*RESTARTS, ROUNDS):
             if n in RESTARTS:
+                paused = clock()
+                boundary = pause_senders(boxes, n)
                 boxes.clear()
                 stopped = clock()
                 shutdown = lab.stop('engine')
@@ -587,26 +630,32 @@ def exercise(lab):
                 signed = clock()
                 reviewer_exit = lab.reject_changed_reviewer(previous) if stale_exit else None
                 launch = clock() if stale_exit else signed
-                checked = lab.engine(previous)
-                ready = clock()
-                guarded.append(dict(shutdown=shutdown, checkpoint_tenants=checked,
-                                    stale_exit=stale_exit, reviewer_exit=reviewer_exit,
-                                    continuity=continuity))
-                for t in TENANTS:
-                    boxes[t]=reopen(t)
-                    require(boxes[t].position[0]==n,'outbox progress mismatch')
-                    verified[t].append(boxes[t].sequence)
+                # The API launch rewrites the config file. Take a stable copy
+                # after the deliberate reviewer refusal has restored the file.
+                config = load(lab.path)
+
+                def validate(t):
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
                     require(call(t,'custodian','audit')['head'],'audit after restart')
-                    resumed_ledgers+=1
                     invalid = [batch(t,-1)[0],batch(t,0)[0]]
                     call(t,'inventory','events',dict(events=invalid),409)
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'partial insert')
+
+                boxes, checked, ready, replay = restart_senders(
+                    pool, boundary, n, lambda t: reopen(t, config=config),
+                    lambda: lab.engine(previous), validate, clock)
+                replays.append(replay)
+                guarded.append(dict(shutdown=shutdown, checkpoint_tenants=checked, stale_exit=stale_exit,
+                                    reviewer_exit=reviewer_exit, continuity=continuity))
+                for t in TENANTS:
+                    verified[t].append(boxes[t].sequence)
+                    resumed_ledgers+=1
                     rejected+=1
                 restart_rows.append(n*SIZE)
                 resumed = clock()
-                pauses.append([stopped, resumed])
-                phases.append(dict(shutdown=drained-stopped, stale_refusal=reviewed_from-drained,
+                pauses.append([paused, resumed])
+                phases.append(dict(pinning=stopped-paused, shutdown=drained-stopped,
+                                   stale_refusal=reviewed_from-drained,
                                    signing=signed-reviewed_from, reviewer_refusal=launch-signed,
                                    startup=ready-launch, validation=resumed-ready))
             window = publish_window(pool, publish, n, end, clock, INTERVAL_MS*1000, staged)
@@ -637,7 +686,7 @@ def exercise(lab):
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
-    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases),
+    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
         witness=dict(verified_records=verified, independent_custody=False),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,

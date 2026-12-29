@@ -94,7 +94,15 @@
     "publisher_observations": {
       "harbor": [
         [
+          1,
+          "visible"
+        ],
+        [
           2,
+          "visible"
+        ],
+        [
+          1,
           "visible"
         ],
         [
@@ -108,11 +116,7 @@
       ],
       "summit": [
         [
-          2,
-          "visible"
-        ],
-        [
-          1,
+          3,
           "visible"
         ],
         [
@@ -120,15 +124,19 @@
           "visible"
         ],
         [
-          1,
-          "visible"
-        ],
-        [
-          1,
+          2,
           "visible"
         ],
         [
           3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          1,
           "visible"
         ]
       ]
@@ -140,8 +148,8 @@
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
-        3,
-        3
+        2,
+        2
       ]
     ],
     "tenants": {
@@ -177,10 +185,6 @@
           "denied"
         ],
         [
-          1,
-          "denied"
-        ],
-        [
           3,
           "denied"
         ],
@@ -191,7 +195,15 @@
       ],
       "before": [
         [
-          1,
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          3,
           "visible"
         ],
         [
@@ -201,17 +213,55 @@
         [
           2,
           "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
         ]
       ]
     },
-    "write_recovery_ms": 10033
+    "write_recovery_ms": 10986
   },
   "keycloak": {
     "current": 200,
+    "denial_windows": {
+      "before_pin": {
+        "lifetime_seconds": 300,
+        "remaining_seconds": 300
+      },
+      "disabled": {
+        "lifetime_seconds": 300,
+        "remaining_seconds": 297
+      },
+      "retired": {
+        "lifetime_seconds": 300,
+        "remaining_seconds": 251
+      }
+    },
     "disabled": 403,
     "handoff_ms": {
-      "initial": 68951,
-      "rollover": 57948
+      "initial": 49296,
+      "rollover": 44384
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
@@ -226,7 +276,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 378,
+    "recovery_ms": 404,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

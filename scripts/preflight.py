@@ -34,7 +34,7 @@ def retained(events, batches, held=False):
 def check_pacing(pacing, duration, windows, latency):
     """Recompute the published observations without importing the sender."""
     require(type(pacing) is dict and set(pacing) == {
-        'elapsed_us','restart_checks_us','restart_phases_us','send_and_receipt_us','tenants'})
+        'elapsed_us','restart_checks_us','restart_phases_us','sender_replay','send_and_receipt_us','tenants'})
     elapsed = pacing['elapsed_us']
     require(type(elapsed) is int and 120_000_000 <= elapsed < 2**63
             and round(elapsed / 1_000_000, 2) == duration)
@@ -50,14 +50,27 @@ def check_pacing(pacing, duration, windows, latency):
 
     phases = pacing['restart_phases_us']
     require(type(phases) is list and len(phases) == len(pauses))
+    replays = pacing['sender_replay']
+    require(type(replays) is list and len(replays) == 2)
     for index, phase in enumerate(phases):
         start, end = pair(pauses[index], 0)
         require(type(phase) is dict and set(phase) == {
-            'shutdown','stale_refusal','signing','reviewer_refusal','startup','validation'})
+            'pinning','shutdown','stale_refusal','signing','reviewer_refusal','startup','validation'})
         require(integers(phase.values()) and sum(phase.values()) == end-start)
         for name, value in phase.items():
             skipped = index == 0 and name in ('stale_refusal','reviewer_refusal')
             require(value == 0 if skipped else value > 0)
+
+        ready = end - phase['validation']
+        launch = ready - phase['startup']
+        replay = replays[index]
+        require(type(replay) is dict and set(replay) == set(tracks))
+        for row in replay.values():
+            require(type(row) is dict and set(row) == {'first_us','last_us','records','overlap_us'}
+                    and integers(row.values()))
+            first, last = row['first_us'], row['last_us']
+            require(launch <= first < last <= end and row['records'] == (133,267)[index]
+                    and row['overlap_us'] == max(0,min(last, ready)-first))
 
     totals = {}
     pooled = []
@@ -591,9 +604,15 @@ def check_resilience(report):
     elapsed=kc.pop('handoff_ms',None)
     require(type(elapsed) is dict and set(elapsed)=={'initial','rollover'} and
             all(type(n) is int and n>0 for n in elapsed.values()))
-    require(kc==dict(issuer='local Keycloak re-import',new_before_pin=401,overlap=[200,200],
-                     retired=401,current=200,other_tenant=403,disabled=403,human_mfa=False)
-            and kc['human_mfa'] is False)
+    windows=kc.pop('denial_windows',None)
+    require(type(windows) is dict and set(windows)=={'before_pin','retired','disabled'})
+    for row in windows.values():
+        require(type(row) is dict and set(row)=={'lifetime_seconds','remaining_seconds'}
+                and integers(row.values()) and 0 < row['remaining_seconds'] <= row['lifetime_seconds'] <= 300)
+    require(windows['disabled']['lifetime_seconds']==windows['before_pin']['lifetime_seconds']
+            and windows['disabled']['remaining_seconds'] <= windows['before_pin']['remaining_seconds'])
+    exact(kc,dict(issuer='local Keycloak re-import',new_before_pin=401,overlap=[200,200],
+                     retired=401,current=200,other_tenant=403,disabled=403,human_mfa=False))
     monitor=report['watchdog']
     require(monitor==dict(transitions=4,repeated_outage_suppressed=True,recovery='healthy',
                          wrong_tenant='denied',external_delivery=False)

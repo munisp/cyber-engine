@@ -278,13 +278,23 @@ The final column counts consecutive on-time receipts at the end of the run.</p>
     html_out += "</tbody></table>"
     html_out += """<h3>Planned restart timing (ms)</h3>
 <p>Both planned stops completed application shutdown. The second pause includes two deliberate refusals before the web application loads. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
-<table><thead><tr><th>After batch</th><th>Drain and stop</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""
+<table><thead><tr><th>After batch</th><th>Pin files</th><th>Drain and stop</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""
     for batch, phase in zip((66,133), stream['pacing']['restart_phases_us'], strict=True):
         html_out += f"<tr><td>{batch}</td>"
-        for name in ('shutdown','stale_refusal','signing','reviewer_refusal','startup','validation'):
+        for name in ('pinning','shutdown','stale_refusal','signing','reviewer_refusal','startup','validation'):
             value = f"{phase[name]/1000:.2f}" if phase[name] else 'N/A'
             html_out += f"<td>{value}</td>"
         html_out += f"<td>{sum(phase.values())/1000:.2f}</td></tr>"
+    html_out += "</tbody></table>"
+    html_out += """<h3>Sender checks during startup</h3>
+<p>Each sender verified its signed history locally while the API started. Overlap is already included in the pause above. The two senders may run at the same time. These durations cannot be added to estimate time saved.</p>
+<table><thead><tr><th>After batch</th><th>Tenant</th><th>Signed records</th>
+<th>Local check (ms)</th><th>Overlap with startup (ms)</th></tr></thead><tbody>"""
+    for batch, group in zip((66,133), stream['pacing']['sender_replay'], strict=True):
+        for tenant, check in sorted(group.items()):
+            elapsed = check['last_us']-check['first_us']
+            html_out += (f"<tr><td>{batch}</td><td>{escape(tenant)}</td><td>{check['records']}</td>"
+                         f"<td>{elapsed/1000:.2f}</td><td>{check['overlap_us']/1000:.2f}</td></tr>")
     html_out += "</tbody></table>"
     html_out += f"""<p>After recovery with 10,000 events per tenant, one signed delivery took {stream['loaded_assessments']['harbor']['signed_delivery_ms']:.2f} ms for Harbor and {stream['loaded_assessments']['summit']['signed_delivery_ms']:.2f} ms for Summit. Harbor passed its policy check. Summit supplied no decision, so its result stayed unknown and opened a review case. Both rejected new grants after revocation. Each timing covers a single sample.</p>
 <p>With eight concurrent clients, all 16 authorized metrics responses matched separate audit receipts before and after a forced API stop. Each tenant then appended one new receipt. The slowest took {stream['loaded_metrics']['max_ms']:.2f} ms. The API rejected two logged-out tokens and two cross-tenant requests on both sides of the restart. These samples do not establish a production latency objective.</p>
@@ -301,7 +311,7 @@ at the same second. The initial gap stayed unknown. A repeat evaluation adds no 
 <tr><td>Kafka access</td><td>Both publishers saw their own topic at all three brokers before sending. Initial denials during propagation totaled {sum(state=='denied' for rows in kafka['publisher_observations'].values() for _,state in rows)}. {sum(len(decisions) for phase in kafka['broker_denials'].values() for decisions in phase.values())} broker denials across three phases under mutual TLS. All three brokers denied Harbor metadata after convergence. Observed visible replies during withdrawal: {sum(status=='visible' for _,status in kafka['withdrawal_observations']['after'])}. Summit still read its signed receipt.</td><td>Disposable certificates and new connections only. Independent key custody remains open.</td></tr>
 <tr><td>Kafka to PostgreSQL</td><td>Consumers resumed from offsets {kafka['inbox']['harbor']['start_positions'][1]} and {kafka['inbox']['summit']['start_positions'][1]} after promotion. They reconciled {sum(row['committed'] for row in kafka['inbox'].values())} receipts and {sum(row['redeliveries'] for row in kafka['inbox'].values())} deliberate redeliveries.</td><td>One host and a supervised switch. Sender history remained available.</td></tr>
 <tr><td>PostgreSQL</td><td>{sum(row['committed'] for row in pg['tenants'].values())} receipts survived standby promotion. Both pairs checked role-bound TLS 1.3, standby reconnection and replay. The interruption and validation took {pg['recovery_ms']} ms.</td><td>Supervised promotion with no client routing test.</td></tr>
-<tr><td>Keycloak</td><td>Initial issuer handoff took {resilience['keycloak']['handoff_ms']['initial']} ms and rollover took {resilience['keycloak']['handoff_ms']['rollover']} ms. The retired collector key and disabled account were rejected.</td><td>Two disposable realm imports. Human MFA remains pending.</td></tr>
+<tr><td>Keycloak</td><td>Initial issuer handoff took {resilience['keycloak']['handoff_ms']['initial']} ms and rollover took {resilience['keycloak']['handoff_ms']['rollover']} ms. At their respective denials the retired key’s token had {resilience['keycloak']['denial_windows']['retired']['remaining_seconds']} seconds left and the disabled collector’s token had {resilience['keycloak']['denial_windows']['disabled']['remaining_seconds']} seconds left.</td><td>Two disposable realm imports. Human MFA remains pending.</td></tr>
 <tr><td>Health monitoring</td><td>Four status changes persisted. A repeated outage produced no additional entry.</td><td>Local journal only. No on-call delivery.</td></tr></tbody></table>
 <h2 id="limits">Release conditions</h2>
 <p>All {decisions['examined_locally']} evidence reviews were exercised with separate synthetic owner and reviewer identities. For every gate the old signed packet stayed invalid after withdrawal and a new review. Zero gates received production acceptance. The service rejected an outdated decision and kept the second tenant independent.</p>

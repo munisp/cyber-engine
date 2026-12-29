@@ -213,6 +213,8 @@ class WitnessedOutbox:
     """
     def __init__(self, folder, journal, pins, cfg, tenant, sender, key, *, create=False, captures=None):
         self.journal, self.pins, self.key = journal, pins, key
+        self.tenant = tenant
+        self.manifest = sender[0]
         self.pin = sender[2]
         self.sequence = 0
         self.tip = self.pin
@@ -350,6 +352,54 @@ class WitnessedOutbox:
         record_tag(self.captures / f'{index}.pin', ref)
         require(self.identities == self._identities())
         publish_capture(self.pins, self.key, self.pin, index, ref)
+
+    def restart_boundary(self):
+        """Private, in-memory comparison for a planned stop with capture still running.
+
+        Only the writer of new captures may continue. Never infer a position
+        from local files or include a capture beyond the signed lower bound.
+        """
+        require(self.captures is not None and not self.pending)
+        require(self.identities == self._identities())
+        n = self.position[0]
+        require(self.box.position == self.position and self.sequence == 2*n+1)
+        require(n <= self.capture_floor <= len(self.box.entries))
+        folder = self.box.folder
+        paths = [self.manifest, folder/'manifest.pin', self.captures/'manifest.pin']
+        for i in range(self.capture_floor):
+            paths.extend((folder/f'{i}.batch', self.captures/f'{i}.pin', self.pins/f'{i}.seal'))
+        for i in range(n):
+            paths.extend((folder/f'{i}.claim', folder/f'{i}.tag'))
+        for i in range(self.sequence):
+            paths.extend((self.journal/f'{i}.witness', self.pins/f'{i}.pin'))
+        # Do not fingerprint directory timestamps. An independent capture
+        # legitimately adds batches, pins and signatures during this interval.
+        require({p.name for p in self.journal.iterdir()} ==
+                {f'{i}.witness' for i in range(self.sequence)})
+        require({p.name for p in folder.iterdir() if p.suffix in ('.claim','.tag')} ==
+                {f'{i}.{suffix}' for i in range(n) for suffix in ('claim','tag')})
+        seals = {f'{i}.seal' for i in range(len(self.box.entries))}
+        require({p.name for p in self.pins.iterdir()} - seals ==
+                {f'{i}.pin' for i in range(self.sequence)})
+
+        def revision(path):
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+        files = tuple(revision(path) for path in paths)
+        require(self.identities == self._identities())
+        return self.tenant, self.pin, self.tip, self.position, self.capture_floor, self.identities, files
+
+    def confirm_restart(self, expected):
+        """Require the signed state and original files after reopening."""
+        require(self.restart_boundary() == expected)
+        # The constructor replays acknowledged batches. Recheck any additional
+        # signed captures that had not yet been sent at the last receipt.
+        for i in range(self.position[0], self.capture_floor):
+            self.box.read(i, captures=self.captures)
+        require(self.restart_boundary() == expected)
 
     def resume_capture(self, export):
         """Recover a stopped writer from the original frozen export, without sending.

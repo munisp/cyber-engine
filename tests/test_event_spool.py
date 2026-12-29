@@ -293,6 +293,129 @@ class CaptureRecovery(unittest.TestCase):
         return WitnessedOutbox(self.data, self.journal, self.pins, self.cfg,
                                'harbor', self.sender, self.key, **options)
 
+    def test_planned_restart_allows_independent_later_capture(self):
+        active = self.open()
+        boundary = active.restart_boundary()
+        reopened = self.open()
+        active.capture(2, self.export[2])
+        reopened.confirm_restart(boundary)
+        self.assertEqual(reopened.position, active.position)
+        self.assertFalse((self.data/'1.claim').exists())
+
+    def test_same_byte_replacements_are_not_the_same_restart(self):
+        for path in (self.sender[0], self.data/'0.tag', self.data/'0.claim',
+                     self.journal/'2.witness', self.pins/'2.pin', self.pins/'1.seal',
+                     self.data/'1.batch', self.captures/'1.pin'):
+            with self.subTest(file=path.name):
+                expected = self.open().restart_boundary()
+                replacement = self.root/'replacement'
+                replacement.write_bytes(path.read_bytes())
+                replacement.chmod(0o600)
+                replacement.replace(path)
+                with self.assertRaises(ValueError):
+                    self.open().confirm_restart(expected)
+        self.assertFalse((self.data/'1.claim').exists())
+
+    def test_restart_rejects_preexisting_damage_to_witnessed_unsent_capture(self):
+        box = self.open()
+        (self.data/'1.batch').write_bytes(b'{}')
+        boundary = box.restart_boundary()
+        with self.assertRaises(ValueError):
+            self.open().confirm_restart(boundary)
+
+    def test_restart_rejects_growth_of_delivery_history(self):
+        box = self.open()
+        expected = box.restart_boundary()
+        box.reserve(1)
+        with self.assertRaises(ValueError):
+            box.restart_boundary()
+        box.record(1, digest('receipt'))
+        with self.assertRaises(ValueError):
+            self.open().confirm_restart(expected)
+
+    def paired_senders(self):
+        from scripts.event_spool import WitnessedOutbox
+        paths = [self.root/('peer-'+name) for name in ('data','journal','pins','captures')]
+        for path in paths:
+            path.mkdir(mode=0o700)
+        key = Ed25519PrivateKey.generate()
+        producer = Ed25519PrivateKey.generate()
+        path = self.root/'peer-manifest'
+        ref = save(path, manifest(self.cfg, 'summit', 'inventory', self.export, producer))
+        sender = (path, producer.public_key(), ref)
+
+        def reopen(t, create=False):
+            if t == 'harbor':
+                return self.open()
+            return WitnessedOutbox(*paths[:3], self.cfg, t, sender, key,
+                                   captures=paths[3], create=create)
+        peer = reopen('summit', True)
+        peer.capture(0, self.export[0])
+        peer.reserve(0)
+        peer.record(0, digest('peer receipt'))
+        return {'harbor':self.open(), 'summit':peer}, reopen
+
+    def test_restart_cannot_substitute_peer_with_same_delivery_count(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from scripts.stream import pause_senders, restart_senders
+        from time import monotonic_ns
+        boxes, reopen = self.paired_senders()
+        with ThreadPoolExecutor(2) as pool, self.assertRaises(RuntimeError):
+            restart_senders(pool, pause_senders(boxes, 1), 1, lambda t:reopen('summit'), lambda:2, self.fail, monotonic_ns)
+
+    def test_restart_retains_file_identity_across_shutdown_before_reopen(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from scripts.stream import pause_senders, restart_senders
+        from time import monotonic_ns
+        boxes, reopen = self.paired_senders()
+        boundary = pause_senders(boxes, 1)
+        old = self.journal/'2.witness'
+        replacement = self.root/'new'
+        replacement.write_bytes(old.read_bytes())
+        replacement.chmod(0o600)
+        replacement.replace(old)
+        with ThreadPoolExecutor(2) as pool, self.assertRaises(ValueError):
+            restart_senders(pool, boundary, 1, reopen, lambda:2, self.fail, monotonic_ns)
+
+    def test_restart_rechecks_both_senders_after_the_last_api_check(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from scripts.stream import pause_senders, restart_senders
+        from time import monotonic_ns
+        boxes, reopen = self.paired_senders()
+        def validate(tenant):
+            if tenant == 'summit':
+                (self.data/'1.claim').write_bytes(b'incomplete')
+        with ThreadPoolExecutor(2) as pool, self.assertRaises(ValueError):
+            restart_senders(pool, pause_senders(boxes, 1), 1, reopen, lambda:2, validate, monotonic_ns)
+
+    def test_startup_and_replay_must_both_finish_before_validation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from scripts.stream import pause_senders, restart_senders
+        from threading import Event
+        from time import monotonic_ns
+        boxes, restore = self.paired_senders()
+        started = {t:Event() for t in boxes}
+        ready = Event()
+        def reopen(t):
+            started[t].set()
+            self.assertTrue(ready.wait(5))
+            return restore(t)
+        def start():
+            self.assertTrue(all(e.wait(5) for e in started.values()))
+            ready.set()
+            return 2
+        validated = []
+        with ThreadPoolExecutor(2) as pool:
+            result, checked, _, timing = restart_senders(pool, pause_senders(boxes, 1), 1, reopen,
+                                                        start, validated.append, monotonic_ns)
+            self.assertEqual(set(result), set(boxes))
+            self.assertEqual(checked, 2)
+            self.assertEqual(validated, ['harbor','summit'])
+            self.assertEqual([row['records'] for row in timing.values()], [3,3])
+            with self.assertRaises(RuntimeError):
+                restart_senders(pool, pause_senders(boxes, 1), 1, reopen, lambda:1, validated.append, monotonic_ns)
+            self.assertEqual(len(validated), 2)
+
     def test_recovers_only_missing_suffix_without_reserving_or_rewriting(self):
         before = {p:(p.stat().st_ino,p.stat().st_ctime_ns,p.read_bytes())
                   for p in self.root.glob('*/*')}

@@ -1288,6 +1288,7 @@ class PreflightTests(unittest.TestCase):
             (['guarded_restarts',0,'shutdown'],'forced'),
             (['guarded_restarts',1,'shutdown'],True),
             (path,[]), (path+[0,'stale_refusal'],False),
+            (path+[1],dict(second, pinning=0, shutdown=second['shutdown']+second['pinning'])),
             (path+[0,'startup'],first['startup']+1),
             (path+[0],dict(first, reviewer_refusal=1, signing=first['signing']-1)),
             (path+[1],dict(second, shutdown=0, signing=second['signing']+second['shutdown'])),
@@ -1295,7 +1296,7 @@ class PreflightTests(unittest.TestCase):
             (path+[1],dict(second, stale_refusal=0, startup=second['startup']+second['stale_refusal'])),
             (path+[1,'validation'],float(second['validation']))])
 
-    def paced(self, samples, pauses=(4,6)):
+    def paced(self, samples, pauses=(5,7)):
         from scripts.stream import capture_summary, pacing_summary
         tracks = {t: [] for t in samples}
         barriers = []
@@ -1309,11 +1310,38 @@ class PreflightTests(unittest.TestCase):
                 start = max(due, track[-1][1] if track else 0)
                 track.append([start, start+round(samples[t][i]*1_000_000)])
         elapsed = max(120_000_000, *(v[-1][1] for v in tracks.values()))
-        phases = [dict(shutdown=1, signing=1, startup=1, validation=p-3-2*i,
+        phases = [dict(pinning=1, shutdown=1, signing=1, startup=1, validation=p-4-2*i,
                        stale_refusal=i, reviewer_refusal=i) for i,p in enumerate(pauses)]
         stored = {t:[i*600_000 for i in range(200)] for t in samples}
-        return pacing_summary(tracks, barriers, elapsed, phases) | dict(
+        replays = []
+        for i, (_, end) in enumerate(barriers):
+            ready = end-phases[i]['validation']
+            replays.append({t:dict(first_us=ready-1, last_us=ready, overlap_us=1,
+                                   records=(133,267)[i]) for t in tracks})
+        return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             capture=capture_summary(stored,tracks,barriers))
+
+    def test_resealed_timing_cannot_invent_parallel_recovery(self):
+        path = ['pacing','sender_replay']
+        changes = [(path, []), (path+[1], {})]
+        for i, count in enumerate((133,267)):
+            for tenant in ('harbor','summit'):
+                row = path+[i,tenant]
+                changes.extend([(row+['first_us'],0), (row+['last_us'],2**63),
+                                (row+['overlap_us'],True), (row+['overlap_us'],2**63),
+                                (row+['records'],float(count)), (row+['records'],count-1)])
+        self.assert_evidence_rejected('stream',changes)
+
+    def test_startup_overlap_excludes_time_after_api_ready(self):
+        from scripts.preflight import check_stream
+        baseline = json.loads(self.data['evidence/stream.json'])
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (10,10))
+        row = result['pacing']['sender_replay'][0]['harbor']
+        row['last_us'] += 2
+        check_stream(baseline | result)
+        row['overlap_us'] += 2
+        with self.assertRaises(ValueError):
+            check_stream(baseline | result)
 
     def test_sender_saves_peer_receipts_without_waiting_for_slow_tenant(self):
         from threading import Event

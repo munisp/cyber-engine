@@ -101,6 +101,26 @@ class Issuer(unittest.TestCase):
         token = jwt.encode(fields|claims,self.key,algorithm='RS256',headers={'kid':'local'})
         return authenticate(self.cfg,'harbor','Bearer '+token)
 
+    def test_rotation_evidence_needs_a_live_original_pin_and_scoped_claims(self):
+        from scripts.rotation import verified_window
+        stamp = now()
+        binding = self.cfg['collector_issuer']
+        claims = dict(sub='service',azp='gateway',aud='cyber-engine',tenant='harbor',
+                      iss='bound',iat=stamp-10,exp=stamp+240,jti='session',typ='Bearer')
+        def measure(**changes):
+            value = jwt.encode(claims|changes,self.key,algorithm='RS256',headers={'kid':'local'})
+            return verified_window(binding,value)
+        measured = measure()
+        self.assertEqual(measured['lifetime_seconds'],250)
+        self.assertTrue(0 < measured['remaining_seconds'] <= 240)
+        for bad in [dict(exp=stamp-1),dict(exp=stamp+291),dict(tenant='summit'),
+                    dict(azp='other'),dict(aud=['cyber-engine']),dict(exp=float(stamp+10))]:
+            with self.subTest(bad=bad), self.assertRaises((RuntimeError,jwt.PyJWTError)):
+                measure(**bad)
+        binding['key'] = self.public|dict(kid='replacement')
+        with self.assertRaisesRegex(RuntimeError,'issuer pin'):
+            measure()
+
     def test_service_only(self):
         self.assertEqual(self.auth()[:3],('harbor-gateway','collector','gateway'))
         for update in [dict(role='owner'),dict(role='worker'),dict(role='collector',source='network')]:

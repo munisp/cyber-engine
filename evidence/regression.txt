@@ -219,10 +219,18 @@ test_missing_or_truncated_seal_stops_before_append (tests.test_event_spool.Captu
 test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled (tests.test_event_spool.CaptureRecovery.test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled) ... ok
 test_partial_future_seal_does_not_block_an_earlier_send_or_count_as_saved (tests.test_event_spool.CaptureRecovery.test_partial_future_seal_does_not_block_an_earlier_send_or_count_as_saved) ... ok
 test_pin_cannot_replace_manifest_validation (tests.test_event_spool.CaptureRecovery.test_pin_cannot_replace_manifest_validation) ... ok
+test_planned_restart_allows_independent_later_capture (tests.test_event_spool.CaptureRecovery.test_planned_restart_allows_independent_later_capture) ... ok
 test_recovers_only_missing_suffix_without_reserving_or_rewriting (tests.test_event_spool.CaptureRecovery.test_recovers_only_missing_suffix_without_reserving_or_rewriting) ... ok
 test_reservation_opens_twice_but_parses_identical_bytes_once (tests.test_event_spool.CaptureRecovery.test_reservation_opens_twice_but_parses_identical_bytes_once) ... ok
+test_restart_cannot_substitute_peer_with_same_delivery_count (tests.test_event_spool.CaptureRecovery.test_restart_cannot_substitute_peer_with_same_delivery_count) ... ok
+test_restart_rechecks_both_senders_after_the_last_api_check (tests.test_event_spool.CaptureRecovery.test_restart_rechecks_both_senders_after_the_last_api_check) ... ok
+test_restart_rejects_growth_of_delivery_history (tests.test_event_spool.CaptureRecovery.test_restart_rejects_growth_of_delivery_history) ... ok
+test_restart_rejects_preexisting_damage_to_witnessed_unsent_capture (tests.test_event_spool.CaptureRecovery.test_restart_rejects_preexisting_damage_to_witnessed_unsent_capture) ... ok
+test_restart_retains_file_identity_across_shutdown_before_reopen (tests.test_event_spool.CaptureRecovery.test_restart_retains_file_identity_across_shutdown_before_reopen) ... ok
+test_same_byte_replacements_are_not_the_same_restart (tests.test_event_spool.CaptureRecovery.test_same_byte_replacements_are_not_the_same_restart) ... ok
 test_signature_binds_the_manifest_index_and_exact_stored_digest (tests.test_event_spool.CaptureRecovery.test_signature_binds_the_manifest_index_and_exact_stored_digest) ... ok
 test_signature_changed_after_intent_blocks_claim_and_replay (tests.test_event_spool.CaptureRecovery.test_signature_changed_after_intent_blocks_claim_and_replay) ... ok
+test_startup_and_replay_must_both_finish_before_validation (tests.test_event_spool.CaptureRecovery.test_startup_and_replay_must_both_finish_before_validation) ... ok
 test_unresolved_intent_also_stops_capture_resume (tests.test_event_spool.CaptureRecovery.test_unresolved_intent_also_stops_capture_resume) ... ok
 test_valid_signature_cannot_lower_or_inflate_the_receipt_floor (tests.test_event_spool.CaptureRecovery.test_valid_signature_cannot_lower_or_inflate_the_receipt_floor) ... ok
 test_altered_receipt_and_resealed_corrupt_signature (tests.test_event_spool.DeliveryWitness.test_altered_receipt_and_resealed_corrupt_signature) ... ok
@@ -417,6 +425,7 @@ test_resealed_sca_writer_must_lose_each_process_in_order (tests.test_hold.Prefli
 test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_hold.PreflightTests.test_resealed_shutdown_requires_completion_and_exact_phase_totals) ... ok
 test_resealed_stream_requires_persistence_before_reservation (tests.test_hold.PreflightTests.test_resealed_stream_requires_persistence_before_reservation) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
+test_resealed_timing_cannot_invent_parallel_recovery (tests.test_hold.PreflightTests.test_resealed_timing_cannot_invent_parallel_recovery) ... ok
 test_resealed_velero_evidence_requires_final_restore_observations (tests.test_hold.PreflightTests.test_resealed_velero_evidence_requires_final_restore_observations) ... ok
 test_resealed_witness_counts_cannot_authorize_replay_or_claim_custody (tests.test_hold.PreflightTests.test_resealed_witness_counts_cannot_authorize_replay_or_claim_custody) ... ok
 test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.PreflightTests.test_restart_evidence_requires_two_heads_and_observed_denials) ... ok
@@ -427,6 +436,7 @@ test_sender_saves_peer_receipts_without_waiting_for_slow_tenant (tests.test_hold
 test_shortened_opencti_history_rejected_even_if_all_summaries_match (tests.test_hold.PreflightTests.test_shortened_opencti_history_rejected_even_if_all_summaries_match) ... ok
 test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightTests.test_signed_review_requires_real_denial_observations) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
+test_startup_overlap_excludes_time_after_api_ready (tests.test_hold.PreflightTests.test_startup_overlap_excludes_time_after_api_ready) ... ok
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_velero_cannot_shorten_the_bound_grant_trail (tests.test_hold.PreflightTests.test_velero_cannot_shorten_the_bound_grant_trail) ... ok
@@ -469,6 +479,7 @@ test_unmapped_readiness_only_defers_initialization (tests.test_indexer_access.Wi
 test_issuer_bounds (tests.test_integrations.Issuer.test_issuer_bounds) ... ok
 test_no_local_fallback_for_unknown_external_key (tests.test_integrations.Issuer.test_no_local_fallback_for_unknown_external_key) ... ok
 test_previous_pin_cutoff_and_validity (tests.test_integrations.Issuer.test_previous_pin_cutoff_and_validity) ... ok
+test_rotation_evidence_needs_a_live_original_pin_and_scoped_claims (tests.test_integrations.Issuer.test_rotation_evidence_needs_a_live_original_pin_and_scoped_claims) ... ok
 test_service_only (tests.test_integrations.Issuer.test_service_only) ... ok
 test_authentication (tests.test_integrations.Receipts.test_authentication) ... ok
 test_local_search_only (tests.test_integrations.Receipts.test_local_search_only) ... ok
@@ -652,6 +663,7 @@ test_missing_phase_or_claimed_denial_fails_review (tests.test_resilience.BrokerA
 test_only_named_withdrawal_may_lag (tests.test_resilience.BrokerAccess.test_only_named_withdrawal_may_lag) ... ok
 test_temporary_certificates_and_node_policies (tests.test_resilience.BrokerAccess.test_temporary_certificates_and_node_policies) ... ok
 test_both_measured_handoffs_are_required (tests.test_resilience.IssuerStartup.test_both_measured_handoffs_are_required) ... ok
+test_denials_must_precede_expiry_and_use_the_same_replacement (tests.test_resilience.IssuerStartup.test_denials_must_precede_expiry_and_use_the_same_replacement) ... ok
 test_startup_settings_do_not_escape_a_failed_realm_import (tests.test_resilience.IssuerStartup.test_startup_settings_do_not_escape_a_failed_realm_import) ... ok
 test_durable_monitored_scope (tests.test_resilience.Operations.test_durable_monitored_scope) ... ok
 test_local_only_and_bad_responses (tests.test_resilience.Operations.test_local_only_and_bad_responses) ... ok
@@ -856,6 +868,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 856 tests in 281.259s
+Ran 868 tests in 275.266s
 
 OK

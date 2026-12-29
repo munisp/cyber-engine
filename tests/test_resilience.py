@@ -571,6 +571,26 @@ class IssuerStartup(unittest.TestCase):
                 start_issuer(lab, None, rollover=True, identity_only=True)
             self.assertEqual(lab.env, initial)
 
+    def test_denials_must_precede_expiry_and_use_the_same_replacement(self):
+        report = json.loads(Path('evidence/resilience.json').read_text())
+        windows = report['keycloak']['denial_windows']
+        for stage in ('before_pin','retired','disabled'):
+            for edit in [dict(remaining_seconds=0), dict(lifetime_seconds=301),
+                         dict(remaining_seconds=True), dict(remaining_seconds=302),
+                         dict(lifetime_seconds=300.0), dict(unexpected=True)]:
+                attempt = copy.deepcopy(report)
+                attempt['keycloak']['denial_windows'][stage].update(edit)
+                with self.subTest(stage=stage,edit=edit), self.assertRaises(ValueError):
+                    check_resilience(attempt)
+        windows['before_pin'] = dict(lifetime_seconds=240, remaining_seconds=200)
+        for life, left in [(241,190), (240,201)]:
+            windows['disabled'] = dict(lifetime_seconds=life, remaining_seconds=left)
+            with self.assertRaises(ValueError):
+                check_resilience(report)
+        del windows['retired']
+        with self.assertRaises(ValueError):
+            check_resilience(report)
+
     def test_both_measured_handoffs_are_required(self):
         original = json.loads(Path('evidence/resilience.json').read_text())
         check_resilience(original)
