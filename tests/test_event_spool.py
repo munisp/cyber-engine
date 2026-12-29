@@ -355,6 +355,64 @@ class CaptureRecovery(unittest.TestCase):
         peer.record(0, digest('peer receipt'))
         return {'harbor':self.open(), 'summit':peer}, reopen
 
+    def due_pair(self):
+        from concurrent.futures import Future
+        from scripts.stream import pause_senders, review_backlog
+        boxes, reopen = self.paired_senders()
+        observed = pause_senders(boxes, 1)
+        boxes['summit'].capture(1,self.export[1])
+        staged = {t:[Future() for _ in self.export] for t in boxes}
+        for t in boxes:
+            boxes[t].capture(2,self.export[2])
+            for item in staged[t][:3]:
+                item.set_result(0)
+        restored = {t:reopen(t) for t in boxes}
+
+        def verify(callback, at=1_200_000):
+            return review_backlog(restored, staged, observed, 1, at, callback)
+        return boxes, restored, staged, verify
+
+    def test_due_captures_verified_without_claiming_or_blocking_later_append(self):
+        boxes, restored, _, verify = self.due_pair()
+        def append():
+            boxes['summit'].capture(3, self.export[3])
+        self.assertEqual(verify(append), {t:dict(batches=2,events=2) for t in boxes})
+        self.assertEqual(verify(lambda:None,1_199_999), {t:dict(batches=1,events=1) for t in boxes})
+        for box in restored.values():
+            self.assertFalse((box.box.folder/'1.claim').exists())
+            self.assertEqual(box.position[0],1)
+            self.assertFalse(box.pending)
+
+    def test_damaged_peer_tail_stops_both_before_authorization(self):
+        _, restored, _, verify = self.due_pair()
+        peer = restored['summit']
+        # A valid record from the other sender cannot attest this scope.
+        (peer.pins/'2.seal').write_bytes((self.pins/'2.seal').read_bytes())
+        with self.assertRaises((ValueError, InvalidSignature)):
+            verify(self.fail)
+        for box in restored.values():
+            self.assertEqual(box.position[0],1)
+            self.assertFalse((box.box.folder/'1.claim').exists())
+
+    def test_due_capture_replacement_during_ledger_review_blocks_release(self):
+        _, _, _, verify = self.due_pair()
+        def replace():
+            path = self.data/'2.batch'
+            temp = self.root/'same'
+            temp.write_bytes(path.read_bytes())
+            temp.chmod(0o600)
+            temp.replace(path)
+        with self.assertRaisesRegex(RuntimeError, 'capture changed'):
+            verify(replace)
+
+    def test_capture_exception_prevents_partial_restart(self):
+        from concurrent.futures import Future
+        _, _, staged, verify = self.due_pair()
+        slot = staged['summit'][2] = Future()
+        slot.set_exception(OSError('staging interrupted'))
+        with self.assertRaisesRegex(OSError,'staging interrupted'):
+            verify(self.fail)
+
     def test_replay_reads_local_files_during_review_but_waits_to_compare_ledgers(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event

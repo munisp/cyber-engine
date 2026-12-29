@@ -205,6 +205,13 @@ def capture_windows(boxes, exports, interval_us, clock):
 WITNESS = 'cyber-engine/inventory-witness/v1'
 
 
+def revision(path):
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 class WitnessedOutbox:
     """One sender, separate trusted pin directory and externally retained signing key.
 
@@ -353,6 +360,15 @@ class WitnessedOutbox:
         require(self.identities == self._identities())
         publish_capture(self.pins, self.key, self.pin, index, ref)
 
+    def backlog_revisions(self, stop):
+        """Compare unsent captures only. The signed restart boundary covers the prior files."""
+        first = self.position[0]
+        require(self.captures is not None and not self.pending and self.identities == self._identities())
+        require(type(stop) is int and first <= stop <= len(self.box.entries))
+        return tuple(revision(path) for i in range(first, stop)
+                     for path in (self.box.folder/f'{i}.batch', self.captures/f'{i}.pin',
+                                  self.pins/f'{i}.seal'))
+
     def restart_boundary(self):
         """Private, in-memory comparison for a planned stop with capture still running.
 
@@ -381,12 +397,6 @@ class WitnessedOutbox:
         seals = {f'{i}.seal' for i in range(len(self.box.entries))}
         require({p.name for p in self.pins.iterdir()} - seals ==
                 {f'{i}.pin' for i in range(self.sequence)})
-
-        def revision(path):
-            info = path.lstat()
-            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                    and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
-            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
         files = tuple(revision(path) for path in paths)
         require(self.identities == self._identities())

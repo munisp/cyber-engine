@@ -149,11 +149,11 @@ def check_capture(capture, pacing):
                            p95_due_to_disk_us=ages[189],peak_unconfirmed=depth,during_restart=counts))
 
 
-def check_release_windows(checks, pacing):
+def check_release_windows(checks, pacing, capture):
     """The two live checks must finish before the final review and resumption."""
     require(type(checks) is list and len(checks) == 2)
     for i, group in enumerate(checks):
-        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads'})
+        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads','verified_backlog'})
         exact(group['verified_reads'], dict(harbor=3, summit=3))
         live = group['live_us']
         require(type(live) is dict and set(live) == {'harbor','summit'})
@@ -166,6 +166,14 @@ def check_release_windows(checks, pacing):
                     and earliest <= pair[0] < pair[1] <= end)
         first, second = sorted(live.values())
         require(first[1] <= second[0] and second[1] <= review[0])
+        sent = (66, 133)[i]
+        stop = min(200, max(sent, 1 + review[0] // 600_000))
+        expected = {}
+        for tenant in ('harbor','summit'):
+            times = capture[tenant]['captured_us'][sent:stop]
+            require(all(at <= review[1] for at in times))
+            expected[tenant] = dict(batches=len(times), events=50*len(times))
+        exact(group['verified_backlog'], expected)
 
 
 def check_stream(report):
@@ -196,7 +204,6 @@ def check_stream(report):
     require(min(percentiles)<=latency<=max(percentiles) and (above>20)==(latency>600))
     pacing=stream.pop('pacing',None)
     check_pacing(pacing, duration, windows, latency)
-    check_release_windows(stream.pop('release_checks', None), pacing)
     imports = stream.pop('planned_imports_us', None)
     require(type(imports) is list and len(imports) == 2)
     exact(stream.pop('signed_handoffs', None), 2)
@@ -207,7 +214,9 @@ def check_stream(report):
         require(earliest <= start < ready <= pause)
         require(all(start <= row[first][0] for row in pacing['send_and_receipt_us'].values()))
         earliest = resumed
-    check_capture(stream.pop('capture',None),pacing)
+    capture = stream.pop('capture',None)
+    check_capture(capture,pacing)
+    check_release_windows(stream.pop('release_checks', None), pacing, capture)
     reads=stream.pop('loaded_metrics').copy()
     slowest=reads.pop('max_ms',None)
     require(type(slowest) is float and math.isfinite(slowest) and slowest>0)

@@ -327,3 +327,11 @@ python3 -m scripts.release verify "$ARCHIVE" --trusted-public-key "$PUBLISHER_PI
 ```
 
 Use private regular files outside the checkout. Distribute the trusted pin and digest through a separate trusted channel. The pinned check compares the signed archive against all reviewed tracked bytes, names and modes. The self-contained verification mode only checks integrity under the accompanying key. Neither mode establishes artifact licensing, publisher identity or authorization to deploy.
+
+## Inventory backlog at restart
+
+In `make stream`, capture continues while both inventory senders pause after batches 66 and 133. At the start of final review the supervisor fixes a cutoff on the same monotonic clock used for the 600 ms schedule. Include a batch due exactly at that instant. Wait up to 30 seconds per tenant for its last due capture. The single writer publishes completion in order.
+
+Before either sender resumes, read the unsent batches through that cutoff from both private stores. Check the producer manifest, scoped inventory fields, digest and signature of each capture. Compare file identities across the ledger and handoff review. Any disagreement stops both senders. Preserve the private evidence and investigate before retrying. Later captures may append while review runs. The normal reservation checks still run for each send.
+
+The per-tenant counts in `release_checks[].verified_backlog` describe work verified at each pause. They grant no delivery credit. A long pause can cause a future window to be checked twice. Use ledger receipts for delivered totals. The final review duration includes any wait for local capture and does not establish an availability target.

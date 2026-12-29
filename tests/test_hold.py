@@ -1415,6 +1415,9 @@ class PreflightTests(unittest.TestCase):
             key = ['release_checks', i]
             a, b = sorted(group['live_us'].values())
             changes.extend([
+                (key+['verified_backlog'], {}),
+                (key+['verified_backlog','harbor','events'], 1),
+                (key+['verified_backlog','summit','batches'], True),
                 (key+['verified_reads','harbor'], 2), (key+['verified_reads','summit'], 3.0),
                 (key+['live_us'], {'harbor':a}), (key+['live_us','harbor'], [True, a[1]]),
                 (key+['live_us'], {'harbor':a, 'summit':[a[1]-1, b[1]]}),
@@ -1452,8 +1455,10 @@ class PreflightTests(unittest.TestCase):
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
             release_checks=[dict(live_us=dict(harbor=[end-3,end-2],summit=[end-2,end-1]),
-                                 review_us=[end-1,end],verified_reads=dict(harbor=3,summit=3))
-                            for _,end in barriers],
+                                 review_us=[end-1,end],verified_reads=dict(harbor=3,summit=3),
+                                 verified_backlog={t:dict(batches=n,events=n*50) for t in tracks})
+                            for first,(_,end) in zip((66,133),barriers)
+                            for n in [max(0,min(200,(end-1)//600_000+1)-first)]],
             capture=capture_summary(stored,tracks,barriers))
 
     def test_preparation_belongs_to_the_prior_delivery_window(self):
@@ -1619,10 +1624,15 @@ class PreflightTests(unittest.TestCase):
                 dict(overdue=1, saved=1, drain_us=100_000, later_misses=0)])
 
     def test_restart_split_preserves_uncaptured_and_never_counts_the_next_window(self):
-        from scripts.preflight import check_stream
+        from scripts.preflight import check_capture, check_stream
         from scripts.stream import capture_summary
         baseline = json.loads(self.data['evidence/stream.json'])
         result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (45_000_000, 700_000))
+        check_stream(baseline | result)
+        # This review extends into the next window. All due captures are
+        # checked even though only 67 can be sent before the next pause.
+        self.assertEqual(result['release_checks'][0]['verified_backlog']['summit'],
+                         dict(batches=75, events=3750))
         times = {t:r['captured_us'] for t,r in result['capture'].items()}
         pauses = result['pacing']['restart_checks_us']
         # A capture on resumption counts as saved. The next occurs after resumption.
@@ -1631,7 +1641,11 @@ class PreflightTests(unittest.TestCase):
             times['harbor'][i] = max(times['harbor'][i], times['harbor'][i-1]+1)
         times['summit'][132:] = [max(pauses[0][1]+100+i*10,(132+i)*600_000) for i in range(68)]
         result['capture'] = capture_summary(times, result['pacing']['send_and_receipt_us'], pauses)
-        check_stream(baseline | result)
+        # The capture summary remains valid, but cannot support a claim
+        # that both senders verified all due files before resumption.
+        check_capture(result['capture'], result['pacing'])
+        with self.assertRaises(ValueError):
+            check_stream(baseline | result)
         for tenant, saved in [('harbor',67),('summit',66)]:
             self.assertEqual(result['capture'][tenant]['resume_windows'][0],
                              dict(overdue=67, saved=saved, drain_us=6_700_000, later_misses=0))

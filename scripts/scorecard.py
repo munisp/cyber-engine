@@ -307,14 +307,15 @@ Both planned stops completed application shutdown. The second pause includes two
         html_out += f"<td>{sum(phase.values())/1000:.2f}</td></tr>"
     html_out += "</tbody></table>"
     html_out += """<h3>Live checks before delivery resumes</h3>
-<p>The supervisor checked one tenant at a time. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. Times below are part of validation.</p>
-<table><thead><tr><th>After batch</th><th>First tenant</th><th>Harbor (ms)</th><th>Summit (ms)</th><th>Final review (ms)</th><th>Verified reads</th></tr></thead><tbody>"""
+<p>The supervisor checked one tenant at a time. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. For each tenant, the supervisor also verified the signed batches due but unsent at the start of final review. These checks did not issue delivery receipts. Times below are part of validation.</p>
+<table><thead><tr><th>After batch</th><th>First tenant</th><th>Harbor (ms)</th><th>Summit (ms)</th><th>Final review (ms)</th><th>Verified reads</th><th>Unsent batches checked per tenant</th></tr></thead><tbody>"""
     for batch, group in zip((66,133), stream['release_checks'], strict=True):
         live = group['live_us']
         html_out += f"<tr><td>{batch}</td><td>{escape(min(live,key=live.get))}</td>"
         for start, end in (live['harbor'], live['summit'], group['review_us']):
             html_out += f"<td>{(end-start)/1000:.2f}</td>"
-        html_out += f"<td>{sum(group['verified_reads'].values())}</td></tr>"
+        html_out += f"<td>{sum(group['verified_reads'].values())}</td>"
+        html_out += f"<td>{group['verified_backlog']['harbor']['batches']}</td></tr>"
     html_out += "</tbody></table>"
     html_out += """<h3>Sender checks during startup</h3>
 <p>Local file replay began after signing. On renewal it could overlap the reviewer refusal check. Ledger comparisons waited for review. Workers took turns replaying files and comparing ledgers. Each worker checked the original files again on entering its ledger turn. Queue time excludes the wait for checkpoint review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. Normal delivery remained concurrent. These durations do not measure time saved.</p>

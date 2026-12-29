@@ -221,12 +221,16 @@ test_stored_content_must_reproduce_signed_batch_boundary (tests.test_event_revie
 test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
 test_all_three_unsent_files_lost_cannot_be_refilled (tests.test_event_spool.CaptureRecovery.test_all_three_unsent_files_lost_cannot_be_refilled) ... ok
 test_both_tenant_checks_run_and_drain_before_failure_returns (tests.test_event_spool.CaptureRecovery.test_both_tenant_checks_run_and_drain_before_failure_returns) ... ok
+test_capture_exception_prevents_partial_restart (tests.test_event_spool.CaptureRecovery.test_capture_exception_prevents_partial_restart) ... ok
 test_capture_pins_cannot_be_downgraded_reordered_or_made_public (tests.test_event_spool.CaptureRecovery.test_capture_pins_cannot_be_downgraded_reordered_or_made_public) ... ok
 test_capture_signature_files_are_excluded_from_release (tests.test_event_spool.CaptureRecovery.test_capture_signature_files_are_excluded_from_release) ... ok
 test_changed_payload_after_intent_is_not_claimed_even_with_matching_pin (tests.test_event_spool.CaptureRecovery.test_changed_payload_after_intent_is_not_claimed_even_with_matching_pin) ... ok
 test_checks_the_whole_source_before_appending_even_one_batch (tests.test_event_spool.CaptureRecovery.test_checks_the_whole_source_before_appending_even_one_batch) ... ok
 test_confirmed_seal_is_required_on_delivery_restart (tests.test_event_spool.CaptureRecovery.test_confirmed_seal_is_required_on_delivery_restart) ... ok
+test_damaged_peer_tail_stops_both_before_authorization (tests.test_event_spool.CaptureRecovery.test_damaged_peer_tail_stops_both_before_authorization) ... ok
 test_directory_replacement_or_permission_change_blocks_further_writes (tests.test_event_spool.CaptureRecovery.test_directory_replacement_or_permission_change_blocks_further_writes) ... ok
+test_due_capture_replacement_during_ledger_review_blocks_release (tests.test_event_spool.CaptureRecovery.test_due_capture_replacement_during_ledger_review_blocks_release) ... ok
+test_due_captures_verified_without_claiming_or_blocking_later_append (tests.test_event_spool.CaptureRecovery.test_due_captures_verified_without_claiming_or_blocking_later_append) ... ok
 test_file_replacement_during_review_blocks_ledger_and_delivery (tests.test_event_spool.CaptureRecovery.test_file_replacement_during_review_blocks_ledger_and_delivery) ... ok
 test_interrupted_pin_publication_and_unexpected_files_stop_recovery (tests.test_event_spool.CaptureRecovery.test_interrupted_pin_publication_and_unexpected_files_stop_recovery) ... ok
 test_interrupted_signature_publication_prevents_resume (tests.test_event_spool.CaptureRecovery.test_interrupted_signature_publication_prevents_resume) ... ok
@@ -976,6 +980,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 976 tests in 343.840s
+Ran 980 tests in 302.618s
 
 OK

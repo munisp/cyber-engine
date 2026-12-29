@@ -220,8 +220,40 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
                                overlap_us=max(0, min(ready, replayed)-max(launch, start))
                                           + max(0, min(ready, finish)-joining))
     if confirm is not None:
-        confirm(observed)
+        confirm(observed, restored)
     return restored, checked, ready, timings
+
+
+def review_backlog(boxes, staged, observed, first, cutoff, review):
+    """Check both due queues before resuming either sender. Never reserve or acknowledge."""
+    require(set(boxes) == set(staged) == set(observed) == set(TENANTS), 'incomplete capture review')
+    require(type(first) is int and type(cutoff) is int and cutoff >= 0 and 0 <= first <= ROUNDS,
+            'invalid capture window')
+    stop = min(ROUNDS, max(first, 1 + cutoff // (INTERVAL_MS * 1000)))
+    # Freeze the due range, not the producers. Later captures may safely append.
+    for t in TENANTS:
+        box = boxes[t]
+        require(box.tenant == t and box.position[0] == first and box.captures is not None
+                and box.box.seals is not None and len(staged[t]) >= stop, 'wrong capture source')
+        if stop > first:
+            # The single writer sets futures in order. Propagate producer errors.
+            staged[t][stop-1].result(timeout=30)
+
+    def revisions():
+        return {t: b.backlog_revisions(stop) for t,b in boxes.items()}
+
+    before = revisions()
+    checked = {}
+    for t in TENANTS:
+        box = boxes[t]
+        events = 0
+        for i in range(first, stop):
+            events += len(box.box.read(i, captures=box.captures))
+        checked[t] = dict(batches=stop-first, events=events)
+    review()
+    require(pause_senders(boxes, first) == observed and revisions() == before,
+            'capture changed during review')
+    return checked
 
 
 def pacing_summary(samples, pauses, elapsed, phases, replays):
@@ -890,12 +922,18 @@ def exercise(lab):
                             reads[t].append((sample[1], sample[2]))
                         windows[t] = [start, clock()]
 
-                def authorize(observed):
+                def authorize(observed, restored):
                     start = clock()
-                    verified_reads = {t: verify_restart_reads(config, t, tails[t], reads[t])
-                                      for t in TENANTS}
-                    confirm(observed)
+                    verified_reads = {}
+
+                    def check_ledgers():
+                        for t in TENANTS:
+                            verified_reads[t] = verify_restart_reads(config, t, tails[t], reads[t])
+                        confirm(observed)
+
+                    backlog = review_backlog(restored, staged, observed, n, start, check_ledgers)
                     release_checks.append(dict(live_us=windows, verified_reads=verified_reads,
+                                               verified_backlog=backlog,
                                                review_us=[start, clock()]))
 
                 def activate():
