@@ -196,11 +196,14 @@ def check_stream(report):
         row['review'].update(planned_batches=4, captured_not_attempted=1,
                              unverified_batches=1, witness_tip_matched=True)
     exact(stream.pop('partial_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
+    def prefix(batches):
+        return {t:dict(receipts=batches, events=batches*50, live_tail=True) for t in ('harbor','summit')}
+
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
                          guarded_restarts=[
-                             dict(shutdown='lifespan_complete',checkpoint_tenants=2,stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
-                             dict(shutdown='lifespan_complete',checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,continuity=advanced)],
+                             dict(matched_prefix=prefix(66),shutdown='lifespan_complete',checkpoint_tenants=2,stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
+                             dict(matched_prefix=prefix(133),shutdown='lifespan_complete',checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,continuity=advanced)],
                          clean_restarts=2,restart_rows_per_tenant=[3300,6650],restart_ledger_checks=4,
                          rejected_mixed_batches=4,tenant_denials=2)
     require(json.dumps(stream,sort_keys=True)==json.dumps(expected_stream,sort_keys=True))

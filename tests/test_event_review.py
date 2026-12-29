@@ -48,6 +48,59 @@ class CollectorReview(unittest.TestCase):
                     checkpoint=digest(self.receipt))
         return reconcile(self.cfg, **(args | overrides))
 
+    def restart_inputs(self):
+        from scripts.anchor import save
+        path = self.root/'restart.receipt'
+        path.unlink(missing_ok=True)
+        pin = save(path, self.receipt)
+        proof = ('harbor', self.auditor.public_key(), path, pin)
+        return proof, self.packet['body']['entries'], self.tags
+
+    def test_first_live_audit_read_matches_exact_sender_cut(self):
+        from scripts.stream import match_prefix, match_live_tail
+        point = match_prefix(self.cfg, 'harbor', *self.restart_inputs())
+        self.assertEqual(point['tag'], self.tags[-1])
+        response = self.request('custodian', 'audit?offset='+str(point['seq']-1))
+        match_live_tail(point, response)
+
+    def test_newer_valid_ledger_requires_another_checkpoint(self):
+        from scripts.stream import match_prefix
+        inputs = self.restart_inputs()
+        self.request('analyst', 'metrics')
+        with self.assertRaises(RuntimeError):
+            match_prefix(self.cfg, 'harbor', *inputs)
+
+    def test_sender_and_checkpoint_must_share_every_receipt(self):
+        from scripts.stream import match_prefix
+        proof, entries, tags = self.restart_inputs()
+        for records, receipts in ((entries[::-1], tags), (entries[1:], tags[1:]),
+                                  (entries, [tags[1], tags[1]]), (entries, tags[::-1]),
+                                  (entries, tags[1:])):
+            with self.subTest(receipts=receipts), self.assertRaises(RuntimeError):
+                match_prefix(self.cfg, 'harbor', proof, records, receipts)
+
+    def test_peer_or_unpinned_checkpoint_cannot_resume_sender(self):
+        from scripts.stream import match_prefix
+        proof, entries, tags = self.restart_inputs()
+        for wrong in [('summit', *proof[1:]), (*proof[:3], digest('another'))]:
+            with self.assertRaises(RuntimeError):
+                match_prefix(self.cfg, 'harbor', wrong, entries, tags)
+        with self.assertRaises(RuntimeError):
+            match_prefix(self.cfg, 'summit', proof, entries, tags)
+
+    def test_checkpoint_read_rejects_ambiguous_or_substituted_tail(self):
+        from scripts.stream import match_prefix, match_live_tail
+        point = match_prefix(self.cfg, 'harbor', *self.restart_inputs())
+        page = self.request('custodian', 'audit?offset='+str(point['seq']-1))
+        rows = page['audit']
+        for value in [[], rows*2, *[[rows[0] | {k:v}] for k,v in
+                [('seq', float(point['seq'])), ('seq', 1), ('actor', 'summit-inventory'),
+                 ('verb', 'ingest'), ('ref', digest('other')), ('tag', self.tags[0])]]]:
+            with self.assertRaises(RuntimeError):
+                match_live_tail(point, page | dict(audit=value))
+        with self.assertRaises(RuntimeError):
+            match_live_tail(point, page | dict(head=self.tags[0]))
+
     def test_exact_history_is_read_only_and_bound_to_origin(self):
         self.assertEqual(self.review(), dict(matched_batches=2, matched_events=3,
                                             release='held', customer_acceptance='pending'))

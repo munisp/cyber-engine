@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from scripts.signed_intake import deliver
 from scripts.anchor import save, seal
 from cyberengine.collect import submit_batch
-from scripts.event_review import manifest, reconcile, record_tag
+from scripts.event_review import manifest, reconcile, record_tag, read_tags
 from scripts.inventory_review import review as review_inventory
 from cyberengine.relay import read_file
 from legacy.defense import unique_keys
@@ -93,6 +93,40 @@ def pause_senders(boxes, first):
     return {t: boxes[t].restart_boundary() for t in TENANTS}
 
 
+def match_prefix(cfg, tenant, proof, entries, tags):
+    """Join the reopened sender to the same ledger the guarded API must serve.
+
+    The supervisor retained the checkpoint digest and the sender boundary.
+    The API separately verifies signatures and policy at guarded startup.
+    This drill has one inventory writer and no other traffic at the cut.
+    """
+    name, _, path, pin = proof
+    doc = json.loads(read_file(path, 4096), object_pairs_hook=unique_keys)
+    require(name == tenant and digest(doc) == pin and doc['body']['tenant'] == tenant,
+            'different checkpoint')
+    seq, head = doc['body']['seq'], doc['body']['head']
+    require(type(seq) is int and seq > 0 and 0 < len(tags) == len(entries)
+            and tags[-1] == head, 'sender did not stop at checkpoint')
+    actor = tenant + '-inventory'
+    with txn(cfg, tenant, False) as db:
+        db.execute('PRAGMA query_only=ON')
+        require(verify(db, cfg, tenant) == head, 'ledger changed after shutdown')
+        rows = db.execute("SELECT seq,ref,tag FROM audit WHERE actor=? AND verb='events' ORDER BY seq",
+                          (actor,)).fetchall()
+        require(len(rows) == len(tags) and rows[-1]['seq'] == seq, 'wrong receipt count or position')
+        for row, (_, ref), tag in zip(rows, entries, tags, strict=True):
+            require(row['ref'] == ref and row['tag'] == tag, 'different inventory receipt')
+    return dict(seq=seq, actor=actor, verb='events', ref=entries[-1][1], tag=head)
+
+
+def match_live_tail(expected, data):
+    """The first audited request after startup must see only the pinned final row."""
+    rows = data['audit']
+    require(data['head'] == expected['tag'] and type(rows) is list and len(rows) == 1
+            and type(rows[0].get('seq')) is int
+            and all(rows[0].get(k) == v for k,v in expected.items()), 'different live receipt')
+
+
 def restart_senders(pool, expected, first, reopen, start_api, check_api, clock):
     """Overlap local replay with guarded startup. No publishing in this phase."""
     require(set(expected) == set(TENANTS), 'incomplete restart boundary')
@@ -112,8 +146,12 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock):
     finally:
         wait(jobs.values())
     results = {t: job.result() for t,job in jobs.items()}
-    for tenant in TENANTS:
-        check_api(tenant)
+    # Always drain both checks, even if one raises. No worker may be
+    # using the shared client when the supervisor shuts down the API.
+    checks = [pool.submit(check_api, t) for t in TENANTS]
+    wait(checks)
+    for check in checks:
+        check.result()
     restored, timings = {}, {}
     for tenant, (box, start, finish) in results.items():
         # A successful replay may have finished before the server started.
@@ -634,18 +672,30 @@ def exercise(lab):
                 # after the deliberate reviewer refusal has restored the file.
                 config = load(lab.path)
 
+                proofs = {proof[0]: proof for proof in previous}
+                tails, matches = {}, {}
+
+                def restore(t):
+                    box = reopen(t, config=config)
+                    tags = read_tags([box.box.folder/f'{i}.tag' for i in range(n)])
+                    tails[t] = match_prefix(config, t, proofs[t], box.box.entries[:n], tags)
+                    matches[t] = dict(receipts=len(tags), events=sum(row[0] for row in box.box.entries[:n]))
+                    return box
+
                 def validate(t):
+                    tail = tails[t]
+                    match_live_tail(tail, call(t,'custodian','audit?offset='+str(tail['seq']-1)))
+                    matches[t]['live_tail'] = True
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
-                    require(call(t,'custodian','audit')['head'],'audit after restart')
                     invalid = [batch(t,-1)[0],batch(t,0)[0]]
                     call(t,'inventory','events',dict(events=invalid),409)
                     require(call(t,'analyst','metrics')['events']==n*SIZE,'partial insert')
 
                 boxes, checked, ready, replay = restart_senders(
-                    pool, boundary, n, lambda t: reopen(t, config=config),
+                    pool, boundary, n, restore,
                     lambda: lab.engine(previous), validate, clock)
                 replays.append(replay)
-                guarded.append(dict(shutdown=shutdown, checkpoint_tenants=checked, stale_exit=stale_exit,
+                guarded.append(dict(matched_prefix=matches, shutdown=shutdown, checkpoint_tenants=checked, stale_exit=stale_exit,
                                     reviewer_exit=reviewer_exit, continuity=continuity))
                 for t in TENANTS:
                     verified[t].append(boxes[t].sequence)

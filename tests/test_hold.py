@@ -1321,6 +1321,18 @@ class PreflightTests(unittest.TestCase):
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             capture=capture_summary(stored,tracks,barriers))
 
+    def test_resealed_restart_needs_both_exact_ledger_prefixes(self):
+        changes = []
+        for i in range(2):
+            path = ['guarded_restarts', i, 'matched_prefix']
+            changes.append((path, {}))
+            for t in ('harbor','summit'):
+                row = path+[t]
+                changes.extend([(row+['receipts'], (133,66)[i]),
+                                (row+['events'], (3300.0,6650.0)[i]),
+                                (row+['live_tail'], 1), (row+['live_tail'], False)])
+        self.assert_evidence_rejected('stream',changes)
+
     def test_resealed_timing_cannot_invent_parallel_recovery(self):
         path = ['pacing','sender_replay']
         changes = [(path, []), (path+[1], {})]

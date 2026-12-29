@@ -388,6 +388,25 @@ class CaptureRecovery(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool, self.assertRaises(ValueError):
             restart_senders(pool, pause_senders(boxes, 1), 1, reopen, lambda:2, validate, monotonic_ns)
 
+    def test_both_tenant_checks_run_and_drain_before_failure_returns(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from scripts.stream import pause_senders, restart_senders
+        from threading import Barrier, Event
+        from time import monotonic_ns
+        boxes, reopen = self.paired_senders()
+        gate, finished = Barrier(2), Event()
+
+        def validate(t):
+            gate.wait(3)
+            if t == 'harbor':
+                raise RuntimeError('receipt mismatch')
+            finished.set()
+
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(RuntimeError, 'receipt mismatch'):
+                restart_senders(pool, pause_senders(boxes, 1), 1, reopen, lambda:2, validate, monotonic_ns)
+            self.assertTrue(finished.is_set())
+
     def test_startup_and_replay_must_both_finish_before_validation(self):
         from concurrent.futures import ThreadPoolExecutor
         from scripts.stream import pause_senders, restart_senders
@@ -410,7 +429,7 @@ class CaptureRecovery(unittest.TestCase):
                                                         start, validated.append, monotonic_ns)
             self.assertEqual(set(result), set(boxes))
             self.assertEqual(checked, 2)
-            self.assertEqual(validated, ['harbor','summit'])
+            self.assertCountEqual(validated, ['harbor','summit'])
             self.assertEqual([row['records'] for row in timing.values()], [3,3])
             with self.assertRaises(RuntimeError):
                 restart_senders(pool, pause_senders(boxes, 1), 1, reopen, lambda:1, validated.append, monotonic_ns)
