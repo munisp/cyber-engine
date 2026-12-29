@@ -143,7 +143,7 @@ class CollectorReview(unittest.TestCase):
                     self.assertEqual((blocked.returncode,blocked.stdout),(2,b''))
                     self.assertNotIn(folder.encode(),blocked.stderr)
 
-    def stopped_sender(self, confirmed=2):
+    def stopped_sender(self, confirmed=2, *, open_claim=False):
         from scripts.event_spool import WitnessedOutbox
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
@@ -163,10 +163,65 @@ class CollectorReview(unittest.TestCase):
         for i in range(confirmed):
             box.reserve(i)
             box.record(i, self.tags[i])
+        if open_claim:
+            box.reserve(confirmed)
         return dict(cfg=self.cfg, tenant='harbor', sender=sender, receipt=self.receipt,
                     auditor=self.auditor.public_key(), checkpoint=digest(self.receipt),
                     paths=paths, witness=witness.public_key(), captures=captures,
-                    stopped_after=confirmed, witness_tip=box.tip)
+                    stopped_after=None if open_claim else confirmed, witness_tip=box.tip,
+                    interrupted_at=confirmed+1 if open_claim else None)
+
+    def test_partial_intent_distinguishes_commit_from_receipt(self):
+        from scripts.inventory_review import review
+        for confirmed,status in [(1,'committed'),(2,'absent_at_checkpoint')]:
+            params = self.stopped_sender(confirmed, open_claim=True)
+            with self.subTest(confirmed=confirmed):
+                result = review(**params)
+                self.assertEqual(result['interrupted_at'], confirmed + 1)
+                self.assertEqual(result['committed_batches'], 2)
+                self.assertEqual(result['matched_receipts'], confirmed)
+                self.assertEqual(result['captured_not_attempted'], 2-confirmed)
+                self.assertEqual(result['unverified_batches'], 1)
+                self.assertEqual(result['receipt_status'], 'unknown')
+                self.assertEqual(result['ledger_status'], status)
+                self.assertTrue(result['witness_tip_matched'])
+                self.assertFalse(result['resume_authorized'])
+                self.assertFalse((params['paths'][0]/f'{confirmed}.tag').exists())
+
+    def test_partial_intent_requires_exact_tip_and_no_later_commit(self):
+        from scripts.inventory_review import review
+        params = self.stopped_sender(1, open_claim=True)
+        old_tip = (params['paths'][2]/'2.pin').read_text()
+        for changes in [dict(witness_tip=old_tip), dict(witness_tip=None),
+                        dict(witness_tip='a'*64), dict(captures=None),
+                        dict(interrupted_at=True), dict(interrupted_at=1),
+                        dict(interrupted_at=None), dict(stopped_after=1)]:
+            with self.subTest(changes=changes), self.assertRaises((ValueError,OSError)):
+                review(**(params | changes))
+        # The first intent cannot explain both commits in this tenant's ledger.
+        with self.assertRaises(ValueError):
+            review(**self.stopped_sender(0, open_claim=True))
+
+    def test_partial_intent_cannot_infer_captures_from_surviving_files(self):
+        from scripts.inventory_review import review
+        params = self.stopped_sender(1, open_claim=True)
+        data, _, pins = params['paths']
+        for path in (data/'2.batch', pins/'2.seal', params['captures']/'2.pin'):
+            path.unlink()
+        with self.assertRaises(ValueError):
+            review(**params)
+
+    def test_partial_intent_rechecks_claim_after_ledger_comparison(self):
+        from scripts.inventory_review import review
+        params = self.stopped_sender(1, open_claim=True)
+        def change(*args, **kwargs):
+            result = reconcile(*args, **kwargs)
+            (params['paths'][0]/'1.claim').write_bytes(b'0'*64)
+            return result
+        with patch('scripts.inventory_review.reconcile', side_effect=change) as check:
+            with self.assertRaises(ValueError):
+                review(**params)
+            check.assert_called_once()
 
     def test_stopped_export_preserves_files_and_reports_only_proven_counts(self):
         from scripts.inventory_review import review
@@ -240,7 +295,12 @@ class CollectorReview(unittest.TestCase):
             review(**params)
 
     def test_partial_capture_cli_never_returns_success_or_exposes_a_private_pin(self):
-        params = self.stopped_sender()
+        self.partial_cli(self.stopped_sender(), '--stopped-after')
+
+    def test_partial_intent_cli_leaves_receipt_unknown(self):
+        self.partial_cli(self.stopped_sender(1, open_claim=True), '--interrupted-at')
+
+    def partial_cli(self, params, mode):
         root = params['captures'].parent
         files = [root/name for name in ('producer', 'checkpoint', 'auditor', 'witness')]
         path, producer, pin = params['sender']
@@ -251,7 +311,7 @@ class CollectorReview(unittest.TestCase):
             file.chmod(0o600)
         args = [sys.executable, '-m', 'scripts.inventory_review', self.path, 'harbor', path,
                 *files[:3], *params['paths'], files[3], '--capture-pins', params['captures'],
-                '--expected', pin, '--checkpoint', params['checkpoint'], '--stopped-after', '2']
+                '--expected', pin, '--checkpoint', params['checkpoint'], mode, '2']
         for extra, code in [([],2), (['--witness-tip','f'*64],2),
                             (['--witness-tip',params['witness_tip']],3)]:
             proc = subprocess.run(args+extra, capture_output=True, timeout=25)
@@ -259,6 +319,8 @@ class CollectorReview(unittest.TestCase):
             for value in (str(root), pin, params['witness_tip']):
                 self.assertNotIn(value.encode(), proc.stderr + proc.stdout)
             if code == 3:
+                if mode == '--interrupted-at':
+                    self.assertEqual(json.loads(proc.stdout)['receipt_status'], 'unknown')
                 self.assertTrue(json.loads(proc.stdout)['review_required'])
                 self.assertFalse(json.loads(proc.stdout)['resume_authorized'])
             else:

@@ -142,7 +142,7 @@ def state_paths(root, tenant, *, create=False):
     return paths
 
 
-def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witness, batches, stage):
+def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witness, batches, stage, partial):
     """Stop a disposable sender without saving a second acknowledgement."""
     def before(request):
         if stage == 'before_send':
@@ -168,14 +168,21 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
             record_tag(paths[0].parent/(tenant+'.receipt.pin'), box.tip)
             os._exit(72)
         require(box.position[0] == 1, 'wrong recovered position')
-        require(box.resume_capture(batches) == 2, 'wrong captured prefix')
+        if partial:
+            # Resume the producer for one more batch only, leaving one unverified.
+            box.capture(2, batches[2])
+        else:
+            require(box.resume_capture(batches) == 2, 'wrong captured prefix')
         require(box.position[0] == 1, 'capture changed the acknowledged prefix')
         client.event_hooks = {'request': [before], 'response': [after]}
-        submit_batch(client, url, token, box.reserve(1))
+        pending = box.reserve(1)
+        if partial:
+            record_tag(paths[0].parent/(tenant+'.intent.pin'), box.tip)
+        submit_batch(client, url, token, pending)
         raise RuntimeError('sender did not stop at the requested boundary')
 
 
-def review_saved_prefix(cfg, tenant, sender, paths, witness, captures):
+def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned):
     """Verify the stopped sender against a quarantined copy before any refill."""
     from cyberengine.stage import write_private
     from cyberengine.store import key
@@ -195,12 +202,12 @@ def review_saved_prefix(cfg, tenant, sender, paths, witness, captures):
         report = review_inventory(cfg | dict(_root=root), tenant, sender, point, auditor.public_key(),
                                   digest(point), paths, witness, captures=captures,
                                   stopped_after=1, witness_tip=tip)
-        require(report['captured_without_receipt'] == 1 and report['unverified_batches'] == 1
+        require(report['captured_without_receipt'] == 1 and report['unverified_batches'] == planned-2
                 and report['review_required'] and not report['resume_authorized'], 'wrong prefix review')
         return report
 
 
-def interruption_drill(lab):
+def interruption_drill(lab, *, partial=False):
     """Separate small histories so partial delivery never counts toward paced throughput."""
     import multiprocessing
     import shutil
@@ -210,6 +217,8 @@ def interruption_drill(lab):
     preserved = {}
     floors = {}
     prefixes = {}
+    planned = 4 if partial else 3
+    intent_tips = {}
 
     def identity(path):
         meta = path.lstat()
@@ -218,7 +227,7 @@ def interruption_drill(lab):
     stages = {'harbor': ('after_headers', 74, 2), 'summit': ('before_send', 73, 1)}
     for tenant, (stage, code, _) in stages.items():
         batches = [dict(events=[dict(schema_version='1.0', uid=digest([tenant, n]),
-                                     asset='app', at=now(), kind='inventory')]) for n in range(3)]
+                                     asset='app', at=now(), kind='inventory')]) for n in range(planned)]
         sender = prepare(lab, tenant, batches)
         token = issue(lab.path, tenant, 'inventory')
         paths = state_paths(lab.root,tenant,create=True)
@@ -233,7 +242,7 @@ def interruption_drill(lab):
         args = (lab.api,lab.ca,tenant,token,paths,lab.path,source,sender[2],witness.private_bytes_raw(),batches)
         saved = {}
         for stop, expected in [('after_receipt',72),(stage,code)]:
-            child = ctx.Process(target=interrupted_sender, args=(*args,stop))
+            child = ctx.Process(target=interrupted_sender, args=(*args,stop,partial))
             child.start()
             try:
                 child.join(30)
@@ -251,7 +260,7 @@ def interruption_drill(lab):
                 seals = set(paths[2].glob('*.seal'))
                 require(seals == {paths[2]/'0.seal', paths[2]/'1.seal'}, 'wrong signed prefix')
                 saved = {path: identity(path) for path in stored | retained | seals}
-                prefixes[tenant] = review_saved_prefix(cfg, tenant, sender, paths, witness.public_key(), captures)
+                prefixes[tenant] = review_saved_prefix(cfg, tenant, sender, paths, witness.public_key(), captures, planned)
                 # Exercise loss on a stopped copy without touching the original evidence.
                 with tempfile.TemporaryDirectory() as scratch:
                     copies = [shutil.copytree(p, Path(scratch)/p.name) for p in (*paths, captures)]
@@ -289,6 +298,8 @@ def interruption_drill(lab):
             require(read_file(folder/'1.claim',64) and not (folder/'1.tag').exists(),'wrong reservation')
         else:
             raise RuntimeError('ambiguous inventory batch reopened')
+        if partial:
+            intent_tips[tenant] = read_file(lab.root/(tenant+'.intent.pin'), 64).decode('ascii')
         prepared[tenant] = sender, witness.public_key(), token, code
         reply = lab.client.post(f'{lab.api}/v1/{tenant}/logout', json={},
                                 headers={'Authorization': 'Bearer ' + token})
@@ -312,7 +323,12 @@ def interruption_drill(lab):
             raise RuntimeError('partial sequence reported complete')
         review = review_inventory(cfg, tenant, sender, point, auditor.public_key(), digest(point),
                                   state_paths(lab.root, tenant), witness_public, interrupted_at=2,
-                                  captures=lab.root/(tenant+'.captures'))
+                                  captures=lab.root/(tenant+'.captures'),
+                                  witness_tip=intent_tips.get(tenant))
+        if partial:
+            require(review['captured_not_attempted'] == 1 and review['unverified_batches'] == 1
+                    and review['witness_tip_matched'] and review['receipt_status'] == 'unknown',
+                    'ambiguous partial capture was miscounted')
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
         outcomes[tenant] = dict(sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
@@ -638,10 +654,11 @@ if __name__=='__main__':
             result = exercise(lab)
         finally:
             lab.close()
-    with tempfile.TemporaryDirectory() as d:
-        lab = Lab(Path(d))
-        try:
-            result['interrupted_senders'] = interruption_drill(lab)
-        finally:
-            lab.close()
+    for name, partial in [('interrupted_senders', False), ('partial_senders', True)]:
+        with tempfile.TemporaryDirectory() as d:
+            lab = Lab(Path(d))
+            try:
+                result[name] = interruption_drill(lab, partial=partial)
+            finally:
+                lab.close()
     print(json.dumps(result,sort_keys=True,indent=2))

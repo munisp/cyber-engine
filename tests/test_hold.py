@@ -700,6 +700,9 @@ class PreflightTests(unittest.TestCase):
         for service in ('wazuh','opencti','misp','velero'):
             for field,value in [('replaced_while_pending',[]),('replaced_while_pending',['packet']),
                                 ('replaced_while_pending',['signature','signature']),
+                                ('replaced_while_pending',['signature','scope']),
+                                ('replaced_while_pending',['signature','scope','packet','pin']),
+                                ('replaced_while_pending',['signature','scope','packet','pin','pin']),
                                 ('replaced_while_pending',['signature']),('scope_denials',['missing']),
                                 ('scope_denials',['missing','missing']),
                                 ('journal_rejections',[]),('journal_rejections',['lost_reservation']),
@@ -1172,6 +1175,18 @@ class PreflightTests(unittest.TestCase):
                             ('verified_capture_seals',3),('verified_witness_records',3.0),
                             ('resume_authorized',True),('review_required',False)]:
                 changes.append((path+[key],bad))
+        self.assert_evidence_rejected('stream',changes)
+
+    def test_partial_send_requires_open_receipt_and_exact_capture_boundary(self):
+        changes = []
+        for tenant in ('harbor','summit'):
+            path = ['partial_senders','tenants',tenant]
+            changes.append((path+['prefix_review','unverified_batches'], 1))
+            for key,value in [('captured_not_attempted',2), ('unverified_batches',0),
+                              ('witness_tip_matched',1), ('receipt_status','confirmed'),
+                              ('planned_batches',3), ('resume_authorized',True),
+                              ('ledger_status','committed' if tenant=='summit' else 'absent_at_checkpoint')]:
+                changes.append((path+['review',key],value))
         self.assert_evidence_rejected('stream',changes)
 
     def test_interrupted_senders_cannot_be_promoted_to_complete_deliveries(self):

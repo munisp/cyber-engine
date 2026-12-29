@@ -181,6 +181,11 @@ test_lost_last_reply_never_issues_a_receipt_or_permission (tests.test_event_revi
 test_malformed_confirmation_requests_leave_sender_history_unchanged (tests.test_event_review.CollectorReview.test_malformed_confirmation_requests_leave_sender_history_unchanged) ... ok
 test_partial_capture_cli_never_returns_success_or_exposes_a_private_pin (tests.test_event_review.CollectorReview.test_partial_capture_cli_never_returns_success_or_exposes_a_private_pin) ... ok
 test_partial_capture_requires_its_exact_mode_and_retained_witness_tip (tests.test_event_review.CollectorReview.test_partial_capture_requires_its_exact_mode_and_retained_witness_tip) ... ok
+test_partial_intent_cannot_infer_captures_from_surviving_files (tests.test_event_review.CollectorReview.test_partial_intent_cannot_infer_captures_from_surviving_files) ... ok
+test_partial_intent_cli_leaves_receipt_unknown (tests.test_event_review.CollectorReview.test_partial_intent_cli_leaves_receipt_unknown) ... ok
+test_partial_intent_distinguishes_commit_from_receipt (tests.test_event_review.CollectorReview.test_partial_intent_distinguishes_commit_from_receipt) ... ok
+test_partial_intent_rechecks_claim_after_ledger_comparison (tests.test_event_review.CollectorReview.test_partial_intent_rechecks_claim_after_ledger_comparison) ... ok
+test_partial_intent_requires_exact_tip_and_no_later_commit (tests.test_event_review.CollectorReview.test_partial_intent_requires_exact_tip_and_no_later_commit) ... ok
 test_planned_tail_without_commit_stays_under_review (tests.test_event_review.CollectorReview.test_planned_tail_without_commit_stays_under_review) ... ok
 test_private_receipts_are_exclusive_and_bounded (tests.test_event_review.CollectorReview.test_private_receipts_are_exclusive_and_bounded) ... ok
 test_public_witness_review_matches_acknowledged_and_unresolved_batches (tests.test_event_review.CollectorReview.test_public_witness_review_matches_acknowledged_and_unresolved_batches) ... ok
@@ -352,6 +357,7 @@ test_opencti_requires_both_application_roles_to_retire (tests.test_hold.Prefligh
 test_opencti_scope_requires_both_index_fences_and_retirement_after_restart (tests.test_hold.PreflightTests.test_opencti_scope_requires_both_index_fences_and_retirement_after_restart) ... ok
 test_paired_restore_cannot_hide_missing_evidence_or_grant_authority (tests.test_hold.PreflightTests.test_paired_restore_cannot_hide_missing_evidence_or_grant_authority) ... ok
 test_partial_report_arrival_requires_distinct_gaps_and_open_reviews (tests.test_hold.PreflightTests.test_partial_report_arrival_requires_distinct_gaps_and_open_reviews) ... ok
+test_partial_send_requires_open_receipt_and_exact_capture_boundary (tests.test_hold.PreflightTests.test_partial_send_requires_open_receipt_and_exact_capture_boundary) ... ok
 test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
 test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api (tests.test_hold.PreflightTests.test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
@@ -850,6 +856,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 850 tests in 248.458s
+Ran 856 tests in 281.259s
 
 OK

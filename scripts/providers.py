@@ -10,7 +10,7 @@ import sys
 from contextlib import closing
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged,ScopeChanged
+from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged,ScopeChanged,review_journal
 from scripts.receipt_review import reconcile
 from scripts.review_delivery import compare,review_chain
 from scripts import anchor,grant_history,provider_cadence
@@ -542,12 +542,24 @@ def exercise(lab,home,service,control,asset,expected):
         staged.chmod(0o600)
         staged.replace(target)
         replacements.append(kind)
-    for kind,target,retained in [('signature',inbox/'00000001.sig',signature),('scope',marker,marker.read_bytes())]:
+    for kind,target,expected_error in [
+            ('signature', inbox/'00000001.sig', EvidenceChanged),
+            ('scope', marker, EvidenceChanged),
+            ('packet', inbox/'00000001.json', EvidenceChanged),
+            ('pin', pin, EvidenceChanged),
+            ('journal_marker', state/'journal.id', JournalChanged)]:
+        retained=read_file(target,4194304)
         start=len(replacements)
         try:
             resume(hooks={'response':[replace_on_duplicate]})
-        except EvidenceChanged:
-            require(replacements[start:]==[kind] and pending()==(None,None),'lost pending delivery')
+        except expected_error as exc:
+            require(type(exc) is expected_error and replacements[start:]==[kind]
+                    and pending()==(None,None), 'lost pending delivery')
+            # A process opening the journal afresh must see a consistent,
+            # still-pending reservation, even after marker replacement.
+            with review_journal(state) as db:
+                require(db.execute('SELECT seq,receipt,duplicate FROM delivery').fetchall()
+                        ==[(1,None,None)], 'reopened journal lost reservation')
         else:
             raise RuntimeError('receipt recorded despite replacement')
     require(resume()==dict(state='duplicate',sequence=1),'duplicate not reconciled')

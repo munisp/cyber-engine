@@ -178,6 +178,11 @@ def check_stream(report):
                                       paired_loss_rejected=True, preserved_captures=2, appended_after_restart=1,
                                       recovered_events=count)
     exact(stream.pop('interrupted_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
+    for row in interruptions.values():
+        row['prefix_review'].update(planned_batches=4, unverified_batches=2)
+        row['review'].update(planned_batches=4, captured_not_attempted=1,
+                             unverified_batches=1, witness_tip_matched=True)
+    exact(stream.pop('partial_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
                          guarded_restarts=[
@@ -344,7 +349,7 @@ def check_providers(report):
         damaged=['lost_reservation','invented_receipt',*drained]
         require(queue.get('journal_rejections')==damaged and queue.get('seal_denials')==damaged
                 and queue.get('review_denials')==drained)
-        exact(queue.get('replaced_while_pending'),['signature','scope'])
+        exact(queue.get('replaced_while_pending'),['signature','scope','packet','pin','journal_marker'])
         exact(queue.get('scope_denials'),['missing','different'])
         exact(queue.get('publication'),dict(blocked_before_visibility=['signature'],retry='staged',
               direct_replacements_blocked=['plain','signed','signature','pin'],

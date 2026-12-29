@@ -5,16 +5,16 @@
       "before_opt_in": 403,
       "bound_grants": 174,
       "cadence": {
-        "before_due_seconds": 56,
-        "elapsed_seconds": 65,
+        "before_due_seconds": 55,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 4,
+        "generation": 3,
         "interval_seconds": 60,
-        "late_seconds": 5,
+        "late_seconds": 4,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 2,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -62,12 +62,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 1
+              "unknown": 0
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 1,
+              "missing": 0,
               "reported": 3,
               "stale": 0
             },
@@ -262,7 +262,10 @@
         "reconciled": "duplicate",
         "replaced_while_pending": [
           "signature",
-          "scope"
+          "scope",
+          "packet",
+          "pin",
+          "journal_marker"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,
@@ -292,16 +295,16 @@
       "before_opt_in": 403,
       "bound_grants": 117,
       "cadence": {
-        "before_due_seconds": 55,
-        "elapsed_seconds": 65,
+        "before_due_seconds": 57,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 8,
+        "generation": 7,
         "interval_seconds": 60,
-        "late_seconds": 5,
+        "late_seconds": 4,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 2,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -349,12 +352,12 @@
               "deferred": 0,
               "fail": 0,
               "pass": 3,
-              "unknown": 5
+              "unknown": 4
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 5,
+              "missing": 4,
               "reported": 3,
               "stale": 0
             },
@@ -409,21 +412,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 84895
+            "ready_ms": 61409
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 20905
+            "ready_ms": 17516
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 23066
+            "ready_ms": 18085
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 24062,
+        "recovered_ms": 18578,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -572,7 +575,10 @@
         "reconciled": "duplicate",
         "replaced_while_pending": [
           "signature",
-          "scope"
+          "scope",
+          "packet",
+          "pin",
+          "journal_marker"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,
@@ -603,15 +609,15 @@
       "bound_grants": 209,
       "cadence": {
         "before_due_seconds": 56,
-        "elapsed_seconds": 65,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
         "generation": 3,
         "interval_seconds": 60,
-        "late_seconds": 5,
+        "late_seconds": 4,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 2,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -876,7 +882,10 @@
         "reconciled": "duplicate",
         "replaced_while_pending": [
           "signature",
-          "scope"
+          "scope",
+          "packet",
+          "pin",
+          "journal_marker"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,
@@ -906,10 +915,10 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 56,
+        "before_due_seconds": 54,
         "elapsed_seconds": 65,
-        "following_seconds": 61,
-        "generation": 5,
+        "following_seconds": 60,
+        "generation": 6,
         "interval_seconds": 60,
         "late_seconds": 5,
         "manual_run": false,
@@ -963,12 +972,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 2
+              "unknown": 3
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 2,
+              "missing": 3,
               "reported": 3,
               "stale": 0
             },
@@ -1055,7 +1064,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 12855,
+          "cutover_ms": 12533,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1066,9 +1075,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 25172,
+          "restart_ms": 35942,
           "scoped_reads": 2,
-          "withdrawn_ms": 36683
+          "withdrawn_ms": 34838
         }
       },
       "quarantine": {
@@ -1186,7 +1195,10 @@
         "reconciled": "duplicate",
         "replaced_while_pending": [
           "signature",
-          "scope"
+          "scope",
+          "packet",
+          "pin",
+          "journal_marker"
         ],
         "restored_receipt": true,
         "restored_sequence": 2,

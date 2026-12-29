@@ -30,31 +30,32 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
         require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == os.geteuid() and not meta.st_mode & 0o077)
     locations = {p.resolve() for p in paths}
     require(len(locations) == len(paths) and not any(a in b.parents for a in locations for b in locations))
-    attempted = captured = len(rows)
-    require((stopped_after is None) == (witness_tip is None))
+    captured = attempted = len(rows)
     if stopped_after is not None:
-        require(captures is not None and interrupted_at is None and type(stopped_after) is int
-                and 0 < stopped_after < len(rows) and type(witness_tip) is str
-                and re.fullmatch('[0-9a-f]{64}', witness_tip))
+        require(interrupted_at is None and type(stopped_after) is int
+                and 0 < stopped_after < len(rows) and witness_tip is not None)
         attempted = stopped_after
-        # The retained receipt digest selects the exact signed lower bound.
-        # Never derive a trusted count from the remaining batch filenames.
-        last = json.loads(read_file(journal/f'{2*attempted}.witness', 2048), object_pairs_hook=unique_keys)
-        require(digest(last) == witness_tip)
-        captured = last['body']['capture_floor']
-        require(type(captured) is int and attempted <= captured < len(rows))
     if interrupted_at is not None:
-        require(type(interrupted_at) is int and 1 <= interrupted_at <= attempted)
+        require(type(interrupted_at) is int and 1 <= interrupted_at <= len(rows))
         attempted = interrupted_at
     confirmed = attempted - int(interrupted_at is not None)
     size = 1 + attempted + confirmed
+    if witness_tip is not None:
+        require(captures is not None and (stopped_after is not None or interrupted_at is not None)
+                and type(witness_tip) is str and re.fullmatch('[0-9a-f]{64}', witness_tip))
+        # The independent digest selects the last receipt or unresolved intent.
+        # Do not trust a count inferred from the remaining batch filenames.
+        last = json.loads(read_file(journal/f'{size-1}.witness', 2048), object_pairs_hook=unique_keys)
+        require(digest(last) == witness_tip)
+        captured = last['body']['capture_floor']
+        require(type(captured) is int and attempted <= captured < len(rows))
 
     # The signed genesis selects a single format for the whole history.
     # Legacy digests remain reviewable, but never count as signed captures.
     first = json.loads(read_file(journal/'0.witness', 2048), object_pairs_hook=unique_keys)
     sealed = captures is not None and 'capture_seals' in first['body']
     tracked = sealed and 'capture_floor' in first['body']
-    require(stopped_after is None or tracked)
+    require(witness_tip is None or tracked)
     floor = None
     expected_pins = {f'{i}.pin' for i in range(size)}
     if sealed:
@@ -124,7 +125,7 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
             position = [i+1, digest([claim, tag])]
             previous = verify(2*i+2, 'receipt', previous, position)
     files()
-    if stopped_after is not None:
+    if witness_tip is not None:
         require(previous == witness_tip and floor == captured)
     return tags, previous, size, sealed, floor
 
@@ -146,10 +147,14 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
     require(entries(cfg, tenant, sender) == rows)
     require(scan() == (tags, tip, size, sealed, floor))
     captured = len(rows)
-    if stopped_after is not None:
+    if witness_tip is not None:
         captured = floor
-        result.update(captured_without_receipt=captured-stopped_after,
-                      unverified_batches=len(rows)-captured, witness_tip_matched=True)
+        result.update(unverified_batches=len(rows)-captured, witness_tip_matched=True)
+        if interrupted_at is not None:
+            # Keep the open claim separate even when the ledger shows a commit.
+            result['captured_not_attempted'] = captured - interrupted_at
+        else:
+            result['captured_without_receipt'] = captured - stopped_after
     if captures is not None:
         result['verified_capture_pins'] = captured
         result['verified_capture_seals'] = captured if sealed else 0
@@ -168,7 +173,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--interrupted-at', type=int)
     mode.add_argument('--stopped-after', type=int, help='Acknowledged batches before a partial capture stop')
-    parser.add_argument('--witness-tip', help='Retained receipt digest for --stopped-after')
+    parser.add_argument('--witness-tip', help='Retained final receipt or intent digest for a partially captured export')
     parser.add_argument('--capture-pins', type=Path)
     args = parser.parse_args()
 
