@@ -117,6 +117,7 @@ def main():
             result = exercise(lab)
         finally:
             lab.close()
+        result['kafka_origin'] = lab.broker_files.finish()
     print(json.dumps(result,indent=2,sort_keys=True))
 
 

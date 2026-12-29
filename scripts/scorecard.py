@@ -1,6 +1,6 @@
 """Render an offline acceptance snapshot from actual local test results."""
 from pathlib import Path
-from scripts.preflight import check_providers,check_services,checked_catalog,check_references,check_resilience,check_console,check_financial,check_custody,check_stream
+from scripts.preflight import match_kafka,check_providers,check_services,checked_catalog,check_references,check_resilience,check_console,check_financial,check_custody,check_stream
 from legacy.defense import unique_keys
 import csv, re, json, html, sys
 p = Path
@@ -87,6 +87,7 @@ def main(target):
     live = data('service-checks')
     components = sum(len(names.split(', ')) for _,names,_ in live)
     check_services(native,cluster)
+    match_kafka(native,resilience)
     scan = r['assessments']
     decisions = r['release_review']
     if (decisions['release']!='held' or decisions['production_accepted']!=0 or
@@ -325,6 +326,7 @@ matched their API receipts and retained records. Replay confirmed the event refe
 at the same second. The initial gap stayed unknown. A repeat evaluation adds no new telemetry.</p>
 <h2>Single-host recovery drills</h2>
 <table><thead><tr><th>Service</th><th>Observed result</th><th>Scope limit</th></tr></thead><tbody>
+<tr><td>Kafka provenance</td><td>Both drills checked the same pinned {native['kafka_origin']['source']} and {native['kafka_origin']['files']} installed files before formatting, before each broker launch and after shutdown. Independent distribution review is pending.</td></tr>
 <tr><td>Kafka</td><td>{sum(row['verified'] for row in kafka['tenants'].values())} receipts matched after leader loss and rejoin. Writes acknowledged in {kafka['write_recovery_ms']/1000:.3f} s.</td><td>Three brokers shared one host.</td></tr>
 <tr><td>Kafka access</td><td>Both publishers saw their own topic at all three brokers before sending. Initial denials during propagation totaled {sum(state=='denied' for rows in kafka['publisher_observations'].values() for _,state in rows)}. {sum(len(decisions) for phase in kafka['broker_denials'].values() for decisions in phase.values())} broker denials across three phases under mutual TLS. All three brokers denied Harbor metadata after convergence. Observed visible replies during withdrawal: {sum(status=='visible' for _,status in kafka['withdrawal_observations']['after'])}. Summit still read its signed receipt.</td><td>Disposable certificates and new connections only. Independent key custody remains open.</td></tr>
 <tr><td>Kafka to PostgreSQL</td><td>Consumers resumed from offsets {kafka['inbox']['harbor']['start_positions'][1]} and {kafka['inbox']['summit']['start_positions'][1]} after promotion. They reconciled {sum(row['committed'] for row in kafka['inbox'].values())} receipts and {sum(row['redeliveries'] for row in kafka['inbox'].values())} deliberate redeliveries.</td><td>One host and a supervised switch. Sender history remained available.</td></tr>

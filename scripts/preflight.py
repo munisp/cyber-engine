@@ -16,6 +16,7 @@ from legacy.defense import unique_keys
 from scripts.checkpoint import verify
 from scripts.issuer_runtime import ARCHIVE, distribution
 from scripts.release import contents
+from scripts import kafka_runtime
 
 
 def require(condition):
@@ -268,8 +269,28 @@ def check_issuer_start(record, realm):
     require(record['ready_ms'] <= 90_000 and record['build_ms'] <= 240_000)
 
 
+def check_kafka_origin(record, quorum):
+    launches = ['broker-1','broker-2','broker-3','broker-1'] if quorum else ['standalone']
+    require(type(record) is dict and set(record)=={'source','sha256','inventory','files','checks'})
+    source = record['source']
+    require(type(source) is str and source in kafka_runtime.PINS
+            and record['sha256']==kafka_runtime.PINS[source]
+            and type(record['inventory']) is str and re.fullmatch('[0-9a-f]{64}',record['inventory'])
+            and type(record['files']) is int and len(kafka_runtime.REQUIRED)<=record['files']<=512)
+    exact(record['checks'], ['format', *launches, 'shutdown'])
+    if source=='layer':
+        require(record['files']==199 and record['inventory']==kafka_runtime.LAYER_INVENTORY)
+    return {k:v for k,v in record.items() if k!='checks'}
+
+
+def match_kafka(services,resilience):
+    exact(check_kafka_origin(services.get('kafka_origin'),False),
+          check_kafka_origin(resilience.get('kafka_origin'),True))
+
+
 def check_services(report,cluster):
     evidence=report.copy()
+    check_kafka_origin(evidence.pop('kafka_origin',None),False)
     check_issuer_start(evidence.pop('issuer_start', None), 'engine')
     check_delivery(evidence.pop('delivery',None))
     search = evidence.pop('search_recovery', None)
@@ -604,7 +625,8 @@ def check_custody(report):
 
 
 def check_resilience(report):
-    require(set(report)=={'scope','production','customer_acceptance','postgres','kafka','keycloak','watchdog'})
+    require(set(report)=={'scope','production','customer_acceptance','postgres','kafka','keycloak','watchdog','kafka_origin'})
+    check_kafka_origin(report['kafka_origin'],True)
     require(report['production']=='held' and report['customer_acceptance']=='pending'
             and report['scope']=='single-host synthetic loopback')
     pg=report['postgres']
@@ -728,6 +750,8 @@ def inspect(files):
     verify(files)
     # A re-sealed candidate must name the same pinned issuer as the verifier.
     rows = json.loads(files['ops/services.lock.json'], object_pairs_hook=unique_keys)
+    require([r['sha256'] for r in rows if r['url'].endswith('/'+kafka_runtime.ARCHIVE)]
+            == [kafka_runtime.PINS['archive']])
     require([r['sha256'] for r in rows if r['url'].endswith('/'+ARCHIVE)] == [distribution()])
 
     def report(name):
@@ -867,6 +891,7 @@ def inspect(files):
     check_console(report('desk'))
     check_financial(report('financial'))
     check_resilience(report('resilience'))
+    match_kafka(report('services'),report('resilience'))
     check_stream(report('stream'))
     check_references(report('mitre'),report('frameworks'),
                      {d:report(d+'.layer') for d in ('enterprise','mobile','ics')},

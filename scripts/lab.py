@@ -182,10 +182,13 @@ transaction.state.log.min.isr=1
 auto.create.topics.enable=false
 group.initial.rebalance.delay.ms=0
 """)
-        kafka = self.home/'kafka_2.13-4.0.0/bin'
+        from scripts.kafka_runtime import BrokerFiles
+        self.broker_files = BrokerFiles(self.home)
+        kafka = self.broker_files.bin
         jvm = dict(KAFKA_HEAP_OPTS='-Xms256m -Xmx384m -XX:ActiveProcessorCount=3',LOG_DIR=str(root/'klogs'))
         self.run([kafka/'kafka-storage.sh','format','--standalone','-t',
                   self.run([kafka/'kafka-storage.sh','random-uuid'],jvm).decode().strip(),'-c',settings],jvm)
+        self.broker_files.check('standalone')
         self.start('kafka',[kafka/'kafka-server-start.sh',settings],**jvm)
         self.pg = dict(host=HOST,port=port(),user='engine_owner',dbname='postgres',
                        password=secrets.token_hex(32),connect_timeout=5)

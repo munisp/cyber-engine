@@ -925,6 +925,16 @@ class PreflightTests(unittest.TestCase):
         self.data[path]=original
         self.seal()
 
+    def test_resealed_broker_evidence_requires_both_inventories_and_every_launch(self):
+        for name in ('services','resilience'):
+            self.assert_evidence_rejected(name, [
+                (['kafka_origin'],None),
+                (['kafka_origin','checks'],['format','shutdown']),
+                (['kafka_origin','inventory'],'0'*64),
+                (['kafka_origin','files'],True),
+                (['kafka_origin','sha256'],'0'*64),
+            ])
+
     def test_rehashed_readiness_claims_require_current_synthetic_scope(self):
         self.assert_evidence_rejected('loopback',[
             (['readiness','scope_version'],'unverified'),(['readiness','scope_version'],None),

@@ -419,6 +419,7 @@ test_renewal_evidence_distinguishes_growth_from_idle_peers (tests.test_hold.Pref
 test_replay_wait_time_is_excluded_and_early_ledger_reads_rejected (tests.test_hold.PreflightTests.test_replay_wait_time_is_excluded_and_early_ledger_reads_rejected) ... ok
 test_replayed_provider_quality_keeps_unknown_distinct_from_missing (tests.test_hold.PreflightTests.test_replayed_provider_quality_keeps_unknown_distinct_from_missing) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
+test_resealed_broker_evidence_requires_both_inventories_and_every_launch (tests.test_hold.PreflightTests.test_resealed_broker_evidence_requires_both_inventories_and_every_launch) ... ok
 test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh (tests.test_hold.PreflightTests.test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh) ... ok
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_index_evidence_requires_distinct_observer_checks (tests.test_hold.PreflightTests.test_resealed_index_evidence_requires_distinct_observer_checks) ... ok
@@ -523,6 +524,14 @@ test_realm_is_an_exact_ephemeral_loopback_origin (tests.test_issuer.LocalMetadat
 test_changed_content_mode_or_source_pin_stops_before_copy (tests.test_issuer.PreparedImage.test_changed_content_mode_or_source_pin_stops_before_copy) ... ok
 test_copies_have_no_shared_data_or_reused_destination (tests.test_issuer.PreparedImage.test_copies_have_no_shared_data_or_reused_destination) ... ok
 test_unused_image_excludes_links_and_realm_data_even_if_resealed (tests.test_issuer.PreparedImage.test_unused_image_excludes_links_and_realm_data_even_if_resealed) ... ok
+test_content_mode_links_and_missing_files_are_checked_on_each_read (tests.test_kafka_runtime.BrokerInputs.test_content_mode_links_and_missing_files_are_checked_on_each_read) ... ok
+test_inventory_is_order_independent_and_binds_paths (tests.test_kafka_runtime.BrokerInputs.test_inventory_is_order_independent_and_binds_paths) ... ok
+test_nonregular_inputs_are_never_followed (tests.test_kafka_runtime.BrokerInputs.test_nonregular_inputs_are_never_followed) ... ok
+test_only_selected_regular_files_are_materialized_under_both_prefixes (tests.test_kafka_runtime.BrokerInputs.test_only_selected_regular_files_are_materialized_under_both_prefixes) ... ok
+test_reject_ambiguous_members_and_incomplete_distribution (tests.test_kafka_runtime.BrokerInputs.test_reject_ambiguous_members_and_incomplete_distribution) ... ok
+test_unlisted_file_and_directory_replacement_block_reuse (tests.test_kafka_runtime.BrokerInputs.test_unlisted_file_and_directory_replacement_block_reuse) ... ok
+test_wrong_source_or_incompatible_mode_fails_before_download (tests.test_kafka_runtime.BrokerInputs.test_wrong_source_or_incompatible_mode_fails_before_download) ... ok
+test_two_valid_records_must_describe_the_same_distribution (tests.test_kafka_runtime.BrokerReports.test_two_valid_records_must_describe_the_same_distribution) ... ok
 test_changed_role_in_queue_is_not_grandfathered (tests.test_metric_reads.MetricReadTests.test_changed_role_in_queue_is_not_grandfathered) ... ok
 test_commit_failure_never_returns_an_unwitnessed_read (tests.test_metric_reads.MetricReadTests.test_commit_failure_never_returns_an_unwitnessed_read) ... ok
 test_event_hash_and_canonical_form_remain_mandatory (tests.test_metric_reads.MetricReadTests.test_event_hash_and_canonical_form_remain_mandatory) ... ok
@@ -944,6 +953,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 944 tests in 337.696s
+Ran 953 tests in 365.574s
 
 OK

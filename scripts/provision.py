@@ -72,19 +72,33 @@ def cluster_items(rows):
     return selected
 
 
-def provision(root,*,cluster_only=False):
+def provision(root,*,cluster_only=False,kafka_layer=None):
+    from scripts import kafka_runtime as broker
+    if cluster_only and kafka_layer is not None:
+        raise ValueError('cluster-only mode does not use Kafka')
     if root==BASE or BASE in root.parents or os.geteuid()==0:
         raise ValueError('use a non-root account and a new directory outside the repository')
     items = json.loads((BASE/'ops/services.lock.json').read_text())
     if cluster_only:
         items=cluster_items(items)
+    else:
+        kafka, = [row for row in items if row['url'].endswith('/'+broker.ARCHIVE)]
+        if kafka['sha256'] != broker.PINS['archive']:
+            raise ValueError('Kafka archive pin mismatch')
+        if kafka_layer is not None:
+            items.remove(kafka)
     root.mkdir(mode=0o700)
     (root/'bin').mkdir()
+    if kafka_layer is not None:
+        broker.install(root,kafka_layer,'layer')
     with tempfile.TemporaryDirectory(dir=root) as tmp, ThreadPoolExecutor(4) as pool:
         tasks = [pool.submit(fetch,item,Path(tmp)) for item in items]
         for item,task in zip(items,tasks):
             path = task.result()
-            extract(root,item,path)
+            if not cluster_only and item is kafka:
+                broker.install(root,path,'archive')
+            else:
+                extract(root,item,path)
             path.unlink()
     if cluster_only:
         (root/'cluster-only').touch()
@@ -104,6 +118,7 @@ if __name__=='__main__':
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cluster-only',action='store_true')
+    parser.add_argument('--kafka-layer',type=Path,help='local pinned Kafka 4.0.0 Linux amd64 layer blob')
     parser.add_argument('root',type=Path)
     options=parser.parse_args()
-    provision(options.root.resolve(),cluster_only=options.cluster_only)
+    provision(options.root.resolve(),cluster_only=options.cluster_only,kafka_layer=options.kafka_layer)

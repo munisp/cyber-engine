@@ -63,6 +63,8 @@ def run():
                 result[name]=exercise(lab)
             finally:
                 lab.close()
+            if name=='kafka':
+                result['kafka_origin']=lab.broker_files.finish()
     return result
 
 

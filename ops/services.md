@@ -2,9 +2,17 @@
 
 These are short-lived local service tests with two invented tenants. The native suite uses the actual upstream binaries and libraries. None of the commands require customer addresses, accounts, mounts, cluster access or API keys. The loaded test issuer, development servers and plaintext internal listeners are unsuitable for shared machines.
 
+## Verify the Kafka distribution across restarts
+
+Use a fresh private service directory. The default provisioner checks the Kafka archive against the service lock. To supply the exact compressed Linux amd64 layer listed below, set `KAFKA_LAYER` to its local file outside the repository and replace the base provisioning command with `python3 -m scripts.provision --kafka-layer "$KAFKA_LAYER" "$SVC"`. This option only replaces the Kafka download. It takes one layer blob and rejects a whole image, an unpacked directory or any different digest. It never launches a container or switches sources automatically.
+
+Allow an additional 192 MiB for the retained compressed input. Rebuild older service directories which lack this input. The installer selects regular files in the three Kafka subdirectories listed below and sets private permissions. Each drill rebuilds its expected inventory from the pinned bytes, checks the installed files before formatting and every broker start, then checks the source digest and installed files at shutdown. This includes the fourth start when broker 1 rejoins. Release review requires the two reports to agree on the source, file count and inventory digest. The layer also has a fixed inventory pin. For the archive the verifier compares the two reported inventories without a separately pinned file list.
+
+The archive again returned HTTP 503. The lab used the layer installer directly during staged provisioning. Only the layer ran native brokers in this round. These checks sample files on one host and leave gaps between checks. Independent custody, publisher verification and production approval remain open.
+
 ## Kafka provenance for the 29 December replay comparison
 
-The Apache archive returned HTTP 503 during dependency setup. For this checkpoint the service and resilience drills used the native Kafka 4.0.0 distribution extracted from the public `apache/kafka:4.0.0` Linux amd64 image. No image or container was started. The lab verified the manifest and layer digests against the registry index. It retained only regular files under `opt/kafka/bin`, `opt/kafka/config` and `opt/kafka/libs` for local execution. The default archive pin in the repository is unchanged.
+The Apache archive returned HTTP 503 during dependency setup. For [the replay comparison](https://github.com/munisp/cyber-engine/commit/842a500a0c48545dc6bd9c62ff4857e9742097e9) the service and resilience drills used the native Kafka 4.0.0 distribution extracted from the public `apache/kafka:4.0.0` Linux amd64 image. No image or container was started. The lab verified the manifest and layer digests against the registry index. It retained only regular files under `opt/kafka/bin`, `opt/kafka/config` and `opt/kafka/libs` for local execution. The default archive pin in the repository is unchanged.
 
 | Source or inventory | SHA-256 |
 | --- | --- |
@@ -437,7 +445,7 @@ The stream records elapsed microseconds for the initial snapshot, client drain a
 
 #### Sender replay during checkpoint review on 29 December 2026
 
-The same isolated host ran `make -s stream` first on [the baseline](https://github.com/munisp/cyber-engine/commit/6ece451a20bfb4ba86e537745388fac525000ab5) then with both file replays overlapping checkpoint review and finally on this revision with replay deferred until signing completed. All three runs kept the 600 ms schedule and reconciled all 20,000 synthetic events across 400 batches and two planned stops per run. Each digest covers the original JSON output. The current trial supplies `evidence/stream.json`.
+The same isolated host ran `make -s stream` first on [the baseline](https://github.com/munisp/cyber-engine/commit/6ece451a20bfb4ba86e537745388fac525000ab5) then with both file replays overlapping checkpoint review and finally on the replay comparison revision with replay deferred until signing completed. All three runs kept the 600 ms schedule and reconciled all 20,000 synthetic events across 400 batches and two planned stops per run. Each digest covers the original JSON output. The last row refers to [the historical stream report](https://github.com/munisp/cyber-engine/blob/842a500a0c48545dc6bd9c62ff4857e9742097e9/evidence/stream.json).
 
 | Trial | Late receipts | Send to receipt p95 (ms) | Combined pause (s) | SHA-256 |
 | --- | ---: | ---: | ---: | --- |

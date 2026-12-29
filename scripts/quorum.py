@@ -154,7 +154,9 @@ def exercise(lab):
     for i in range(1,4):
         brokers[i]=(endpoints.pop(),endpoints.pop())
     voters=','.join(f'{i}@{pair[1]}' for i,pair in brokers.items())
-    kafka=lab.home/'kafka_2.13-4.0.0/bin'
+    from scripts.kafka_runtime import BrokerFiles
+    lab.broker_files=BrokerFiles(lab.home)
+    kafka=lab.broker_files.bin
     def jvm(i):
         return dict(KAFKA_HEAP_OPTS='-Xms128m -Xmx192m -XX:ActiveProcessorCount=2',
                     LOG_DIR=str(lab.root/f'logs-{i}'))
@@ -184,6 +186,7 @@ group.initial.rebalance.delay.ms=0
     with ThreadPoolExecutor(max_workers=3) as pool:
         configs=dict(zip(brokers,pool.map(prepare,brokers)))
     def start(i):
+        lab.broker_files.check(f'broker-{i}')
         lab.start(f'broker-{i}',[kafka/'kafka-server-start.sh',configs[i]],**jvm(i))
     for i in brokers:
         start(i)
