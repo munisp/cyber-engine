@@ -225,6 +225,11 @@ def check_delivery(routes):
 def check_services(report,cluster):
     evidence=report.copy()
     check_delivery(evidence.pop('delivery',None))
+    search = evidence.pop('search_recovery', None)
+    require(type(search) is dict and type(search.get('recovery_ms')) is int and search['recovery_ms'] > 0)
+    projection = dict(version=1, replay_status=409, same_index=True, same_revision=True, changed_rejected=True)
+    exact(search, dict(recovery_ms=search['recovery_ms'], cluster_preserved=True, migration_restart=True,
+                       read_before_replay=True, distinct_indexes=2, tenants=dict(harbor=projection, summit=projection)))
     assessments={'access-policy':'fail','backup-current':'pass','build-policy':'fail',
                  'endpoint-baseline':'pass','sbom-inventory':'pass','workload-policy':'pass'}
     exact(evidence,dict(scope='isolated synthetic staging',production='held',customer_acceptance='pending',

@@ -6,15 +6,15 @@
       "bound_grants": 174,
       "cadence": {
         "before_due_seconds": 56,
-        "elapsed_seconds": 64,
+        "elapsed_seconds": 65,
         "following_seconds": 60,
-        "generation": 3,
+        "generation": 4,
         "interval_seconds": 60,
-        "late_seconds": 4,
+        "late_seconds": 5,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 1,
+        "recovery_seconds": 2,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -62,12 +62,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 0
+              "unknown": 1
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 0,
+              "missing": 1,
               "reported": 3,
               "stale": 0
             },
@@ -296,15 +296,15 @@
       "bound_grants": 117,
       "cadence": {
         "before_due_seconds": 56,
-        "elapsed_seconds": 65,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 7,
+        "generation": 8,
         "interval_seconds": 60,
-        "late_seconds": 5,
+        "late_seconds": 4,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 2,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -352,12 +352,12 @@
               "deferred": 0,
               "fail": 0,
               "pass": 3,
-              "unknown": 4
+              "unknown": 5
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 4,
+              "missing": 5,
               "reported": 3,
               "stale": 0
             },
@@ -412,21 +412,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 71058
+            "ready_ms": 83275
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 17132
+            "ready_ms": 20221
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 17155
+            "ready_ms": 16410
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 17782,
+        "recovered_ms": 16908,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -915,16 +915,16 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 55,
-        "elapsed_seconds": 65,
+        "before_due_seconds": 53,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
         "generation": 7,
         "interval_seconds": 60,
-        "late_seconds": 5,
+        "late_seconds": 4,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 2,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -1064,7 +1064,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 14641,
+          "cutover_ms": 18211,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1075,9 +1075,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 42042,
+          "restart_ms": 51332,
           "scoped_reads": 2,
-          "withdrawn_ms": 37321
+          "withdrawn_ms": 48408
         }
       },
       "quarantine": {

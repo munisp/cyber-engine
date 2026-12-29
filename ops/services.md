@@ -33,6 +33,14 @@ make -s providers > "$LAB_PARENT/providers.json"
 
 The [detection suite](mitre.md) uses a separate environment. Configure DETECTION_PYTHON as described there before using `make full` to run all five suites. OpenSearch must answer the local HTTP check and the Kafka and Temporal listeners must be available both before NetBox migration and at identity handoff. The subsequent delivery drill checks actual data flow. A missing binary or failed assertion stops the affected suite. Only accept the final JSON after a zero exit. Each tenant has its own Kafka topic, group, signing secret, Temporal queues and PostgreSQL role. One disposable consumer exits after the database commit and one worker exits during the first activity. The activity executor may print the expected exception to stderr. A second attempt and one replay must complete. No failed service is replaced with a fixture. The test processes terminate and disposable data directories are removed on normal completion and handled failures. Destroy the VM after an interrupted process or after reviewing the results.
 
+## OpenSearch receipt recovery
+
+The lab saves the local cluster UUID, stops the idle search process for the NetBox migration and opens the same data directory on a new loopback listener. An unexpected exit before the stop or a different cluster identity stops the run. The planned pause reduces resource use. It does not explain the earlier unexpected process exit.
+
+After Kafka replay and Temporal worker replacement, each PostgreSQL role reads its own projection. The lab compares both with the original case receipts before using them to verify search recovery. Each tenant index must have its own UUID, one exact hit, no failed shards, no timeout and the same original revision on direct read and search. A second controlled stop and startup must preserve the cluster, both index UUIDs, document keys, bodies, versions, sequence numbers and primary terms. The recovery duration starts before shutdown and ends after both post-start readbacks. It excludes the earlier migration pause and subsequent replays.
+
+Both indexes must pass before any replay. Create-only replay of each original must return 409 and match the stored record. A different priority at the same key must conflict. A final read verifies neither document changed. The public output contains aggregate checks and elapsed time only. PostgreSQL enforces role isolation. The local search process has no tenant authorization layer, and this exercise establishes neither search permissions nor multi-node availability.
+
 ## Kubernetes audit exercise on a smaller host
 
 Use a new private directory outside the checkout and the core Python dependencies.

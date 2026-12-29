@@ -134,6 +134,15 @@ class Lab:
         for name in reversed(list(self.jobs)):
             self._terminate(name)
 
+    def start_search(self):
+        root = self.root
+        self.search = 'http://' + address()
+        self.start('opensearch', [self.home/'opensearch-3.3.0/bin/opensearch',
+            '-Ediscovery.type=single-node','-Enetwork.host='+HOST, '-Etransport.port='+str(port()),
+            '-Ehttp.port='+self.search.split(':')[-1],'-Epath.data='+str(root/'index'),
+            '-Epath.logs='+str(root/'oslog'),'-Enode.store.allow_mmap=false'],
+            OPENSEARCH_JAVA_OPTS='-Xms384m -Xmx384m -XX:ActiveProcessorCount=3')
+
     def infrastructure(self):
         root = self.root
         self.opa = 'https://' + address()
@@ -155,12 +164,7 @@ class Lab:
         self.temporal = address()
         self.start('temporal', ['temporal','server','start-dev','--ip',HOST,'--headless',
             '--port',self.temporal.split(':')[1],'--db-filename',root/'temporal.db'])
-        self.search = 'http://' + address()
-        self.start('opensearch', [self.home/'opensearch-3.3.0/bin/opensearch',
-            '-Ediscovery.type=single-node','-Enetwork.host='+HOST, '-Etransport.port='+str(port()),
-            '-Ehttp.port='+self.search.split(':')[-1],'-Epath.data='+str(root/'index'),
-            '-Epath.logs='+str(root/'oslog'),'-Enode.store.allow_mmap=false'],
-            OPENSEARCH_JAVA_OPTS='-Xms384m -Xmx384m -XX:ActiveProcessorCount=3')
+        self.start_search()
         self.broker = address()
         control = address()
         settings = root/'broker.properties'

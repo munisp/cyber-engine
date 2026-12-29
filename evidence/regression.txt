@@ -725,6 +725,16 @@ test_private_regular_canonical_file_only (tests.test_sca_pins.SourceReceipt.test
 test_private_revisions_cannot_enter_release (tests.test_sca_pins.SourceReceipt.test_private_revisions_cannot_enter_release) ... ok
 test_recover_in_new_interpreter_with_two_grants (tests.test_sca_pins.SourceReceipt.test_recover_in_new_interpreter_with_two_grants) ... ok
 test_signed_malformed_revision_fails (tests.test_sca_pins.SourceReceipt.test_signed_malformed_revision_fails) ... ok
+test_durations_and_order_cannot_be_removed_or_retyped (tests.test_search_recovery.SearchEvidence.test_durations_and_order_cannot_be_removed_or_retyped) ... ok
+test_release_review_requires_both_unchanged_revisions (tests.test_search_recovery.SearchEvidence.test_release_review_requires_both_unchanged_revisions) ... ok
+test_even_an_identical_body_must_belong_to_the_original_version (tests.test_search_recovery.SearchReceipts.test_even_an_identical_body_must_belong_to_the_original_version) ... ok
+test_exact_receipt_from_direct_read_and_search (tests.test_search_recovery.SearchReceipts.test_exact_receipt_from_direct_read_and_search) ... ok
+test_identity_excludes_an_unassigned_cluster (tests.test_search_recovery.SearchReceipts.test_identity_excludes_an_unassigned_cluster) ... ok
+test_partial_search_cannot_confirm_recovery (tests.test_search_recovery.SearchReceipts.test_partial_search_cannot_confirm_recovery) ... ok
+test_projection_can_only_use_the_canonical_lab_endpoint (tests.test_search_recovery.SearchReceipts.test_projection_can_only_use_the_canonical_lab_endpoint) ... ok
+test_projection_conflict_requires_a_valid_different_value (tests.test_search_recovery.SearchReceipts.test_projection_conflict_requires_a_valid_different_value) ... ok
+test_read_must_bind_the_key_and_index (tests.test_search_recovery.SearchReceipts.test_read_must_bind_the_key_and_index) ... ok
+test_total_requires_single_exact_hit (tests.test_search_recovery.SearchReceipts.test_total_requires_single_exact_hit) ... ok
 test_01_service_scope (tests.test_service.Platform.test_01_service_scope) ... ok
 test_02_privacy (tests.test_service.Platform.test_02_privacy) ... ok
 test_03_public_feed (tests.test_service.Platform.test_03_public_feed) ... ok
@@ -875,6 +885,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 875 tests in 329.846s
+Ran 885 tests in 400.383s
 
 OK

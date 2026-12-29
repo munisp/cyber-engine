@@ -11,6 +11,7 @@ from cyberengine.store import now
 from scripts.sensors import offline
 from scripts.lab import Lab, require
 from scripts.rotation import start_issuer
+from scripts import search_recovery
 
 
 def bootstrap_secrets(lab):
@@ -35,12 +36,17 @@ def exercise(lab):
     lab.infrastructure()
     # Catch startup failures before expensive inventory migrations. The identity
     # handoff checks all three again after migration, before processing records.
-    lab.ready('opensearch',lambda:lab.client.get(lab.search).is_success)
+    cluster = search_recovery.ready(lab)
+    # No projections are needed during the long inventory migration.
+    # Refuse an unexpected exit and require the same cluster on return.
+    search_recovery.stop(lab)
     lab.ready('kafka',lambda:lab.connected(lab.broker))
     lab.ready('temporal',lambda:lab.connected(lab.temporal))
     migrate(lab)
     site = inventory(lab)
     lab.stop('netbox')
+    lab.start_search()
+    search_recovery.ready(lab, cluster)
     collector, _ = start_issuer(lab, bootstrap_secrets(lab))
     lab.engine()
     tokens = {('harbor','gateway'):collector}
@@ -86,7 +92,7 @@ def exercise(lab):
     # The second tenant uses the local staging issuer and its own case.
     api('gateway','events',batch,tenant='summit',identity='summit')
     second, = api('analyst','cases',tenant='summit',identity='summit')
-    pipeline = asyncio.run(deliver(lab,{'harbor':case,'summit':second}))
+    pipeline, recovery = asyncio.run(deliver(lab,{'harbor':case,'summit':second}, cluster))
     api('inventory','events',dict(events=[site]))
     api('network','events',dict(events=offline(lab)))
     timeline = api('analyst','timeline')
@@ -96,6 +102,7 @@ def exercise(lab):
     metrics = scrape(lab)
     return dict(coraza='normal 204, marker 403, audit event ingested',netbox='1 of 2 sites visible, writes denied',
         offline_sensors=['Suricata EVE','Zeek JSON'],assessments=assessments, prometheus=metrics, recovery="verified dump, rows and RLS",scope='isolated synthetic staging',delivery=pipeline,
+        search_recovery=recovery,
         keycloak=['scoped collector','cross-tenant denial','read denial','revocation'],
         openbao=['version rotation','stale write denial','cross-tenant denial','revocation'],
         opa=['dispatch','reconciliation','rollback','self-approval denied','outage blocked dispatch'],

@@ -41,13 +41,22 @@ def setup(lab):
     return roles
 
 
-async def deliver(lab, cases):
+async def deliver(lab, cases, cluster):
+    from scripts.search_recovery import recover
     require(set(cases)==set(TENANTS),'case coverage')
     roles = setup(lab)
     results = {}
     for tenant in TENANTS:
         results[tenant] = await route(lab,roles,tenant,receipt(tenant,cases[tenant]))
-    return results
+    # Rehydrate under each tenant's own database role. Keep the case
+    # projections as an independent comparison across the worker handoff.
+    projections = {}
+    for t in TENANTS:
+        expected = receipt(t, cases[t])
+        with psycopg.connect(**roles[t]) as db:
+            projections[t] = load_receipt(db, t, expected['ref'])
+        require(projections[t] == expected, 'changed durable receipt')
+    return results, recover(lab, projections, cluster)
 
 
 async def route(lab,roles,tenant,item):

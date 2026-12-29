@@ -85,5 +85,28 @@
     "failed_controls": 2
   },
   "recovery": "verified dump, rows and RLS",
-  "scope": "isolated synthetic staging"
+  "scope": "isolated synthetic staging",
+  "search_recovery": {
+    "cluster_preserved": true,
+    "distinct_indexes": 2,
+    "migration_restart": true,
+    "read_before_replay": true,
+    "recovery_ms": 32558,
+    "tenants": {
+      "harbor": {
+        "changed_rejected": true,
+        "replay_status": 409,
+        "same_index": true,
+        "same_revision": true,
+        "version": 1
+      },
+      "summit": {
+        "changed_rejected": true,
+        "replay_status": 409,
+        "same_index": true,
+        "same_revision": true,
+        "version": 1
+      }
+    }
+  }
 }
