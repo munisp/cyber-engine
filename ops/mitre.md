@@ -67,7 +67,7 @@ The producer `scripts.gateway_indicators` reads a JSON array of 1 to 200 observa
 
 ## Catalog reproduction
 
-Use the [official ATT&CK data index](https://github.com/mitre-attack/attack-stix-data/blob/master/index.json) to obtain the three version 20.2 STIX releases as enterprise.json, mobile.json and ics.json. Obtain [d3.csv](https://d3fend.mitre.org/ontologies/d3fend.csv) and [d3.json](https://d3fend.mitre.org/ontologies/d3fend.json). Use a private reference folder. Run `python3 -m scripts.mitre_catalog <folder>` to verify pinned hashes and rebuild the identifier snapshot. Catalog updates require a reviewed release. The generator excludes revoked and deprecated techniques. See the [upstream ATT&CK license](ATTACK-LICENSE.txt). MITRE has not reviewed or endorsed this implementation.
+Use the [official ATT&CK data index](https://github.com/mitre-attack/attack-stix-data/blob/master/index.json) to obtain the three version 20.2 STIX releases as enterprise.json, mobile.json and ics.json. Obtain [d3.csv](https://d3fend.mitre.org/ontologies/d3fend/1.6.0/d3fend.csv) and [d3.json](https://d3fend.mitre.org/ontologies/d3fend/1.6.0/d3fend.json). Use a private reference folder. Run `python3 -m scripts.mitre_catalog <folder>` to verify pinned hashes and rebuild the identifier snapshot. Catalog updates require a reviewed release. The generator excludes revoked and deprecated techniques. See the [upstream ATT&CK license](ATTACK-LICENSE.txt). MITRE has not reviewed or endorsed this implementation.
 
 The same folder must also contain these pinned public reference files. A moving upstream file that no longer matches the recorded digest requires a reviewed snapshot update.
 

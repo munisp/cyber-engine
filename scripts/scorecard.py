@@ -165,6 +165,7 @@ def main(target):
                      f"<td>{row['cadence']['following_seconds']}</td></tr>")
     html_out += f'''</tbody></table>
     <p>The local API stayed offline across a scheduled deadline. Two signed checkpoints showed the same audit head. Recovery time starts at the second checkpoint. The next review was due 60 seconds after recovery. Missing counts show runs before the first report arrived. Repeat references use the original observation time and add no independent evidence. Each case remained open for review.</p>
+    <p>After withdrawal, a fresh process matched three scheduled evaluations per provider against a quarantined ledger. A replacement enrollment, exchanged keys and an incorrect archive digest were rejected. One operator controlled the keys. The copies stayed offline.</p>
     <p>Wazuh Indexer verified the index identity around {providers['checks']['wazuh']['provider']['isolation']['generation_bound_reads']} local reads.
     The reader discarded a control result when the index changed during collection.
     Fresh verifier processes recovered the signed revision {providers['checks']['wazuh']['provider']['receipt']['verified_restarts']} times.

@@ -1148,6 +1148,14 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_resealed_provider_cadence_requires_quarantined_review(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'cadence','offline_replay',field],bad)
+            for name in ('misp','opencti','velero','wazuh')
+            for field,bad in [('promoted',True), ('independent_custody',True), ('rejected',[]),
+                              ('matched_generations',3.0), ('release','approved'),
+                              ('customer_acceptance','accepted')]])
+
     def test_resealed_provider_case_fault_requires_recovery_under_active_grant(self):
         self.assert_evidence_rejected('providers',[
             (['checks',provider,'case_fault',key],value)

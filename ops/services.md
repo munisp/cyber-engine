@@ -148,6 +148,16 @@ One operator controls these synthetic keys. A signed local continuation cannot e
 
 Restart the API and wait for one overdue evaluation. Then wait for the next scheduled evaluation, due 60 seconds after the recovered evaluation. Both must reuse the original report, observation time, verdict, evidence and open case. Neither may add a new observation. After withdrawal, the reviewer verifies both signed checkpoints against the retained public key and the tenant ledger. The checkpoint position must follow or equal the original scheduler receipt and precede the recovered one. Three consecutive scheduler receipts must match the persisted generations. Any intervening command, enrollment, observation or extra evaluation invalidates the measurement.
 
+After withdrawal, save the signed schedule archive with `scripts.review_cadence.retain`. Keep its digest and the two trusted public keys separately. The archive contains local checkpoint receipts and digests of the binding and scheduled observations. Retain the encrypted tenant snapshot and its corresponding policy and audit key privately. The disposable drill discards these materials on teardown. Only aggregate results enter the public record.
+
+For the isolated Wazuh fixture, run the following against a private copy of the recovered ledger with the original tenant policy and audit key.
+
+```sh
+python -m scripts.review_cadence "$CONFIG" harbor "$PLAN" host-configuration app "$AUDIT_PUBLIC" "$CLOCK_PUBLIC" "$ARCHIVE" --expected "$PIN"
+```
+
+The reviewer requires the exact final audit head, one withdrawn enrollment with a single target, one report and three matching consecutive evaluations. It needs neither the original inbox nor a relay token. The provider drill checks that a changed enrollment, transposed keys and a different digest each cause a refusal. Keep the restored copy quarantined. A refusal calls for investigation of the retained inputs. Never replace the expected digest from an unverified archive. This local check supplies no independent witness and cannot promote a backup or reopen an enrollment.
+
 The report uses integer seconds on one local clock. `late_seconds` includes both the deliberate delay through the second checkpoint (`offline_past_due_seconds`) and the subsequent wait for the recovered evaluation (`recovery_seconds`). `following_seconds` measures the interval from recovery to the next committed evaluation. Checkpoint times bound two observations of the same audit head. They cannot independently prove continuous downtime or wall-clock accuracy. No independent custody or production availability claim follows. The Velero result stays unknown without restore evidence.
 
 | Local connection | Observed synthetic evidence | Boundary |

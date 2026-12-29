@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cyberengine.assessment import cycle
 from cyberengine.store import now, digest, txn
-from scripts import anchor, grant_history, queue_custody as custody
+from scripts import anchor, grant_history, review_cadence, queue_custody as custody
 from scripts.release import check_document
 from scripts.review_delivery import review_chain
 from tests import test_signed_queue as queue
@@ -103,6 +103,54 @@ class GrantReview(unittest.TestCase):
         self.act(self.plan,'revoke')
         checkpoint = anchor.seal(self.cfg,'harbor',Ed25519PrivateKey.generate())
         return checkpoint['body']['head'], ('lifespan_complete',first,second,third,prior,overdue)
+
+    def retained(self, manual=0):
+        head, trial = self.cadence_trial(manual=manual)
+        self.enterContext(patch('cyberengine.checkpoints.now', return_value=trial[1]['due']+80))
+        signer = Ed25519PrivateKey.generate()
+        terminal = anchor.seal(self.cfg, 'harbor', signer)
+        witness = self.clock.public_key().public_bytes_raw()
+        archive = self.inbox.parent/'cadence.json'
+        pin = review_cadence.retain(archive, self.binding, trial, terminal, signer, witness)
+        return head, trial, signer, archive, (self.cfg, self.binding, json.loads(archive.read_bytes()),
+                                             pin, signer.public_key().public_bytes_raw(), witness)
+
+    def test_offline_schedule_matches_history_after_removing_inputs(self):
+        head, trial, signer, archive, args = self.retained()
+        self.auth.unlink()
+        for item in self.inbox.iterdir():
+            item.unlink()
+        self.assertNotIn(self.plan.encode(), archive.read_bytes())
+        with self.assertRaises(FileExistsError):
+            review_cadence.retain(archive, self.binding, trial, args[2]['body']['terminal'], signer, args[-1])
+        self.assertEqual(review_cadence.reconcile(*args),
+                         dict(cadence=self.replay_trial(head,trial), release='held', customer_acceptance='pending'))
+        self.request('analyst','assessment-status')
+        with self.assertRaises(ValueError):
+            review_cadence.reconcile(*args)
+
+    def test_offline_schedule_requires_bound_scope_and_distinct_pins(self):
+        _, _, _, _, args = self.retained()
+        cfg, binding, packet, pin, auditor, witness = args
+        for pos, bad in [(1,['summit',*binding[1:]]), (1,[*binding[:3],'other']),
+                         (3,'0'*64), (4,self.reader), (5,self.reader), (5,auditor)]:
+            with self.subTest(pos=pos), self.assertRaises((ValueError,RuntimeError,InvalidSignature)):
+                review_cadence.reconcile(*args[:pos],bad,*args[pos+1:])
+
+    def test_resigned_schedule_requires_measured_history(self):
+        _, _, signer, _, args = self.retained()
+        body = args[2]['body']
+        for field, value in [('shutdown','interrupted'), ('observations',body['observations'][::-1]),
+                             ('stopped',body['stopped'][::-1]), ('stopped',body['stopped'][:1]*2),
+                             ('witness',digest('other')), ('binding',digest('other'))]:
+            packet = custody.sign(signer,body | {field:value})
+            with self.subTest(field=field), self.assertRaises((ValueError,RuntimeError,InvalidSignature)):
+                review_cadence.reconcile(*args[:2],packet,digest(packet),*args[4:])
+
+    def test_offline_schedule_refuses_manual_run(self):
+        *_, args = self.retained(manual=2)
+        with self.assertRaisesRegex(RuntimeError,'intervening command'):
+            review_cadence.reconcile(*args)
 
     def replay_trial(self, head, trial, key=None):
         from scripts.provider_cadence import confirm

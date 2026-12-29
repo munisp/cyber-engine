@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged,ScopeChanged,review_journal
 from scripts.receipt_review import reconcile
 from scripts.review_delivery import compare,review_chain
-from scripts import anchor,grant_history,provider_cadence
+from scripts import anchor,grant_history,provider_cadence,review_cadence
 from scripts.signed_intake import deliver
 from scripts.publish_report import publish
 from scripts import queue_custody as custody
@@ -87,6 +87,44 @@ def check_retired_copy(db,cfg,head,plans,report,tag):
     ref=digest([{},Observation.model_validate(report).model_dump(),dict(accepted=False,duplicate=True)])
     require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND tag=? AND ref=?",
                        (tag,ref)).fetchone()[0]==1,'restored delivery receipt')
+
+
+def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin, timing):
+    """A new process gets a standalone quarantined ledger and public verification inputs."""
+    cfg = load(lab.path)
+    with tempfile.TemporaryDirectory(dir=lab.root) as tmp:
+        root = Path(tmp)
+        tenant = root/'harbor'
+        tenant.mkdir(mode=0o700)
+        policy = dict(mode='isolated', issuer=cfg['issuer'], tenants={'harbor':cfg['tenants']['harbor']})
+        write_private(root/'settings', canonical(policy).encode())
+        write_private(tenant/'audit.key', read_file(cfg['_root']/'harbor'/'audit.key',32))
+        with closing(sqlite3.connect((lab.root/'quarantine'/'recovered.db').as_uri()+'?mode=ro',uri=True)) as src, \
+                closing(sqlite3.connect(tenant/'state.db')) as dst:
+            src.backup(dst)
+        write_private(root/'audit.pub', auditor)
+        write_private(root/'clock.pub', witness)
+        write_private(root/'archive', read_file(archive,8192))
+
+        def run(scope=binding, expected=pin, keys=('audit.pub','clock.pub')):
+            return subprocess.run([sys.executable,'-m','scripts.review_cadence',root/'settings',*scope,
+                                   root/keys[0],root/keys[1],root/'archive','--expected',expected],
+                                  capture_output=True,env=lab.env,timeout=40)
+
+        rejected = []
+        for label, options in [('different_enrollment',dict(scope=['harbor',fresh,*binding[2:]])),
+                               ('swapped_keys',dict(keys=('clock.pub','audit.pub'))),
+                               ('wrong_digest',dict(expected='0'*64))]:
+            result = run(**options)
+            require(result.returncode == 2 and not result.stdout and
+                    result.stderr.startswith(b'Review blocked.'),'unexpected cadence refusal')
+            rejected.append(label)
+        result = run()
+        require(result.returncode == 0 and json.loads(result.stdout) ==
+                dict(cadence=timing,release='held',customer_acceptance='pending'),
+                'recovered provider schedule differs')
+        return dict(rejected=rejected, matched_generations=3, promoted=False,
+                    independent_custody=False, release='held', customer_acceptance='pending')
 
 
 def recovery_drill(lab,plans,report,tag):
@@ -704,6 +742,10 @@ def exercise(lab,home,service,control,asset,expected):
             raise RuntimeError('accepted missing or substituted grant history')
     restored=custody.recover(*inputs[:6],lab.root,grants=grants)
     cadence=provider_cadence.confirm(cfg,receipt['body']['head'],trial,clock_witness.public_key())
+    schedule=lab.root/'cadence.json'
+    witness=clock_witness.public_key().public_bytes_raw()
+    schedule_pin=review_cadence.retain(schedule,binding,trial,receipt,auditor,witness)
+    del trial,clock_witness,auditor
     chain=review_chain(*inputs,grants=grants,quality=True)
     require(chain['grant_bound'] and chain==review_chain(*inputs[:6],restored,*inputs[7:],grants=grants,quality=True),
             'post-withdrawal restore differs')
@@ -733,6 +775,8 @@ def exercise(lab,home,service,control,asset,expected):
             failures=int(expected=='fail'),unknowns=int(expected=='unknown'),
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
+    cadence['offline_replay']=replay_recovered_cadence(lab,binding,fresh,inputs[7],witness,
+                                                       schedule,schedule_pin,cadence)
     _,scope_fault=interrupted_scope(lab,previous,api,actor,report)
     return dict(provider=facts,cadence=cadence | dict(guard=guard),drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
                 bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
