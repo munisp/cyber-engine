@@ -258,3 +258,114 @@ class SourceIntegrity(TestCase):
                 db.execute('UPDATE audit SET at=at+0.25 WHERE seq=519')
                 verify_sources(db,self.cfg,'harbor')
         self.sample()
+
+    def test_full_batch_reads_signing_material_twice_and_replays(self):
+        from cyberengine import store
+        events = [base.ev('inventory', str(i)) for i in range(200)]
+        with patch.object(store, '_key_version', wraps=store._key_version) as reads:
+            answer = self.request('inventory','events',dict(events=events))
+            self.assertEqual(answer['accepted'], 200)
+            self.assertEqual([call.args[1:] for call in reads.call_args_list],
+                             [('harbor','audit'), ('harbor','audit')])
+        with txn(self.cfg, 'harbor', False) as db:
+            self.assertEqual(verify(db,self.cfg,'harbor'), store.verify_sources(db,self.cfg,'harbor'))
+            self.assertEqual(db.execute("SELECT count(*) FROM audit WHERE verb='ingest'").fetchone()[0], 200)
+        self.assertIsNone(db.audit_version)
+
+    def test_replaced_file_after_api_receipt_rolls_back_events_and_health(self):
+        from cyberengine import api
+        from cyberengine.stage import write_private
+        from cyberengine.store import source_digest
+        self.seed()
+        path = self.path.parent/'harbor'/'audit.key'
+        original = api.audit
+        with txn(self.cfg, 'harbor', False) as db:
+            head = verify(db,self.cfg,'harbor')
+            health = source_digest(db)
+        changed = []
+
+        def replace(*args):
+            tag = original(*args)
+            copy = path.with_suffix('.replacement')
+            write_private(copy, path.read_bytes())
+            copy.replace(path)
+            changed.append(tag)
+            return tag
+
+        batch = dict(events=[base.ev('inventory','new')], dropped=4)
+        with patch.object(api, 'audit', side_effect=replace):
+            self.request('inventory','events',batch,503)
+        self.assertEqual(len(changed), 1)
+        with txn(self.cfg, 'harbor', False) as db:
+            self.assertEqual(verify(db,self.cfg,'harbor'), head)
+            self.assertEqual(source_digest(db), health)
+            self.assertEqual(db.execute('SELECT count(*) FROM event').fetchone()[0], 1)
+        self.assertEqual(self.request('inventory','events',batch)['accepted'], 1)
+        self.assertEqual(self.sample()['dropped'], 7)
+
+    def test_read_transaction_cannot_publish_after_key_replacement(self):
+        from cyberengine.store import AuditKeyChanged
+        from cyberengine.stage import write_private
+        path = self.path.parent/'harbor'/'audit.key'
+        with self.assertRaises(AuditKeyChanged):
+            with txn(self.cfg, 'harbor', False) as db:
+                verify(db,self.cfg,'harbor')
+                copy = path.with_suffix('.copy')
+                write_private(copy, path.read_bytes())
+                copy.replace(path)
+        self.assertIsNone(db.audit_version)
+
+    def test_signer_cannot_follow_a_peer_or_a_different_root(self):
+        from cyberengine.store import audit
+        with txn(self.cfg, 'harbor') as db:
+            head = verify(db,self.cfg,'harbor')
+            for cfg, name in [(self.cfg,'summit'), (dict(self.cfg,_root=self.root),'harbor')]:
+                with self.assertRaisesRegex(ValueError,'wrong audit transaction'):
+                    audit(db, cfg, name, 'harbor-owner', 'example', '0'*64)
+            self.assertEqual(verify(db,self.cfg,'harbor'), head)
+
+    def test_unsafe_audit_or_backup_file_is_rejected(self):
+        from cyberengine.stage import write_private
+        from cyberengine.store import key
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root/'harbor'
+            folder.mkdir()
+            cfg = dict(self.cfg, _root=root)
+            for purpose in ('audit', 'backup'):
+                path = folder/(purpose+'.key')
+                for size in (0, 31, 33):
+                    write_private(path, bytes(size))
+                    with self.assertRaises(ValueError):
+                        key(cfg,'harbor',purpose)
+                    path.unlink()
+                other = root/purpose
+                write_private(other, bytes(32))
+                path.symlink_to(other)
+                with self.assertRaises(OSError):
+                    key(cfg,'harbor',purpose)
+                path.unlink()
+                path.hardlink_to(other)
+                with self.assertRaises(ValueError):
+                    key(cfg,'harbor',purpose)
+                other.unlink()
+                path.chmod(0o644)
+                with self.assertRaises(ValueError):
+                    key(cfg,'harbor',purpose)
+
+    def test_replay_preserves_canonical_ingest_witness_for_mixed_rows(self):
+        import json
+        from cyberengine.store import audit, canonical, digest
+        with txn(self.cfg, 'harbor') as db:
+            for n, kind in enumerate(('inventory', 'inventory', 'posture', 'inventory')):
+                event = base.ev(kind, str(n), principal=None, note='a\n"α,[]')
+                source = 'test-"α' if n < 3 else 'other'
+                body = canonical(event)
+                received = now() + n
+                db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)',
+                           (event['uid'], event['at'], 'app', None, kind, source, received, body, digest(event)))
+                audit(db,self.cfg,'harbor','test','ingest',digest([source,kind,event,received]))
+            verify(db,self.cfg,'harbor')
+            db.execute('UPDATE event SET body=? WHERE uid=?', (json.dumps(event),event['uid']))
+            with self.assertRaisesRegex(ValueError,'event integrity'):
+                verify(db,self.cfg,'harbor')

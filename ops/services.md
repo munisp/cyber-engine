@@ -378,6 +378,14 @@ Offline review of a legacy digest-only journal reports zero verified capture sig
 
 The lab operator controls all keys and directories. Loss of every copy, coordinated rollback, power failure and independent custody remain untested. A sender still needs current API authorization. These signatures attest to local observations only. Keep all artifacts private and dispose of the lab after review.
 
+### Audit continuity within one transaction
+
+On the first ledger check or append, the local store reads the tenant’s private audit key. The transaction reuses that material for the batch and checks the file again immediately before commit. This compares its identity, modification and change timestamps, and bytes. A new file with identical content still causes rollback. After a failure, preserve the original evidence and reconcile the tenant ledger before authorizing a retry. Do not rotate files while the service is running.
+
+The audit and backup readers require 32-byte owner-only regular files with one link. The audit comparison is local to a single transaction. It cannot prove who held the key, prevent changes after the final read or detect every change between samples. Backup keys are checked on read and have no transaction pin. The staging operator controls all test keys.
+
+The stream drill uses separately restored one-event copies for both interrupted sender scenarios. For each tenant it inserts 50 provisional inventory events and a reported drop, checks that the ledger and health changed, then replaces only the copy’s audit file before commit. It repeats the test with identical content in a fresh file. Both attempts must abort and leave the original head, one retained event and the original health digest. The two `key_rollback` results per tenant are outside the paced delivery totals. They do not authorize resubmission or demonstrate independent key custody.
+
 ### How to read a restart
 
 The previous lab could count a forced stop as clean when an idle HTTPS connection held the server open past the 15-second drain limit. Treat historical counts as restart attempts. During a planned stop the lab now waits for both senders, closes its local client, requests termination and checks the pinned server's shutdown completion and process ID in its private output. The server must exit by the expected signal. A timeout, missing completion, wrong process or premature exit fails the drill. The next client uses the same test CA and starts with an empty session pool. Recheck the completion format when changing the server version. Deliberate crash drills still kill a running API before closing the client and require the corresponding exit status.

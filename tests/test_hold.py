@@ -1177,6 +1177,15 @@ class PreflightTests(unittest.TestCase):
                     changes.append((path+[field],value))
             self.assert_evidence_rejected(name, changes)
 
+    def test_resealed_rollback_needs_both_key_changes_and_no_provisional_rows(self):
+        self.assert_evidence_rejected('stream', [
+            ([section,'tenants',tenant,'key_rollback',field], value)
+            for section in ('interrupted_senders', 'partial_senders')
+            for tenant in ('harbor', 'summit')
+            for field, value in [('blocked',['different']), ('blocked',['identical','identical']),
+                                 ('events_per_attempt',50.0), ('retained_events',51),
+                                 ('unchanged_head',1), ('unchanged_health',False)]])
+
     def test_resealed_prefix_review_must_exclude_the_unverified_suffix(self):
         changes = []
         for tenant in ('harbor','summit'):

@@ -3,6 +3,7 @@ import base64, hashlib, hmac, sqlite3, json, time, os, secrets
 from contextlib import contextmanager
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from .private_files import read_file
 
 # Reuse the encoder configuration during ledger replay. Each encode call
 # creates its own recursion markers and output, including on concurrent reads.
@@ -48,11 +49,57 @@ def load(path):
     cfg['_root'] = path.parent
     return cfg
 
+class AuditKeyChanged(ValueError):
+    """The ledger must stay bound to one local signing file through commit."""
+
+
+def _key_version(cfg, t, purpose):
+    if t not in cfg['tenants'] or purpose not in ('audit', 'backup'):
+        raise PermissionError()
+    folder = cfg['_root'] / t
+    if folder.is_symlink():
+        raise PermissionError('invalid key directory')
+    path = folder / (purpose + '.key')
+
+    def version():
+        meta = path.lstat()
+        return meta.st_dev, meta.st_ino, meta.st_ctime_ns, meta.st_mtime_ns
+
+    before = version()
+    data = read_file(path, 32)
+    if len(data) != 32 or before != version():
+        raise ValueError('invalid or changed signing material')
+    return before, data
+
+
 def key(cfg, t, purpose):
-    f = cfg['_root'] / t / (purpose + '.key')
-    if f.stat().st_mode & 0o077:
-        raise PermissionError('private key permissions')
-    return f.read_bytes()
+    return _key_version(cfg, t, purpose)[1]
+
+
+class _TenantConnection(sqlite3.Connection):
+    """A single transaction. Never retain signing material on the shared config."""
+    audit_version = None
+
+
+def _audit_key(db, cfg, tenant):
+    if not isinstance(db, _TenantConnection):
+        # Detached SQLite backups have no live transaction context.
+        return key(cfg, tenant, 'audit')
+    if db.scope != (cfg['_root'], tenant) or not db.in_transaction:
+        raise ValueError('wrong audit transaction')
+    if db.audit_version is None:
+        db.audit_version = _key_version(cfg, tenant, 'audit')
+    return db.audit_version[1]
+
+
+def _check_audit_key(db, cfg, tenant):
+    if db.audit_version is None:
+        return
+    identity, secret = db.audit_version
+    current, data = _key_version(cfg, tenant, 'audit')
+    if current != identity or not hmac.compare_digest(data, secret):
+        raise AuditKeyChanged('audit key changed during transaction')
+
 
 def init(cfg):
     for t,scope in cfg['tenants'].items():
@@ -87,7 +134,8 @@ def txn(cfg, t, write=True):
     if t not in cfg['tenants']:
         raise PermissionError()
     p = cfg['_root'] / t / 'state.db'
-    db = sqlite3.connect(p.as_uri() + '?mode=rw', uri=True, timeout=5)
+    db = sqlite3.connect(p.as_uri() + '?mode=rw', uri=True, timeout=5, factory=_TenantConnection)
+    db.scope = (cfg['_root'], t)
     db.row_factory = sqlite3.Row
     try:
         db.execute('PRAGMA synchronous=FULL')
@@ -101,11 +149,14 @@ def txn(cfg, t, write=True):
             if not row or row[0] != expected:
                 raise ValueError('restart checkpoint mismatch')
         yield db
+        _check_audit_key(db, cfg, t)
         db.commit()
     except BaseException:
         db.rollback()
         raise
-    finally:db.close()
+    finally:
+        db.audit_version = None
+        db.close()
 
 def rows(db, sql, *params):
     return [dict(x) for x in db.execute(sql, params)]
@@ -114,7 +165,7 @@ def audit(db, cfg, t, actor, verb, ref):
     prev = db.execute('SELECT seq,tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
     seq, prev = (prev[0] + 1, prev[1]) if prev else (1, 'genesis')
     data = [seq, now(), actor, verb, ref, prev]
-    tag = hmac.digest(key(cfg, t, 'audit'), canonical([t, data]).encode(), 'sha256').hex()
+    tag = hmac.digest(_audit_key(db, cfg, t), canonical([t, data]).encode(), 'sha256').hex()
     db.execute('INSERT INTO audit VALUES(?,?,?,?,?,?,?)', data + [tag])
     return tag
 
@@ -234,7 +285,7 @@ def verify_sources(db, cfg, tenant):
     Remember only the pre-write snapshot. A failed request cannot advance
     this checkpoint over uncommitted writes. Full verification is independent.
     """
-    secret = key(cfg, tenant, 'audit')
+    secret = _audit_key(db, cfg, tenant)
     checkpoints = cfg.get('_source_prefixes', {})
     checkpoint = checkpoints.get(tenant)
     upto = checkpoint[0] if checkpoint else 0
@@ -270,7 +321,7 @@ def verify(db, cfg, t, *, workflow_only=False):
     source_ref = None
     source_seen = False
     prev = 'genesis'
-    secret = key(cfg, t, 'audit')
+    secret = _audit_key(db, cfg, t)
     signed_events = set()
     holds = {digest([{},dict(enabled=value),dict(hold=value)]):int(value) for value in (False,True)}
     held = None
@@ -288,8 +339,9 @@ def verify(db, cfg, t, *, workflow_only=False):
     release_records = []
     assurance_records = []
     registers = []
-    for i,row in enumerate(db.execute('SELECT * FROM audit ORDER BY seq'),1):
-        values = list(row)
+    ledger = db.execute('SELECT * FROM audit ORDER BY seq')
+    ledger.row_factory = None
+    for i, values in enumerate(ledger, 1):
         tag = check_audit_row(secret, t, values, i, prev)
         actor,verb,ref = values[2:5]
         if retired and (verb not in ('retire_event','expire') or actor!=retiring_actor):
@@ -427,12 +479,24 @@ def verify(db, cfg, t, *, workflow_only=False):
                 raise ValueError('report projection integrity')
     elif observation_tags or plan_ref is not None:
         raise ValueError('missing report history')
-    for row in db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event'):
+    events = db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event')
+    events.row_factory = None
+    pair = None
+    for row in events:
         uid, at, asset, principal, kind, source, received, body, tag = row
         e = json.loads(body)
-        witness = digest([source,kind,e,received])
         if ((uid,at,asset,principal)!=(e['uid'],e['at'],e['asset'],e['principal'])
-                or canonical(e)!=body or digest_canonical(body)!=tag or witness not in signed_events):
+                or canonical(e)!=body or digest_canonical(body)!=tag or type(received) is not int):
+            raise ValueError('event integrity')
+        # Reuse only the byte-checked canonical object. Preserve the exact
+        # [source,kind,event,received] encoding used by ingest and retirement.
+        if type(source) is not str or type(kind) is not str:
+            raise ValueError('event integrity')
+        if pair != (source, kind):
+            pair = (source, kind)
+            prefix = canonical(pair)[:-1]
+        witness = digest_canonical(f'{prefix},{body},{received}]')
+        if witness not in signed_events:
             raise ValueError('event integrity')
         signed_events.remove(witness)
     if signed_events:

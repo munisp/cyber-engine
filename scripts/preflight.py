@@ -185,7 +185,9 @@ def check_stream(report):
                       captured_batches=2, witnessed_capture_floor=2, captured_without_receipt=1,
                       unverified_batches=1, witness_tip_matched=True, retention=retained(1,1),
                       review_required=True, resume_authorized=False, release='held', customer_acceptance='pending')
-        interruptions[tenant] = dict(sender_exit=code, review=review, prefix_review=prefix, replay_blocked=True, revoked_status=401,
+        rollback = dict(blocked=['different','identical'], events_per_attempt=50, retained_events=1,
+                        unchanged_head=True, unchanged_health=True)
+        interruptions[tenant] = dict(key_rollback=rollback, sender_exit=code, review=review, prefix_review=prefix, replay_blocked=True, revoked_status=401,
                                       first_exit=72, recovered_prefix=1, position_handoff=False,
                                       capture_floor_before_restart=2, triple_loss_rejected=True,
                                       paired_loss_rejected=True, preserved_captures=2, appended_after_restart=1,

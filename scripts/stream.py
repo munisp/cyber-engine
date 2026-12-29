@@ -260,6 +260,46 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
         raise RuntimeError('sender did not stop at the requested boundary')
 
 
+def check_key_rollback(cfg, tenant, head):
+    """Exercise a real write on a quarantined copy only, outside the paced run."""
+    from cyberengine.engine import ingest
+    from cyberengine.stage import write_private
+    from cyberengine.store import AuditKeyChanged, key, source_digest, verify_sources
+    from cyberengine.types import Batch
+
+    path = cfg['_root']/tenant/'audit.key'
+    original = key(cfg, tenant, 'audit')
+    with txn(cfg, tenant, False) as db:
+        require(verify(db, cfg, tenant) == head, 'unexpected copied ledger')
+        health = source_digest(db)
+    batch = Batch(dropped=1, events=[dict(schema_version='1.0', uid=digest([tenant,'rollback',i]),
+                               asset='app', at=now(), kind='inventory') for i in range(SIZE)])
+    blocked = []
+    for label, material in [('different', os.urandom(32)), ('identical', original)]:
+        replacement = path.with_suffix('.replacement')
+        write_private(replacement, material)
+        try:
+            with txn(cfg, tenant) as db:
+                verify_sources(db, cfg, tenant)
+                result = ingest(db, cfg, tenant, tenant+'-inventory', 'inventory', batch, set())
+                require(result['accepted'] == SIZE and source_digest(db) != health
+                        and verify(db, cfg, tenant) != head, 'missing provisional batch')
+                replacement.replace(path)
+        except AuditKeyChanged:
+            blocked.append(label)
+        else:
+            raise RuntimeError('audit file replacement committed')
+        if label == 'different':
+            write_private(replacement, original)
+            replacement.replace(path)
+        with txn(cfg, tenant, False) as db:
+            require(verify(db, cfg, tenant) == head and source_digest(db) == health
+                    and db.execute('SELECT count(*) FROM event').fetchone()[0] == 1,
+                    'quarantine rollback changed the retained evidence')
+    return dict(blocked=blocked, events_per_attempt=SIZE, retained_events=1,
+                unchanged_head=True, unchanged_health=True)
+
+
 def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned):
     """Verify the stopped sender against a quarantined copy before any refill."""
     from cyberengine.stage import write_private
@@ -282,7 +322,7 @@ def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned):
                                   stopped_after=1, witness_tip=tip)
         require(report['captured_without_receipt'] == 1 and report['unverified_batches'] == planned-2
                 and report['review_required'] and not report['resume_authorized'], 'wrong prefix review')
-        return report
+        return report, check_key_rollback(dict(cfg, _root=root), tenant, head)
 
 
 def interruption_drill(lab, *, partial=False):
@@ -295,6 +335,7 @@ def interruption_drill(lab, *, partial=False):
     preserved = {}
     floors = {}
     prefixes = {}
+    rollbacks = {}
     planned = 4 if partial else 3
     intent_tips = {}
 
@@ -338,7 +379,7 @@ def interruption_drill(lab, *, partial=False):
                 seals = set(paths[2].glob('*.seal'))
                 require(seals == {paths[2]/'0.seal', paths[2]/'1.seal'}, 'wrong signed prefix')
                 saved = {path: identity(path) for path in stored | retained | seals}
-                prefixes[tenant] = review_saved_prefix(cfg, tenant, sender, paths, witness.public_key(), captures, planned)
+                prefixes[tenant], rollbacks[tenant] = review_saved_prefix(cfg, tenant, sender, paths, witness.public_key(), captures, planned)
                 # Exercise loss on a stopped copy without touching the original evidence.
                 with tempfile.TemporaryDirectory() as scratch:
                     copies = [shutil.copytree(p, Path(scratch)/p.name) for p in (*paths, captures)]
@@ -409,7 +450,7 @@ def interruption_drill(lab, *, partial=False):
                     'ambiguous partial capture was miscounted')
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
-        outcomes[tenant] = dict(sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
+        outcomes[tenant] = dict(key_rollback=rollbacks[tenant], sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
                                 first_exit=72, recovered_prefix=1, position_handoff=False,
                                 preserved_captures=preserved[tenant], paired_loss_rejected=True,
                                 capture_floor_before_restart=floors[tenant], triple_loss_rejected=True,
