@@ -2,6 +2,19 @@
 
 These are short-lived local service tests with two invented tenants. The native suite uses the actual upstream binaries and libraries. None of the commands require customer addresses, accounts, mounts, cluster access or API keys. The loaded test issuer, development servers and plaintext internal listeners are unsuitable for shared machines.
 
+## Kafka provenance for the 29 December replay comparison
+
+The Apache archive returned HTTP 503 during dependency setup. For this checkpoint the service and resilience drills used the native Kafka 4.0.0 distribution extracted from the public `apache/kafka:4.0.0` Linux amd64 image. No image or container was started. The lab verified the manifest and layer digests against the registry index. It retained only regular files under `opt/kafka/bin`, `opt/kafka/config` and `opt/kafka/libs` for local execution. The default archive pin in the repository is unchanged.
+
+| Source or inventory | SHA-256 |
+| --- | --- |
+| Image index | `3f7b939115cd4872e9cee9369d80bd69712fde55f9902f46d793f64848dedc75` |
+| Linux amd64 manifest | `01b9a4030e54c6068e66eb3ba4cb82c0d89238629ef1c30d79b86036bf89b1b7` |
+| Kafka layer | `b42f712acf6d10d563f5d08f37f126c68f3cbbb44d108d3757ccb0029a48640b` |
+| 199 regular files | `1d89176a69be4cf083a76eb71717fcb7c7de6cdadb36e9a90b264c88e5b7645b` |
+
+The inventory hash covers the output of `find bin config libs -type f | LC_ALL=C sort | xargs sha256sum` from the extracted Kafka directory. The three launch scripts matched the Apache Kafka 4.0.0 source tag. All 20 Kafka 4.0.0 JARs differed in archive bytes from Maven Central. The entry names and every uncompressed entry matched. This comparison does not establish archive identity, publisher signature verification or independent distribution approval.
+
 ## Reproduce
 
 Use a disposable, single-user Debian 13 amd64 VM with CPython 3.12, OpenJDK 21, Go 1.27.5, Node 20+, GNU Make, curl, tar, unzip, dpkg-deb and normal Debian runtime libraries. For all suites reserve at least 12 GiB of scratch space and 12 GiB of RAM for this setup. Use an unprivileged account. Review the distribution manifest, Go modules and Python pins before enabling package downloads. Keep the scratch path short, private and outside the repository.
@@ -408,7 +421,7 @@ Each provider run records six planned API stops. Two follow sender interruptions
 
 During a planned pause the supervisor waits for both delivery threads, then retains a private snapshot of the tenant, manifest digest, signed journal tip, delivery position, signed capture count and file identities. This includes unsent batches already covered by the last signed receipt. The capture writer may continue adding later batches. No delivery claims or receipts may be added while paused.
 
-After the checkpoint checks, the supervisor reopens both senders in read-only workers during guarded API startup. Each worker replays signatures and checks every acknowledged batch and each extra capture covered by the retained count. A worker cannot publish. Each worker reads its own tenant database in a query-only transaction and verifies its ledger. It compares the complete ordered inventory receipt list with the signed manifest references and local acknowledgements. The final acknowledgement must be at the exact sequence and head of the retained checkpoint. The guarded API separately verifies the checkpoint signatures and reviewer policy.
+After verified shutdown the supervisor compares the private configuration with the expected stopped state. Two workers use this frozen copy to replay local files after both checkpoints have been signed. On renewal, replay may overlap the deliberate reviewer refusal. They wait for the supervisor to confirm the same configuration again after the reviewer trial. Review failure cancels the wait and drains both workers. Only a complete pair of proofs permits the ledger comparisons during guarded API startup. Each worker replays signatures and checks every acknowledged batch and each extra capture covered by the retained count. A worker cannot publish. Each worker reads its own tenant database in a query-only transaction and verifies its ledger. It compares the complete ordered inventory receipt list with the signed manifest references and local acknowledgements. The final acknowledgement must be at the exact sequence and head of the retained checkpoint. The guarded API separately verifies the checkpoint signatures and reviewer policy.
 
 Once both workers and the API are ready, each tenant's first audit read requests the final row at the retained position. The checks run concurrently across tenants. Each response must show just that row and match the sequence, actor, operation, batch reference and tag. The supervisor waits for both checks even when one fails. This controlled test has no other traffic at the restart boundary. A later legitimate write would also stop it and require reconciliation. The public counts cover overlapping prefixes of 66 and 133 batches per tenant. Do not add them to estimate distinct deliveries.
 
@@ -420,11 +433,23 @@ After verified shutdown the supervisor signs a private handoff that binds the ch
 
 Keep handoffs inside private lab storage. The supervisor holds the trusted digest and signing key in memory. These checks do not authorize retries, establish independent custody or recover a lost supervisor. Preserve the existing offline reconciliation process if it exits. Successful validation demonstrates only the sampled states. All processes share one staging account.
 
-The stream records elapsed microseconds for the initial snapshot, client drain and shutdown, stale checkpoint refusal, checkpoint signing and review, changed reviewer refusal, guarded startup and validation of both tenants. Both refusal durations must be zero on the initial checkpoint and positive on renewal. The seven durations must sum to the observed pause. For each tenant the reviewer independently recomputes overlap between the local replay interval and startup, which includes configuration loading. Validation includes any wait for unfinished workers. Overlapping checks count once in elapsed time. The senders keep the original 600 ms schedule throughout. A late receipt includes time spent waiting to send and storing the acknowledgement. The full pause includes deliberate refusals and post-start validation, so it cannot establish a service outage objective.
+The stream records elapsed microseconds for the initial snapshot, client drain and shutdown, stale checkpoint refusal, checkpoint signing and review, changed reviewer refusal, guarded startup and validation of both tenants. Both refusal durations must be zero on the initial checkpoint and positive on renewal. The seven durations must sum to the observed pause. Each worker records the start and finish of file replay and the start and finish of ledger reconciliation. Offline review rejects replay before checkpoint signing completes or ledger access before checkpoint review ends. It recomputes the intersection of these intervals with the reviewer refusal and startup separately. Time spent waiting between file replay and reconciliation contributes to the total pause only. Validation includes any wait for unfinished workers. Overlapping checks count once in elapsed time. The senders keep the original 600 ms schedule throughout. A late receipt includes time spent waiting to send and storing the acknowledgement. The full pause includes deliberate refusals and post-start validation, so it cannot establish a service outage objective.
+
+#### Sender replay during checkpoint review on 29 December 2026
+
+The same isolated host ran `make -s stream` first on [the baseline](https://github.com/munisp/cyber-engine/commit/6ece451a20bfb4ba86e537745388fac525000ab5) then with both file replays overlapping checkpoint review and finally on this revision with replay deferred until signing completed. All three runs kept the 600 ms schedule and reconciled all 20,000 synthetic events across 400 batches and two planned stops per run. Each digest covers the original JSON output. The current trial supplies `evidence/stream.json`.
+
+| Trial | Late receipts | Send to receipt p95 (ms) | Combined pause (s) | SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Baseline | 26 | 193.18 | 7.072 | `cd9893d9dc9a005df60ca60854ede2b3eb6074c516731154ca12fab279b7ed06` |
+| Concurrent review and file replay | 30 | 169.90 | 8.470 | `03989157f6cbe20d98bc078990e060c3e78e8380aaeb1ea6c6bf90df00a17b5f` |
+| Replay after signing | 32 | 169.44 | 7.970 | `35d679e8bf4fc264722209eaabd8fe976eb7b5282b46d19561339320731de872` |
+
+The deadline starts at the scheduled slot. The batch percentile starts when sending begins. These are single observations on a shared host. Kafka dependency verification ran during part of the baseline trial, so the comparison cannot isolate the effect of the change. The two workers can overlap each other, so adding their overlaps would overstate any savings. The supervisor still holds private state in memory. Loss of that state requires independent reconciliation.
 
 #### Planned restart comparison on 29 December 2026
 
-The lab ran `make -s stream` on [the previous source](https://github.com/munisp/cyber-engine/commit/da390b791e826c60c5ebf3cdd1932081cd4fc9a6) and this revision sequentially after dependency setup. Each trial used two synthetic tenants, a 600 ms interval, two planned stops, 400 batches and 20,000 events. Both ledgers reconciled in each trial. The signed handoff trial supplies the raw `evidence/stream.json` in this checkpoint. The first row summarizes the separate control trial. Digests identify the original JSON output for each trial.
+The lab ran `make -s stream` on [the previous source](https://github.com/munisp/cyber-engine/commit/da390b791e826c60c5ebf3cdd1932081cd4fc9a6) and [the signed handoff revision](https://github.com/munisp/cyber-engine/commit/ac955bba1cf4353e89fcf5c3d37ac892315b6b96) sequentially after dependency setup. Each trial used two synthetic tenants, a 600 ms interval, two planned stops, 400 batches and 20,000 events. Both ledgers reconciled in each trial. That historical trial is recorded in the signed handoff revision. The first row summarizes the separate control trial. Digests identify the original JSON output for each trial.
 
 | Trial | Late receipts | Send to receipt p95 (ms) | Combined startup (s) | Combined pause (s) | SHA-256 |
 | --- | ---: | ---: | ---: | ---: | --- |

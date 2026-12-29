@@ -1377,7 +1377,8 @@ class PreflightTests(unittest.TestCase):
         replays = []
         for i, (_, end) in enumerate(barriers):
             ready = end-phases[i]['validation']
-            replays.append({t:dict(first_us=ready-1, last_us=ready, overlap_us=1,
+            replays.append({t:dict(first_us=ready-1, replayed_us=ready, joining_us=ready,
+                                   last_us=ready+1, review_overlap_us=0, overlap_us=1,
                                    records=(133,267)[i]) for t in tracks})
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
@@ -1413,9 +1414,29 @@ class PreflightTests(unittest.TestCase):
             for tenant in ('harbor','summit'):
                 row = path+[i,tenant]
                 changes.extend([(row+['first_us'],0), (row+['last_us'],2**63),
+                                (row+['review_overlap_us'],True), (row+['review_overlap_us'],2**63),
+                                (row+['joining_us'],0), (row+['replayed_us'],2**63),
                                 (row+['overlap_us'],True), (row+['overlap_us'],2**63),
                                 (row+['records'],float(count)), (row+['records'],count-1)])
         self.assert_evidence_rejected('stream',changes)
+
+    def test_replay_wait_time_is_excluded_and_early_ledger_reads_rejected(self):
+        from scripts.preflight import check_stream
+        baseline = json.loads(self.data['evidence/stream.json'])
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (10,10))
+        timing = result['pacing']
+        row = timing['sender_replay'][1]['summit']
+        start = timing['restart_checks_us'][1][0]
+        row.update(first_us=start+4, replayed_us=start+5, joining_us=start+6,
+                   last_us=start+7, review_overlap_us=1, overlap_us=0)
+        check_stream(baseline | result)
+        for key, value in [('first_us',start+3), ('joining_us',start+4),
+                           ('replayed_us',start+7), ('overlap_us',1), ('review_overlap_us',3)]:
+            original = row[key]
+            row[key] = value
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                check_stream(baseline | result)
+            row[key] = original
 
     def test_startup_overlap_excludes_time_after_api_ready(self):
         from scripts.preflight import check_stream

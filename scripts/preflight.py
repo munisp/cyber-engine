@@ -66,12 +66,18 @@ def check_pacing(pacing, duration, windows, latency):
         launch = ready - phase['startup']
         replay = replays[index]
         require(type(replay) is dict and set(replay) == set(tracks))
+        signed = launch - phase['reviewer_refusal']
         for row in replay.values():
-            require(type(row) is dict and set(row) == {'first_us','last_us','records','overlap_us'}
-                    and integers(row.values()))
+            require(type(row) is dict and set(row) == {
+                'first_us','replayed_us','joining_us','last_us','records','review_overlap_us','overlap_us'}
+                and integers(row.values()))
             first, last = row['first_us'], row['last_us']
-            require(launch <= first < last <= end and row['records'] == (133,267)[index]
-                    and row['overlap_us'] == max(0,min(last, ready)-first))
+            replayed, joining = row['replayed_us'], row['joining_us']
+            require(signed <= first < replayed <= joining < last <= end and joining >= launch
+                    and row['records'] == (133,267)[index]
+                    and row['review_overlap_us'] == max(0,min(replayed,launch)-first)
+                    and row['overlap_us'] == max(0,min(replayed,ready)-max(first,launch))
+                                              + max(0,min(last,ready)-joining))
 
     totals = {}
     pooled = []

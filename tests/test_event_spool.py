@@ -355,6 +355,108 @@ class CaptureRecovery(unittest.TestCase):
         peer.record(0, digest('peer receipt'))
         return {'harbor':self.open(), 'summit':peer}, reopen
 
+    def test_replay_reads_local_files_during_review_but_waits_to_compare_ledgers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from time import monotonic_ns
+        from scripts.stream import pause_senders, restart_senders
+        boxes, restore = self.paired_senders()
+        opened = {t:Event() for t in boxes}
+        approved = Event()
+        compared = []
+        validated = []
+
+        def reopen(t):
+            box = restore(t)
+            opened[t].set()
+            return box
+
+        def compare(t, box):
+            self.assertTrue(approved.is_set())
+            self.assertEqual(box.position, boxes[t].position)
+            compared.append(t)
+
+        def review():
+            self.assertTrue(all(e.wait(5) for e in opened.values()))
+            self.assertFalse(compared or validated)
+            approved.set()
+            return monotonic_ns(), compare
+
+        def validate(t):
+            self.assertCountEqual(compared, boxes.keys())
+            validated.append(t)
+
+        with ThreadPoolExecutor(2) as pool:
+            result, _, _, timing = restart_senders(pool, pause_senders(boxes, 1), 1, reopen,
+                                                  lambda:2, validate, monotonic_ns, review=review)
+        self.assertCountEqual(validated, boxes.keys())
+        self.assertEqual(pause_senders(result, 1), pause_senders(boxes, 1))
+        for row in timing.values():
+            self.assertGreater(row['review_overlap_us'], 0)
+            self.assertLessEqual(row['replayed_us'], row['joining_us'])
+
+    def test_review_failure_drains_waiting_workers_before_return(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from time import monotonic_ns
+        from scripts.stream import pause_senders, restart_senders
+        boxes, restore = self.paired_senders()
+        boundary = pause_senders(boxes, 1)
+        opened = {t:Event() for t in boxes}
+
+        def reopen(t):
+            box = restore(t)
+            opened[t].set()
+            return box
+
+        def refuse():
+            self.assertTrue(all(e.wait(5) for e in opened.values()))
+            raise RuntimeError('review withheld')
+
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(RuntimeError, 'review withheld'):
+                restart_senders(pool, boundary, 1, reopen, self.fail, self.fail,
+                                monotonic_ns, review=refuse, confirm=self.fail)
+            self.assertEqual(pool.submit(pause_senders, boxes, 1).result(timeout=5), boundary)
+
+    def test_reconciliation_failure_blocks_both_live_checks(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from time import monotonic_ns
+        from scripts.stream import pause_senders, restart_senders
+        boxes, restore = self.paired_senders()
+        finished = Event()
+
+        def compare(t, box):
+            if t == 'harbor':
+                raise RuntimeError('unmatched ledger')
+            finished.set()
+
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(RuntimeError, 'unmatched ledger'):
+                restart_senders(pool, pause_senders(boxes, 1), 1, restore, lambda:2, self.fail,
+                                monotonic_ns, review=lambda:(monotonic_ns(), compare), confirm=self.fail)
+            self.assertTrue(finished.is_set())
+
+    def test_stopped_configuration_requires_private_exact_snapshot(self):
+        from types import SimpleNamespace
+        from scripts.stream import stopped_config
+        from cyberengine.store import canonical
+        path = self.root/'stopped'
+        lab = SimpleNamespace(path=path)
+        path.write_text(canonical(self.cfg))
+        path.chmod(0o600)
+        cfg = stopped_config(lab, self.cfg)
+        self.assertEqual(cfg, self.cfg | {'_root':self.root})
+        for change in [canonical(self.cfg | {'issuer':'changed'}), canonical(self.cfg)+' ']:
+            path.write_text(change)
+            with self.assertRaises(RuntimeError):
+                stopped_config(lab, self.cfg)
+        path.write_text(canonical(self.cfg))
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            stopped_config(lab, self.cfg)
+
     def test_restart_cannot_substitute_peer_with_same_delivery_count(self):
         from concurrent.futures import ThreadPoolExecutor
         from scripts.stream import pause_senders, restart_senders

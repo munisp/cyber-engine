@@ -1,5 +1,5 @@
 """Paced synthetic batches through two loopback TLS sessions and two clean API restarts."""
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from threading import Event
 from contextlib import closing
 import json
@@ -20,7 +20,7 @@ from scripts.inventory_review import review as review_inventory
 from cyberengine.relay import read_file
 from legacy.defense import unique_keys
 from cyberengine.stage import issue
-from cyberengine.store import digest,now,load,snapshot,recover,verify,txn
+from cyberengine.store import canonical,digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
 from scripts import metric_evidence, stream_restart
 from scripts.event_spool import WitnessedOutbox, ReviewRequired, capture_windows
@@ -127,23 +127,47 @@ def match_live_tail(expected, data):
             and all(rows[0].get(k) == v for k,v in expected.items()), 'different live receipt')
 
 
-def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, *, confirm=None):
-    """Overlap local replay with guarded startup. No publishing in this phase."""
+def stopped_config(lab, expected):
+    """Freeze the exact stopped configuration before the reviewer refusal trial."""
+    raw = read_file(lab.path, 1_048_576)
+    require(raw == canonical(expected).encode(), 'different stopped configuration')
+    return json.loads(raw, object_pairs_hook=unique_keys) | {'_root': lab.path.parent}
+
+
+def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, *,
+                    review=None, confirm=None):
+    """Only local file replay can overlap checkpoint review. No publishing here."""
     require(set(expected) == set(TENANTS), 'incomplete restart boundary')
+    gate = Future()
 
     def rebuild(t):
         start = clock()
         box = reopen(t)
         require(box.tenant == t and box.position[0] == first, 'outbox progress mismatch')
         box.confirm_restart(expected[t])
-        return box, start, clock()
+        replayed = clock()
+        reconcile = gate.result()
+        joining = clock()
+        reconcile(t, box)
+        return box, start, replayed, joining, clock()
 
-    jobs = {t: pool.submit(rebuild, t) for t in TENANTS}
+    jobs = {}
     try:
+        for tenant in TENANTS:
+            jobs[tenant] = pool.submit(rebuild, tenant)
+        if review is not None:
+            launch, reconcile = review()
+            require(callable(reconcile), 'missing restart reconciliation')
+        else:
+            launch, reconcile = clock(), lambda t, box: None
+        gate.set_result(reconcile)
         checked = start_api()
         ready = clock()
         require(type(checked) is int and checked == len(TENANTS), 'incomplete checkpoint startup')
     finally:
+        # A failed checkpoint or worker submission must not strand a peer
+        # waiting for permission to open the ledger.
+        gate.cancel()
         wait(jobs.values())
     results = {t: job.result() for t,job in jobs.items()}
     # Always drain both checks, even if one raises. No worker may be
@@ -153,14 +177,17 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
     for check in checks:
         check.result()
     restored, timings, observed = {}, {}, {}
-    for tenant, (box, start, finish) in results.items():
+    for tenant, (box, start, replayed, joining, finish) in results.items():
         # A successful replay may have finished before the server started.
         # Recheck after both tenant API checks and before returning either sender.
         observed[tenant] = box.restart_boundary()
         require(observed[tenant] == expected[tenant], 'sender changed during restart')
         restored[tenant] = box
-        timings[tenant] = dict(first_us=start, last_us=finish, records=box.sequence,
-                               overlap_us=max(0, min(ready, finish)-start))
+        timings[tenant] = dict(first_us=start, replayed_us=replayed, joining_us=joining,
+                               last_us=finish, records=box.sequence,
+                               review_overlap_us=max(0, min(launch, replayed)-start),
+                               overlap_us=max(0, min(ready, replayed)-max(launch, start))
+                                          + max(0, min(ready, finish)-joining))
     if confirm is not None:
         confirm(observed)
     return restored, checked, ready, timings
@@ -772,26 +799,36 @@ def exercise(lab):
                 stopped = clock()
                 shutdown = lab.stop('engine')
                 drained = clock()
+                stopped_cfg = dict(lab.cfg)
+                if previous:
+                    stopped_cfg['checkpoint_reviewers'] = lab.review_policy
+                config = stopped_config(lab, stopped_cfg)
+                tails, matches = {}, {}
+
+                # Finish checkpoint signing before file replay. Only the
+                # reviewer refusal may overlap, using the frozen config above.
                 stale_exit = lab.reject_restart(previous) if previous else None
                 reviewed_from = clock() if previous else drained
                 previous, continuity = lab.checkpoints(previous)
                 lab.cfg['require_restart_checkpoints'] = True
                 signed = clock()
-                reviewer_exit = lab.reject_changed_reviewer(previous) if stale_exit else None
-                launch = clock() if stale_exit else signed
-                # The API launch rewrites the config file. Take a stable copy
-                # after the deliberate reviewer refusal has restored the file.
-                config = load(lab.path)
+                reviewer_exit = launch = None
 
-                proofs = {proof[0]: proof for proof in previous}
-                tails, matches = {}, {}
+                def review():
+                    nonlocal reviewer_exit, launch
+                    reviewer_exit = lab.reject_changed_reviewer(previous) if stale_exit else None
+                    require(stopped_config(lab, stopped_cfg) == config, 'changed replay configuration')
+                    proofs = {proof[0]: proof for proof in previous}
+                    require(set(proofs) == set(TENANTS) and len(previous) == len(TENANTS),
+                            'incomplete restart proofs')
 
-                def restore(t):
-                    box = reopen(t, config=config)
-                    tags = read_tags([box.box.folder/f'{i}.tag' for i in range(n)])
-                    tails[t] = match_prefix(config, t, proofs[t], box.box.entries[:n], tags)
-                    matches[t] = dict(receipts=len(tags), events=sum(row[0] for row in box.box.entries[:n]))
-                    return box
+                    def reconcile(t, box):
+                        tags = read_tags([box.box.folder/f'{i}.tag' for i in range(n)])
+                        tails[t] = match_prefix(config, t, proofs[t], box.box.entries[:n], tags)
+                        matches[t] = dict(receipts=len(tags), events=sum(row[0] for row in box.box.entries[:n]))
+
+                    launch = clock() if stale_exit else signed
+                    return launch, reconcile
 
                 def validate(t):
                     tail = tails[t]
@@ -810,7 +847,8 @@ def exercise(lab):
 
                 confirm = None
                 boxes, checked, ready, replay = restart_senders(
-                    pool, boundary, n, restore, activate, validate, clock,
+                    pool, boundary, n, lambda t: reopen(t, config=config), activate, validate, clock,
+                    review=review,
                     confirm=lambda observed: confirm(observed))
                 handoffs += 1
                 replays.append(replay)
