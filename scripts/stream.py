@@ -1,6 +1,6 @@
 """Paced synthetic batches through two loopback TLS sessions and two clean API restarts."""
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from threading import Event
+from threading import Event, Lock
 from contextlib import closing
 import json
 import sqlite3
@@ -125,6 +125,26 @@ def match_live_tail(expected, data):
     require(data['head'] == expected['tag'] and type(rows) is list and len(rows) == 1
             and type(rows[0].get('seq')) is int
             and all(rows[0].get(k) == v for k,v in expected.items()), 'different live receipt')
+
+
+def verify_restart_reads(config, tenant, tail, samples):
+    """Only the checkpoint read and two distinct metrics reads may extend the cut."""
+    require(len(samples) == 3 and len({tag for tag, ref in samples}) == 3
+            and len({ref for tag, ref in samples}) == 3, 'reused restart read')
+    with txn(config, tenant, False) as db:
+        db.execute('PRAGMA query_only=ON')
+        head = verify(db, config, tenant)
+        actual = [tuple(row) for row in db.execute(
+            'SELECT seq,prev,actor,verb,tag,ref FROM audit WHERE seq>? ORDER BY seq LIMIT 4',
+            (tail['seq'],))]
+    expected = []
+    previous = tail['tag']
+    roles = [('custodian','audit'), ('analyst','metrics'), ('analyst','metrics')]
+    for i, ((role, verb), (tag, ref)) in enumerate(zip(roles, samples, strict=True), 1):
+        expected.append((tail['seq']+i, previous, tenant+'-'+role, verb, tag, ref))
+        previous = tag
+    require(actual == expected and head == previous, 'unmatched restart reads')
+    return len(actual)
 
 
 def stopped_config(lab, expected):
@@ -779,6 +799,7 @@ def exercise(lab):
     replays = []
     supervisor = Ed25519PrivateKey.generate()
     preparations = []
+    release_checks = []
     handoffs = 0
     origin = time.monotonic_ns()
 
@@ -830,14 +851,41 @@ def exercise(lab):
                     launch = clock() if stale_exit else signed
                     return launch, reconcile
 
+                # Only the live validation requests share this turn. Capture and
+                # normal publishing remain independent for the two tenants.
+                turn = Lock()
+                reads, windows = {}, {}
+
                 def validate(t):
-                    tail = tails[t]
-                    match_live_tail(tail, call(t,'custodian','audit?offset='+str(tail['seq']-1)))
-                    matches[t]['live_tail'] = True
-                    require(call(t,'analyst','metrics')['events']==n*SIZE,'lost committed event')
-                    invalid = [batch(t,-1)[0],batch(t,0)[0]]
-                    call(t,'inventory','events',dict(events=invalid),409)
-                    require(call(t,'analyst','metrics')['events']==n*SIZE,'partial insert')
+                    with turn:
+                        start = clock()
+                        tail = tails[t]
+                        params = {'offset': str(tail['seq']-1)}
+                        response = lab.client.get(f'{lab.api}/v1/{t}/audit', params=params,
+                            headers={'Authorization':'Bearer '+tokens[t,'custodian']})
+                        require(response.status_code == 200, 'restart audit read failed')
+                        reply = json.loads(response.content, object_pairs_hook=unique_keys)
+                        require(set(reply) == {'tenant','data','audit_tag'} and reply['tenant'] == t,
+                                'wrong restart response')
+                        match_live_tail(tail, reply['data'])
+                        matches[t]['live_tail'] = True
+                        reads[t] = [(reply['audit_tag'], digest([params, None, reply['data']]))]
+                        for attempt in range(2):
+                            if attempt:
+                                invalid = [batch(t,-1)[0],batch(t,0)[0]]
+                                call(t,'inventory','events',dict(events=invalid),409)
+                            data, sample = metric_evidence.measure(lab.client, lab.api, t, tokens[t,'analyst'])
+                            require(data['events'] == n*SIZE, 'wrong event count during restart')
+                            reads[t].append((sample[1], sample[2]))
+                        windows[t] = [start, clock()]
+
+                def authorize(observed):
+                    start = clock()
+                    verified_reads = {t: verify_restart_reads(config, t, tails[t], reads[t])
+                                      for t in TENANTS}
+                    confirm(observed)
+                    release_checks.append(dict(live_us=windows, verified_reads=verified_reads,
+                                               review_us=[start, clock()]))
 
                 def activate():
                     nonlocal confirm
@@ -849,7 +897,7 @@ def exercise(lab):
                 boxes, checked, ready, replay = restart_senders(
                     pool, boundary, n, lambda t: reopen(t, config=config), activate, validate, clock,
                     review=review,
-                    confirm=lambda observed: confirm(observed))
+                    confirm=authorize)
                 handoffs += 1
                 replays.append(replay)
                 guarded.append(dict(matched_prefix=matches, shutdown=shutdown, checkpoint_tenants=checked, stale_exit=stale_exit,
@@ -898,7 +946,7 @@ def exercise(lab):
     return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
         witness=dict(verified_records=verified, independent_custody=False),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
-        planned_imports_us=preparations, signed_handoffs=handoffs,
+        planned_imports_us=preparations, signed_handoffs=handoffs, release_checks=release_checks,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
         restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)

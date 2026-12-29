@@ -1367,7 +1367,22 @@ class PreflightTests(unittest.TestCase):
             (path+[1],dict(second, stale_refusal=0, startup=second['startup']+second['stale_refusal'])),
             (path+[1,'validation'],float(second['validation']))])
 
-    def paced(self, samples, pauses=(5,7)):
+    def test_resealed_restart_read_evidence_requires_both_checks_before_review(self):
+        checks = json.loads(self.data['evidence/stream.json'])['release_checks']
+        changes = [(['release_checks'], checks[:1])]
+        for i, group in enumerate(checks):
+            key = ['release_checks', i]
+            a, b = sorted(group['live_us'].values())
+            changes.extend([
+                (key+['verified_reads','harbor'], 2), (key+['verified_reads','summit'], 3.0),
+                (key+['live_us'], {'harbor':a}), (key+['live_us','harbor'], [True, a[1]]),
+                (key+['live_us'], {'harbor':a, 'summit':[a[1]-1, b[1]]}),
+                (key+['live_us','harbor'], [0, 1]),
+                (key+['review_us'], [b[1]-1, group['review_us'][1]]),
+                (key+['review_us'], [b[1], 2**63])])
+        self.assert_evidence_rejected('stream', changes)
+
+    def paced(self, samples, pauses=(9,11)):
         from scripts.stream import capture_summary, pacing_summary
         tracks = {t: [] for t in samples}
         barriers = []
@@ -1392,6 +1407,9 @@ class PreflightTests(unittest.TestCase):
                                    records=(133,267)[i]) for t in tracks})
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
+            release_checks=[dict(live_us=dict(harbor=[end-3,end-2],summit=[end-2,end-1]),
+                                 review_us=[end-1,end],verified_reads=dict(harbor=3,summit=3))
+                            for _,end in barriers],
             capture=capture_summary(stored,tracks,barriers))
 
     def test_preparation_belongs_to_the_prior_delivery_window(self):

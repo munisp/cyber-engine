@@ -63,6 +63,50 @@ class CollectorReview(unittest.TestCase):
         response = self.request('custodian', 'audit?offset='+str(point['seq']-1))
         match_live_tail(point, response)
 
+    def live_reads(self):
+        from scripts.stream import match_prefix
+        point = match_prefix(self.cfg, 'harbor', *self.restart_inputs())
+        reads = []
+        for actor, op, params in [('custodian', 'audit', {'offset': str(point['seq']-1)}),
+                                  ('analyst', 'metrics', {'id':'before'}),
+                                  ('analyst', 'metrics', {'id':'after'})]:
+            reply = self.c.get('/v1/harbor/'+op, params=params,
+                               headers={'Authorization':'Bearer '+self.token(actor)})
+            self.assertEqual(reply.status_code, 200)
+            data = reply.json()
+            reads.append((data['audit_tag'], digest([params, None, data['data']])))
+        return point, reads
+
+    def test_restart_requires_distinct_ordered_reads_at_the_exact_cut(self):
+        from scripts.stream import verify_restart_reads
+        point, reads = self.live_reads()
+        self.assertEqual(verify_restart_reads(self.cfg, 'harbor', point, reads), 3)
+        wrong_ref = (reads[-1][0], digest('different response'))
+        for bad in [reads[:2], reads[::-1], reads[:2]+[reads[1]], reads[:2]+[wrong_ref],
+                    reads[:2]+[(reads[1][0], reads[2][1])]]:
+            with self.subTest(reads=bad), self.assertRaises(RuntimeError):
+                verify_restart_reads(self.cfg, 'harbor', point, bad)
+        for change in [dict(seq=point['seq']-1), dict(tag=digest('other prefix'))]:
+            with self.assertRaises(RuntimeError):
+                verify_restart_reads(self.cfg, 'harbor', point | change, reads)
+        with self.assertRaises(RuntimeError):
+            verify_restart_reads(self.cfg, 'summit', point, reads)
+
+    def test_extra_valid_read_withholds_both_senders(self):
+        from scripts.stream import verify_restart_reads
+        point, reads = self.live_reads()
+        self.request('analyst', 'metrics')
+        with self.assertRaises(RuntimeError):
+            verify_restart_reads(self.cfg, 'harbor', point, reads)
+
+    def test_restart_rechecks_old_evidence_before_release(self):
+        from scripts.stream import verify_restart_reads
+        point, reads = self.live_reads()
+        with txn(self.cfg, 'harbor') as db:
+            db.execute("UPDATE event SET body='{}'")
+        with self.assertRaises(ValueError):
+            verify_restart_reads(self.cfg, 'harbor', point, reads)
+
     def test_newer_valid_ledger_requires_another_checkpoint(self):
         from scripts.stream import match_prefix
         inputs = self.restart_inputs()
