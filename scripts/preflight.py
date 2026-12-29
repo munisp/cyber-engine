@@ -383,7 +383,7 @@ def check_providers(report):
     # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
     # seals and a scope control, ten paired fences and six restart grants.
     # Two additional grants bracket the initializer's control status write.
-    minimum = {'misp':174,'opencti':117,'wazuh':156,'velero':209}
+    minimum = {'misp':188,'opencti':117,'wazuh':156,'velero':209}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -445,17 +445,19 @@ def check_providers(report):
     # The MISP drill has no grant polling. The 75 fixed API exchanges
     # each have two checks. Another 24 cover setup, restarts, mutations,
     # the importer and the outer observation.
-    exact(checks['misp']['bound_grants'],174)
+    # Seal once and reopen six times with a fresh grant on both sides.
+    exact(checks['misp']['bound_grants'],188)
     misp = checks['misp']['provider']
     require(set(misp)=={'attribute_readback','core_server','empty_results','imported','metadata_source',
-                        'module','unauthenticated','version','reader','module_restarts','import_checks','empty_checks'})
+                        'module','unauthenticated','version','reader','module_restarts','import_checks','empty_checks','receipt_checks'})
     reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=6,
-                restarts=4,storage_restarts=3,ownership_checks=26,recovered_denials=5,peer_recoveries=1,
+                restarts=4,storage_restarts=3,receipt_reopens=4,ownership_checks=26,recovered_denials=5,peer_recoveries=1,
                 revision_denials=['event_time','row_time','row_id'],
                 unchanged=True,revoked='denied',setup_control=200,organizations=2,
                 private_events=2,anonymous_denials=4,cross_org_denials=4,existence_denials=4,
                 existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=7)
     require(json.dumps(misp['reader'],sort_keys=True)==json.dumps(reader,sort_keys=True))
+    exact(misp['receipt_checks'],2)
     exact([misp['module_restarts'],misp['import_checks'],misp['empty_checks']],[1,2,2])
     require(misp['metadata_source']=='MISP Core' and integers([misp['imported'],misp['empty_results']]))
     require(misp['core_server'] is True and misp['attribute_readback'] is True and

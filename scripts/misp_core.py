@@ -214,8 +214,18 @@ def drill(lab,base,auth,execute,authorized,restart,organizations):
             require(fetch(other,identity,'HEAD').status_code==404,'MISP existence exclusion')
             counts['existence_denials']+=1
         return results
+    from scripts import misp_receipt
     first=observe_pair()
-    restart(False)
+    witness=misp_receipt.seal(lab.root/'misp.receipt',authorized,organizations[101],
+                              fixtures[101][2],first[101],pins[101])
+
+    def reopen(storage):
+        del pins[101]
+        restart(storage)
+        pins[101]=misp_receipt.recover(witness,authorized,first[101])
+        counts['receipt_reopens']+=1
+
+    reopen(False)
     counts['restarts']+=1
     require(observe_pair()==first,'attribute changed after restart')
     for org,(identity,kid,expiry) in readers.items():
@@ -225,7 +235,7 @@ def drill(lab,base,auth,execute,authorized,restart,organizations):
         require(read(org,setup)==first[org],'MISP control read')
         if org==101:
             require(read(102,readers[102][0])==first[102],'unrelated MISP reader disrupted')
-        restart(True)
+        reopen(True)
         counts['restarts']+=1
         counts['storage_restarts']+=1
         for target,(reader,_,until) in readers.items():
@@ -252,7 +262,7 @@ def drill(lab,base,auth,execute,authorized,restart,organizations):
         authorized()
         execute(statement.encode())
         if field=='row_id':
-            restart(True)
+            reopen(True)
             counts['restarts']+=1
             counts['storage_restarts']+=1
         current=snapshot(102)
@@ -273,7 +283,7 @@ def drill(lab,base,auth,execute,authorized,restart,organizations):
     # The second fixture is exclusively a local isolation control.
     return first[101],dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,
         unchanged=True,revoked='denied',setup_control=200,organizations=len(readers),
-        revision_denials=rejected,private_events=len({pin.event_id for pin in pins.values()}),peer_preserved=True,**counts)
+        revision_denials=rejected,private_events=len({pin.event_id for pin in pins.values()}),peer_preserved=True,**counts),witness
 
 
 def observe(lab,home,authorized):
@@ -353,8 +363,8 @@ $config['MISP']['redis_password'] = '{key}';
             start_cache()
         start()
         authorized()
-    attr,reader=drill(lab,base,auth,execute,authorized,restart,organizations)
+    attr,reader,witness=drill(lab,base,auth,execute,authorized,restart,organizations)
     lab.stop('misp-core')
     version = json.loads((source/'VERSION.json').read_text())
     return attr,dict(version='.'.join(str(version[k]) for k in ('major','minor','hotfix')),
-                     core_server=True,attribute_readback=True,unauthenticated='denied',reader=reader)
+                     core_server=True,attribute_readback=True,unauthenticated='denied',reader=reader),witness

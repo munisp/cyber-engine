@@ -543,6 +543,14 @@ test_reader_binding_does_not_coerce_permissions_or_accept_reused_keys (tests.tes
 test_recovered_event_still_belongs_to_the_same_private_organization (tests.test_misp_reader.MispReaderTests.test_recovered_event_still_belongs_to_the_same_private_organization) ... ok
 test_same_uuid_does_not_authorize_a_new_revision_or_reallocated_row (tests.test_misp_reader.MispReaderTests.test_same_uuid_does_not_authorize_a_new_revision_or_reallocated_row) ... ok
 test_sibling_denial_must_be_specific_and_contain_no_export (tests.test_misp_reader.MispReaderTests.test_sibling_denial_must_be_specific_and_contain_no_export) ... ok
+test_missing_ambiguous_or_exposed_receipt_fails_closed (tests.test_misp_receipt.ReceiptTests.test_missing_ambiguous_or_exposed_receipt_fails_closed) ... ok
+test_no_rebinding_to_another_organization_event_or_attribute (tests.test_misp_receipt.ReceiptTests.test_no_rebinding_to_another_organization_event_or_attribute) ... ok
+test_projection_has_to_match_the_signed_export (tests.test_misp_receipt.ReceiptTests.test_projection_has_to_match_the_signed_export) ... ok
+test_refuse_invalid_revisions_before_writing (tests.test_misp_receipt.ReceiptTests.test_refuse_invalid_revisions_before_writing) ... ok
+test_reject_changed_or_inactive_scope (tests.test_misp_receipt.ReceiptTests.test_reject_changed_or_inactive_scope) ... ok
+test_reopen_in_new_process_and_minimize_retained_data (tests.test_misp_receipt.ReceiptTests.test_reopen_in_new_process_and_minimize_retained_data) ... ok
+test_signer_pin_and_revision_are_independent_checks (tests.test_misp_receipt.ReceiptTests.test_signer_pin_and_revision_are_independent_checks) ... ok
+test_withdrawal_or_replacement_during_verification_blocks_use (tests.test_misp_receipt.ReceiptTests.test_withdrawal_or_replacement_during_verification_blocks_use) ... ok
 test_bad_integrity (tests.test_mitre.Mapping.test_bad_integrity) ... ok
 test_cannot_link_closed_or_false_positive_case (tests.test_mitre.Mapping.test_cannot_link_closed_or_false_positive_case) ... ok
 test_catalog (tests.test_mitre.Mapping.test_catalog) ... ok
@@ -931,6 +939,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 931 tests in 333.857s
+Ran 939 tests in 333.027s
 
 OK

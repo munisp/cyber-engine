@@ -442,7 +442,7 @@ class PreflightTests(unittest.TestCase):
         from scripts.preflight import inspect
         path='evidence/providers.json'
         original=self.data[path]
-        for count in (113,173,175):
+        for count in (113,173,174,175,187,189):
             report=json.loads(original)
             row=report['checks']['misp']
             row['bound_grants']=count
@@ -460,7 +460,7 @@ class PreflightTests(unittest.TestCase):
                 ('revision_denials',['event_time','row_time']),
                 ('revision_denials',['row_id','row_time','event_time']),
                 ('revision_denials',['event_time','row_time','row_time']),
-                ('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
+                ('receipt_reopens',3),('receipt_reopens',4.0),('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
                 ('setup_reads',6),('ownership_checks',26.0)]])
 
     def test_velero_recovery_requires_both_signed_pairs_and_fresh_process_checks(self):
@@ -662,7 +662,7 @@ class PreflightTests(unittest.TestCase):
         self.assert_evidence_rejected('providers',[
             (['checks','misp','provider',field],bad)
             for field,bad in [('module_restarts',True),('module_restarts',0),
-                              ('import_checks',1),('empty_checks',1)]])
+                              ('receipt_checks',1),('receipt_checks',2.0),('import_checks',1),('empty_checks',1)]])
 
     def test_resealed_index_evidence_requires_distinct_observer_checks(self):
         self.assert_evidence_rejected('providers',[

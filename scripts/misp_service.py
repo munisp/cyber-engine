@@ -1,6 +1,6 @@
 """A real MISP Modules service with just the offline JSON import module installed."""
 import base64
-from scripts import misp_core
+from scripts import misp_core,misp_receipt
 from scripts.lab import HOST,address,require
 from cyberengine.store import canonical
 
@@ -25,7 +25,7 @@ def check_result(body,attr):
 
 
 def observe(lab,home,authorized):
-    attr,info = misp_core.observe(lab,home,authorized)
+    attr,info,witness = misp_core.observe(lab,home,authorized)
     require(attr['type']=='text' and attr['value']=='synthetic record' and attr['deleted'] is False
             and attr['category']=='Other' and attr['comment']=='',
             'unexpected synthetic export')
@@ -38,7 +38,7 @@ def observe(lab,home,authorized):
         authorized()
         return misp_core.decode(response.raise_for_status())
 
-    imports=empty_checks=restarts=0
+    imports=receipt_checks=empty_checks=restarts=0
     for attempt in range(2):
         authorized()
         if attempt:
@@ -51,9 +51,11 @@ def observe(lab,home,authorized):
         require(process(None)=={'results':[]},'empty import')
         empty_checks+=1
         check_result(process(attr),attr)
+        misp_receipt.recover(witness,authorized,attr)
+        receipt_checks+=1
         imports+=1
     # Only the Core export supplies UUID, deletion and timestamp. Re-import never creates a new observation.
     projected={k:attr[k] for k in ('uuid','timestamp','to_ids','deleted')}
     return dict(Attribute=projected),info|dict(imported=1,empty_results=0,
               module='mispjson',metadata_source='MISP Core',module_restarts=restarts,
-              import_checks=imports,empty_checks=empty_checks)
+              import_checks=imports,empty_checks=empty_checks,receipt_checks=receipt_checks)
