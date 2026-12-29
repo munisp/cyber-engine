@@ -431,6 +431,7 @@ test_resealed_provider_checks_require_internal_authorization (tests.test_hold.Pr
 test_resealed_provider_pass_preserves_prior_gap (tests.test_hold.PreflightTests.test_resealed_provider_pass_preserves_prior_gap) ... ok
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
+test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix (tests.test_hold.PreflightTests.test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_restart_needs_both_exact_ledger_prefixes (tests.test_hold.PreflightTests.test_resealed_restart_needs_both_exact_ledger_prefixes) ... ok
 test_resealed_rollback_needs_both_key_changes_and_no_provisional_rows (tests.test_hold.PreflightTests.test_resealed_rollback_needs_both_key_changes_and_no_provisional_rows) ... ok
@@ -855,6 +856,13 @@ test_trusted_archive_distinguishes_two_genuine_duplicate_receipts (tests.test_si
 test_two_workers (tests.test_signed_queue.Intake.test_two_workers) ... ok
 test_unrecognized_schema_cannot_claim_pre_marker_migration (tests.test_signed_queue.Intake.test_unrecognized_schema_cannot_claim_pre_marker_migration) ... ok
 test_untrusted_response_cannot_advance_cursor (tests.test_signed_queue.Intake.test_untrusted_response_cannot_advance_cursor) ... ok
+test_authenticated_archive_still_requires_tenant_and_complete_ledger (tests.test_source_integrity.SourceIntegrity.test_authenticated_archive_still_requires_tenant_and_complete_ledger) ... ok
+test_backup_concurrent_writers_have_one_winner_and_private_output (tests.test_source_integrity.SourceIntegrity.test_backup_concurrent_writers_have_one_winner_and_private_output) ... ok
+test_backup_late_sync_failure_leaves_complete_nonreplaceable_copy (tests.test_source_integrity.SourceIntegrity.test_backup_late_sync_failure_leaves_complete_nonreplaceable_copy) ... ok
+test_backup_policy_drift_is_visible_even_for_equal_numeric_values (tests.test_source_integrity.SourceIntegrity.test_backup_policy_drift_is_visible_even_for_equal_numeric_values) ... ok
+test_backup_publication_rechecks_both_versions_including_same_bytes (tests.test_source_integrity.SourceIntegrity.test_backup_publication_rechecks_both_versions_including_same_bytes) ... ok
+test_backup_read_rejects_aliases_public_files_and_oversize (tests.test_source_integrity.SourceIntegrity.test_backup_read_rejects_aliases_public_files_and_oversize) ... ok
+test_backup_sync_failure_before_publish_cleans_staging (tests.test_source_integrity.SourceIntegrity.test_backup_sync_failure_before_publish_cleans_staging) ... ok
 test_checkpoint_state_and_new_timestamp_must_authenticate (tests.test_source_integrity.SourceIntegrity.test_checkpoint_state_and_new_timestamp_must_authenticate) ... ok
 test_duplicate_batch_cannot_reset_source_or_write_receipt (tests.test_source_integrity.SourceIntegrity.test_duplicate_batch_cannot_reset_source_or_write_receipt) ... ok
 test_each_health_field_and_missing_or_added_row_rejected (tests.test_source_integrity.SourceIntegrity.test_each_health_field_and_missing_or_added_row_rejected) ... ok
@@ -899,6 +907,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 899 tests in 277.275s
+Ran 907 tests in 274.580s
 
 OK

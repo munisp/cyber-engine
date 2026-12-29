@@ -369,3 +369,176 @@ class SourceIntegrity(TestCase):
             db.execute('UPDATE event SET body=? WHERE uid=?', (json.dumps(event),event['uid']))
             with self.assertRaisesRegex(ValueError,'event integrity'):
                 verify(db,self.cfg,'harbor')
+
+    def test_backup_publication_rechecks_both_versions_including_same_bytes(self):
+        import os
+        from cyberengine import store
+        from cyberengine.stage import write_private
+        self.seed()
+        publish = store._publish_backup
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root/'image'
+            head = snapshot(self.cfg, 'harbor', image)
+            target = root/'out'
+
+            for purpose in ('audit', 'backup'):
+                path = self.cfg['_root']/'harbor'/(purpose+'.key')
+                saved = path.read_bytes()
+                for material in (saved, os.urandom(32)):
+                    def rotate(*args):
+                        new = path.with_suffix('.new')
+                        write_private(new, material)
+                        new.replace(path)
+                        publish(*args)
+
+                    for fn, args in [(snapshot, (target,)), (store.recover, (image, head, target))]:
+                        with self.subTest(operation=fn.__name__, purpose=purpose, identical=material==saved):
+                            try:
+                                with patch.object(store, '_publish_backup', rotate):
+                                    with self.assertRaisesRegex(ValueError, 'key changed during backup'):
+                                        fn(self.cfg, 'harbor', *args)
+                                self.assertEqual(list(root.iterdir()), [image])
+                            finally:
+                                path.write_bytes(saved)
+            self.assertEqual(store.recover(self.cfg, 'harbor', image, head, target)['event'], 1)
+
+    def test_backup_read_rejects_aliases_public_files_and_oversize(self):
+        import os
+        from cyberengine import store
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root/'image'
+            head = snapshot(self.cfg, 'harbor', image)
+            target = root/'out'
+
+            def rejected(source):
+                with self.assertRaises((ValueError, OSError)):
+                    store.recover(self.cfg, 'harbor', source, head, target)
+                self.assertFalse(target.exists())
+
+            alias = root/'alias'
+            alias.symlink_to(image)
+            rejected(alias)
+            alias.unlink()
+            os.link(image, alias)
+            rejected(image)
+            alias.unlink()
+            os.mkfifo(alias, 0o600)
+            rejected(alias)
+            image.chmod(0o640)
+            rejected(image)
+            image.chmod(0o600)
+            with patch.object(store, 'MAX_ARCHIVE', image.stat().st_size-1):
+                rejected(image)
+                with self.assertRaisesRegex(ValueError, 'oversized'):
+                    snapshot(self.cfg, 'harbor', target)
+                self.assertFalse(target.exists())
+
+    def test_backup_sync_failure_before_publish_cleans_staging(self):
+        from cyberengine import store
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root/'image'
+            head = snapshot(self.cfg, 'harbor', image)
+            target = root/'out'
+            for fn, args in [(snapshot, (target,)), (store.recover, (image, head, target))]:
+                with patch.object(store, '_sync_folder', side_effect=OSError('sync failed')):
+                    with self.assertRaisesRegex(OSError, 'sync failed'):
+                        fn(self.cfg, 'harbor', *args)
+                self.assertEqual(list(root.iterdir()), [image])
+
+    def test_backup_late_sync_failure_leaves_complete_nonreplaceable_copy(self):
+        from cyberengine import store
+        sync = store._sync_folder
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root/'image'
+            target = root/'out'
+            with txn(self.cfg, 'harbor', False) as db:
+                head = verify(db, self.cfg, 'harbor')
+
+            def fail_parent(path):
+                if path == root:
+                    raise OSError('uncertain durability')
+                sync(path)
+
+            for fn, args in [(snapshot, (image,)), (store.recover, (image, head, target))]:
+                with patch.object(store, '_sync_folder', fail_parent):
+                    with self.assertRaisesRegex(OSError, 'uncertain durability'):
+                        fn(self.cfg, 'harbor', *args)
+                with self.assertRaises(FileExistsError):
+                    fn(self.cfg, 'harbor', *args)
+            self.assertEqual(store._inspect_backup(target/'recovered.db', self.cfg, 'harbor', head)['event'], 0)
+
+    def test_backup_concurrent_writers_have_one_winner_and_private_output(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from stat import S_IMODE
+        from cyberengine import store
+        self.seed()
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(3) as pool:
+            root = Path(tmp)
+            image = root/'image'
+            target = root/'out'
+
+            def once(fn, *args):
+                futures = [pool.submit(fn, self.cfg, 'harbor', *args) for _ in range(3)]
+                winners = [f.result() for f in futures if not isinstance(f.exception(), FileExistsError)]
+                self.assertEqual(len(winners), 1)
+                return winners[0]
+
+            head = once(snapshot, image)
+            result = once(store.recover, image, head, target)
+            self.assertTrue(result['policy_matches'])
+            self.assertEqual(result['event'], 1)
+            self.assertEqual(set(root.iterdir()), {image, target})
+            self.assertEqual(S_IMODE(target.stat().st_mode), 0o700)
+            self.assertEqual({p.name for p in target.iterdir()}, {'recovered.db', 'quarantined-policy.json'})
+            for path in [image, *target.iterdir()]:
+                self.assertEqual(S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_backup_policy_drift_is_visible_even_for_equal_numeric_values(self):
+        from cyberengine.store import recover
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root/'image'
+            self.scope['fixture'] = True
+            head = snapshot(self.cfg, 'harbor', image)
+            self.scope['fixture'] = 1
+            result = recover(self.cfg, 'harbor', image, head, root/'out')
+            self.assertIs(result['policy_matches'], False)
+
+    def test_authenticated_archive_still_requires_tenant_and_complete_ledger(self):
+        # An archival producer can seal a structurally wrong SQLite copy.
+        import base64
+        from contextlib import closing
+        import os
+        import sqlite3
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cyberengine.stage import write_private
+        from cyberengine.store import canonical, key, recover
+        self.seed()
+        with txn(self.cfg, 'harbor', False) as db:
+            head = verify(db, self.cfg, 'harbor')
+        bound = canonical(['harbor', head, 1]).encode()
+        cipher = AESGCM(key(self.cfg, 'harbor', 'backup'))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root/'image'
+            target = root/'quarantine'
+            for sql in ("DELETE FROM meta", "DELETE FROM event", "DELETE FROM audit"):
+                with self.subTest(sql=sql), closing(sqlite3.connect(':memory:')) as mem:
+                    with txn(self.cfg, 'harbor', False) as db:
+                        db.backup(mem)
+                    mem.execute(sql)
+                    mem.commit()
+                    bundle = dict(source='harbor', issuer=self.cfg['issuer'], scope=self.scope,
+                                  head=head, db=base64.b64encode(mem.serialize()).decode())
+                    nonce = os.urandom(12)
+                    write_private(image, nonce + cipher.encrypt(nonce, canonical(bundle).encode(), bound))
+                    with self.assertRaises(ValueError):
+                        recover(self.cfg, 'harbor', image, head, target)
+                    self.assertEqual(list(root.iterdir()), [image])
+                    image.unlink()
+            self.assertEqual(snapshot(self.cfg, 'harbor', image), head)
+            self.assertEqual(recover(self.cfg, 'harbor', image, head, target)['event'], 1)

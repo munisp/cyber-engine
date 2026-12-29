@@ -300,6 +300,53 @@ def check_key_rollback(cfg, tenant, head):
                 unchanged_head=True, unchanged_health=True)
 
 
+def check_archive(cfg, tenant, head):
+    """Rehearse failed and successful publication on a disposable prefix only."""
+    from cyberengine.stage import write_private
+    from cyberengine.store import key
+    root = cfg['_root']
+    directory = root / tenant
+    write_private(directory / 'backup.key', os.urandom(32))
+    archive = root / 'prefix.backup'
+    require(snapshot(cfg, tenant, archive) == head, 'prefix changed')
+    before = archive.read_bytes()
+    try:
+        snapshot(cfg, tenant, archive)
+    except FileExistsError:
+        require(archive.read_bytes() == before, 'replaced backup')
+    else:
+        raise RuntimeError('backup reuse')
+
+    target = root / 'validated'
+    # The archive authenticates, but its ledger must fail under unrelated material.
+    audit = directory / 'audit.key'
+    original = key(cfg, tenant, 'audit')
+    audit.write_bytes(os.urandom(32))
+    try:
+        recover(cfg, tenant, archive, head, target)
+    except ValueError as exc:
+        require(str(exc) == 'audit integrity' and not target.exists(), 'unexpected ledger rejection')
+    else:
+        raise RuntimeError('accepted unrelated audit material')
+    finally:
+        audit.write_bytes(original)
+
+    target.mkdir(mode=0o700)
+    identity = target.stat()
+    try:
+        recover(cfg, tenant, archive, head, target)
+    except FileExistsError:
+        require(os.path.samestat(target.stat(), identity) and not list(target.iterdir()), 'replaced empty directory')
+    else:
+        raise RuntimeError('quarantine reuse')
+    target.rmdir()
+    result = recover(cfg, tenant, archive, head, target)
+    require(result['event'] == 1 and result['policy_matches'] and archive.read_bytes() == before,
+            'failed recovery retry')
+    return dict(archive_preserved=True, empty_target_preserved=True, invalid_ledger_hidden=True,
+                restored_events=result['event'], promoted=False)
+
+
 def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned):
     """Verify the stopped sender against a quarantined copy before any refill."""
     from cyberengine.stage import write_private
@@ -322,7 +369,8 @@ def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned):
                                   stopped_after=1, witness_tip=tip)
         require(report['captured_without_receipt'] == 1 and report['unverified_batches'] == planned-2
                 and report['review_required'] and not report['resume_authorized'], 'wrong prefix review')
-        return report, check_key_rollback(dict(cfg, _root=root), tenant, head)
+        isolated = dict(cfg, _root=root)
+        return report, check_key_rollback(isolated, tenant, head), check_archive(isolated, tenant, head)
 
 
 def interruption_drill(lab, *, partial=False):
@@ -336,6 +384,7 @@ def interruption_drill(lab, *, partial=False):
     floors = {}
     prefixes = {}
     rollbacks = {}
+    archives = {}
     planned = 4 if partial else 3
     intent_tips = {}
 
@@ -379,7 +428,8 @@ def interruption_drill(lab, *, partial=False):
                 seals = set(paths[2].glob('*.seal'))
                 require(seals == {paths[2]/'0.seal', paths[2]/'1.seal'}, 'wrong signed prefix')
                 saved = {path: identity(path) for path in stored | retained | seals}
-                prefixes[tenant], rollbacks[tenant] = review_saved_prefix(cfg, tenant, sender, paths, witness.public_key(), captures, planned)
+                prefixes[tenant], rollbacks[tenant], archives[tenant] = review_saved_prefix(
+                    cfg, tenant, sender, paths, witness.public_key(), captures, planned)
                 # Exercise loss on a stopped copy without touching the original evidence.
                 with tempfile.TemporaryDirectory() as scratch:
                     copies = [shutil.copytree(p, Path(scratch)/p.name) for p in (*paths, captures)]
@@ -450,7 +500,7 @@ def interruption_drill(lab, *, partial=False):
                     'ambiguous partial capture was miscounted')
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
-        outcomes[tenant] = dict(key_rollback=rollbacks[tenant], sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
+        outcomes[tenant] = dict(archive=archives[tenant], key_rollback=rollbacks[tenant], sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
                                 first_exit=72, recovered_prefix=1, position_handoff=False,
                                 preserved_captures=preserved[tenant], paired_loss_rejected=True,
                                 capture_floor_before_restart=floors[tenant], triple_loss_rejected=True,

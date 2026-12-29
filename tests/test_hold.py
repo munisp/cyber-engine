@@ -1177,6 +1177,15 @@ class PreflightTests(unittest.TestCase):
                     changes.append((path+[field],value))
             self.assert_evidence_rejected(name, changes)
 
+    def test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix(self):
+        self.assert_evidence_rejected('stream', [
+            ([section, 'tenants', tenant, 'archive', field], value)
+            for section in ('interrupted_senders', 'partial_senders')
+            for tenant in ('harbor', 'summit')
+            for field, value in [('archive_preserved',False), ('empty_target_preserved',1),
+                                 ('invalid_ledger_hidden',False), ('restored_events',True),
+                                 ('restored_events',0), ('promoted',True)]])
+
     def test_resealed_rollback_needs_both_key_changes_and_no_provisional_rows(self):
         self.assert_evidence_rejected('stream', [
             ([section,'tenants',tenant,'key_rollback',field], value)

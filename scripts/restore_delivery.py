@@ -12,13 +12,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from cyberengine.relay import read_file
 from cyberengine.stage import write_private
-from cyberengine.store import canonical, digest, recover, txn, verify
+from cyberengine.store import MAX_ARCHIVE, canonical, digest, recover, txn, verify
 from legacy.defense import unique_keys
 from scripts import anchor, queue_custody
 from scripts.review_delivery import review_chain
 from scripts.signed_queue import check, private
 
-MAX_IMAGE = 64 * 1024 * 1024
+MAX_IMAGE = MAX_ARCHIVE
 
 
 def rehearse(cfg, binding, producer, custodian, archive, expected, auditor, receipt,

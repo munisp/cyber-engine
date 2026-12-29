@@ -1,4 +1,6 @@
 """One database per configured organization. No caller-supplied filesystem names."""
+import ctypes
+import tempfile
 import base64, hashlib, hmac, sqlite3, json, time, os, secrets
 from contextlib import contextmanager
 from pathlib import Path
@@ -505,44 +507,119 @@ def verify(db, cfg, t, *, workflow_only=False):
         raise ValueError('missing evidence')
     return prev
 
+# Same ceiling as the offline delivery reviewer. Includes nonce and AEAD tag.
+MAX_ARCHIVE = 64 * 1024 * 1024
+
+
+def _write_staged(path, data):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as stream:
+        if stream.write(data) != len(data):
+            raise OSError('short backup write')
+        stream.flush()
+        os.fsync(stream.fileno())
+    if read_file(path, len(data)) != data:
+        raise ValueError('staged backup mismatch')
+
+
+def _sync_folder(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _publish_backup(cfg, tenant, versions, staged, destination):
+    """Both files and directories need atomic no-replace, even for an empty target."""
+    # Linux staging only. Never emulate this with exists() followed by replace().
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    old, new = os.fsencode(staged), os.fsencode(destination)
+    if b'\0' in new or not destination.name:
+        raise ValueError('invalid backup destination')
+    _sync_folder(staged.parent)
+    for purpose, (identity, material) in versions.items():
+        observed, data = _key_version(cfg, tenant, purpose)
+        if observed != identity or not hmac.compare_digest(data, material):
+            raise ValueError('key changed during backup or recovery')
+    at_fdcwd, no_replace = -100, 1
+    if rename(at_fdcwd, old, at_fdcwd, new, no_replace):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    # An error here leaves a complete but durability-uncertain destination.
+    _sync_folder(destination.parent)
+    _sync_folder(staged.parent)
+
+
+def _backup_keys(cfg, tenant):
+    return {purpose: _key_version(cfg, tenant, purpose) for purpose in ('audit', 'backup')}
+
+
 def snapshot(cfg, t, path):
+    versions = _backup_keys(cfg, t)
+    out = Path(path)
     # Database backup API captures a consistent committed view including WAL.
-    with txn(cfg,t,False) as src:
+    with txn(cfg, t, False) as src:
+        pages = src.execute('PRAGMA page_count').fetchone()[0]
+        page_size = src.execute('PRAGMA page_size').fetchone()[0]
+        if pages * page_size > MAX_ARCHIVE:
+            raise ValueError('oversized backup')
         mem = sqlite3.connect(':memory:')
         try:
             src.backup(mem)
             head = verify(mem, cfg, t)
-            payload = canonical({'db': base64.b64encode(mem.serialize()).decode(), 'scope': cfg['tenants'][t], 'issuer': cfg['issuer'], 'source': t, 'head': head}).encode()
-        finally:mem.close()
+            payload = canonical(dict(db=base64.b64encode(mem.serialize()).decode(),
+                                     scope=cfg['tenants'][t], issuer=cfg['issuer'], source=t, head=head)).encode()
+        finally:
+            mem.close()
     nonce = os.urandom(12)
+    if len(payload) + len(nonce) + 16 > MAX_ARCHIVE:
+        raise ValueError('oversized backup')
     bound = canonical([t, head, 1]).encode()
-    with Path(path).open('xb') as f:
-        os.chmod(path, 0o600)
-        f.write(nonce + AESGCM(key(cfg, t, 'backup')).encrypt(nonce, payload, bound))
+    archive = nonce + AESGCM(versions['backup'][1]).encrypt(nonce, payload, bound)
+    with tempfile.TemporaryDirectory(dir=out.parent) as work:
+        staged = Path(work) / 'snapshot'
+        _write_staged(staged, archive)
+        _publish_backup(cfg, t, versions, staged, out)
     return head
 
+
+def _inspect_backup(path, cfg, tenant, head):
+    db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro&immutable=1', uri=True)
+    try:
+        if (db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]
+                or db.execute('SELECT * FROM meta').fetchall() != [(tenant, 1)]
+                or verify(db, cfg, tenant) != head):
+            raise ValueError('invalid backup')
+        tables = ('incident', 'operation', 'event', 'audit', 'receipt', 'revoked')
+        result = {k: db.execute('SELECT count(*) FROM ' + k).fetchone()[0] for k in tables}
+        result['pending_reconciliation'] = db.execute(
+            "SELECT count(*) FROM operation WHERE state IN ('approved','uncertain')").fetchone()[0]
+        return result
+    finally:
+        db.close()
+
+
 def recover(cfg, t, path, head, target):
-    if t not in cfg['tenants']:
-        raise PermissionError()
-    raw = Path(path).read_bytes()
-    payload = AESGCM(key(cfg, t, 'backup')).decrypt(raw[:12], raw[12:], canonical([t, head, 1]).encode())
+    versions = _backup_keys(cfg, t)
+    raw = read_file(Path(path), MAX_ARCHIVE)
+    bound = canonical([t, head, 1]).encode()
+    payload = AESGCM(versions['backup'][1]).decrypt(raw[:12], raw[12:], bound)
     bundle = json.loads(payload)
     if bundle['head'] != head or bundle['source'] != t:
         raise ValueError('backup scope')
-    payload = base64.b64decode(bundle['db'], validate=True)
+    policy = canonical(bundle['scope'])
     out = Path(target)
-    out.mkdir(mode=0o700, exist_ok=False)
-    # Quarantined copy only, never overwrite live data or restart workers.
-    policy = out / 'quarantined-policy.json'
-    policy.write_text(canonical(bundle['scope']))
-    policy.chmod(0o600)
-    f = out / 'recovered.db'
-    f.write_bytes(payload)
-    f.chmod(0o600)
-    db = sqlite3.connect(f)
-    try:
-        if db.execute('PRAGMA integrity_check').fetchone() != ('ok',) or db.execute('SELECT * FROM meta').fetchall() != [(t, 1)] or verify(db, cfg, t) != head:
-            raise ValueError('invalid backup')
-        return {k: db.execute('SELECT count(*) FROM ' + k).fetchone()[0] for k in ('incident', 'operation', 'event', 'audit', 'receipt', 'revoked')} | {'policy_matches': bundle['scope'] == cfg['tenants'][t] and bundle['issuer'] == cfg['issuer'],
-            'pending_reconciliation': db.execute("SELECT count(*) FROM operation WHERE state IN ('approved','uncertain')").fetchone()[0]}
-    finally:db.close()
+    # Quarantine only. Do not expose an unverified database under the requested name.
+    with tempfile.TemporaryDirectory(dir=out.parent) as work:
+        staged = Path(work) / 'quarantine'
+        staged.mkdir(mode=0o700)
+        database = staged / 'recovered.db'
+        _write_staged(database, base64.b64decode(bundle['db'], validate=True))
+        result = _inspect_backup(database, cfg, t, head)
+        result['policy_matches'] = (policy == canonical(cfg['tenants'][t])
+                                    and canonical(bundle['issuer']) == canonical(cfg['issuer']))
+        _write_staged(staged / 'quarantined-policy.json', policy.encode())
+        _sync_folder(staged)
+        _publish_backup(cfg, t, versions, staged, out)
+    return result

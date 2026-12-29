@@ -382,9 +382,19 @@ The lab operator controls all keys and directories. Loss of every copy, coordina
 
 On the first ledger check or append, the local store reads the tenant’s private audit key. The transaction reuses that material for the batch and checks the file again immediately before commit. This compares its identity, modification and change timestamps, and bytes. A new file with identical content still causes rollback. After a failure, preserve the original evidence and reconcile the tenant ledger before authorizing a retry. Do not rotate files while the service is running.
 
-The audit and backup readers require 32-byte owner-only regular files with one link. The audit comparison is local to a single transaction. It cannot prove who held the key, prevent changes after the final read or detect every change between samples. Backup keys are checked on read and have no transaction pin. The staging operator controls all test keys.
+The audit and backup readers require 32-byte owner-only regular files with one link. The audit comparison is local to a single transaction. It cannot prove who held the key, prevent changes after the final read or detect every change between samples. Snapshot and recovery have separate checks at publication. The staging operator controls all test keys.
 
 The stream drill uses separately restored one-event copies for both interrupted sender scenarios. For each tenant it inserts 50 provisional inventory events and a reported drop, checks that the ledger and health changed, then replaces only the copy’s audit file before commit. It repeats the test with identical content in a fresh file. Both attempts must abort and leave the original head, one retained event and the original health digest. The two `key_rollback` results per tenant are outside the paced delivery totals. They do not authorize resubmission or demonstrate independent key custody.
+
+### Publishing and recovering a tenant backup
+
+Use a trusted private parent directory on a local Linux filesystem supporting directory sync and atomic no-replace rename. Keep the expected tenant and latest verified audit head separately. The encrypted archive must be an owner-only, single-link regular file of at most 64 MiB including the nonce and authentication tag. The limit applies to the encoded archive, so the SQLite database must be smaller. Plan storage before reaching the limit. Large histories still need a separate retention and capacity review.
+
+Snapshot and recovery record the versions of both tenant key files before processing and compare them again before publication. Both operations sync and read back private staged files. Recovery authenticates the tenant and head, checks SQLite integrity and metadata, and replays the audit ledger before publishing the directory. A policy mismatch remains visible as `policy_matches=false`. Every copy stays quarantined, even after a policy match. Reconcile outstanding operations and grants with an independent reviewer. Never substitute this output for an active store.
+
+An existing destination, even an empty directory, blocks publication. An error after rename can leave a complete copy with uncertain durability. Preserve it, compare it to the independent checkpoint, and use a fresh name for any authorized retry. A hard stop can also leave a private staging directory containing plaintext. Restrict access to the entire parent and account for remnants under the approved retention procedure. The checks do not protect against a compromised local operator or prove survival of host or disk loss.
+
+In each interrupted sender exercise, both tenants use a separate copy of the verified prefix. The lab checks that reusing the archive fails, an unrelated audit key leaves no visible recovery target, and a preexisting empty directory survives unchanged. It then recovers one retained event with the original material. These checks exclude the unverified suffix and do not restart a sender.
 
 ### How to read a restart
 
