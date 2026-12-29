@@ -604,6 +604,8 @@ def check_custody(report):
     publication=dict(packets=64,existing_files_preserved=True,revoked_before_read=True,
                      restore_denials=['missing','peer'])
     expected=dict(scope='isolated synthetic HTTPS',api_restarts=1,production='held',
+                  guarded_resume=dict(checkpoint_tenants=2,missing_exit=3,swapped_exit=3,
+                      paused_replays=4,denied_grants=4,owner_resumes=2,shutdown='lifespan_complete'),
                   journal_damage=dict(tenant='harbor',missing_sequence=16,server_rows=32,peer_rows=64,
                                       delivery_blocked=True,seal_blocked=True),
                   independent_custody=False,customer_acceptance='pending',
@@ -639,8 +641,12 @@ def check_custody(report):
         consumed, pending = sample.get('restart_consumed'), sample.get('restart_pending')
         require(type(consumed) is int and type(pending) is int and
                 consumed > 0 and pending > 0 and consumed + pending == 15)
-        row['assessments'] = row['assessments'] | dict(restart_consumed=consumed,
-                                                       restart_pending=pending)
+        # Ordered non-passing source verdicts from the first 32 packets.
+        remaining=(['fail','unknown','fail']*5)[consumed:]
+        queue=dict(failures=remaining.count('fail'),unknowns=remaining.count('unknown'),
+                   latest_pass_pending=True,next_report=remaining[0])
+        row['assessments']=dict(row['assessments'],restart_consumed=consumed,
+                                restart_pending=pending,paused_queue=queue)
     require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
 
 

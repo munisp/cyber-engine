@@ -789,6 +789,23 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_custody_restart_requires_two_paused_histories_and_refusals(self):
+        self.assert_evidence_rejected('custody',[
+            (['guarded_resume',field],bad) for field,bad in [
+                ('missing_exit',0),('swapped_exit',True),('checkpoint_tenants',1),
+                ('paused_replays',2),('denied_grants',3),('owner_resumes',2.0),
+                ('shutdown','terminated')]])
+
+    def test_custody_queue_must_match_source_order_even_if_total_is_unchanged(self):
+        for tenant in ('harbor','summit'):
+            prefix=['tenants',tenant,'assessments','paused_queue']
+            queued=json.loads(self.data['evidence/custody.json'])['tenants'][tenant]['assessments']['paused_queue']
+            other='unknown' if queued['next_report']=='fail' else 'fail'
+            self.assert_evidence_rejected('custody',[
+                (prefix,dict(queued,failures=queued['failures']-1,unknowns=queued['unknowns']+1)),
+                (prefix+['latest_pass_pending'],1),(prefix+['next_report'],other),
+                (prefix+['unknowns'],float(queued['unknowns'])),(prefix,None)])
+
     def test_paired_restore_cannot_hide_missing_evidence_or_grant_authority(self):
         for tenant in ('harbor','summit'):
             prefix=['tenants',tenant,'paired_restore']

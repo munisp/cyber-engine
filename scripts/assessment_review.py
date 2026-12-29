@@ -4,7 +4,7 @@ import json
 
 from cyberengine.assessment import invalid
 from cyberengine.reports import POLICIES
-from cyberengine.store import digest, txn, verify
+from cyberengine.store import digest, now, txn, verify
 
 
 def require(condition):
@@ -12,7 +12,7 @@ def require(condition):
         raise ValueError('inconsistent assessment history or scope')
 
 
-def review(cfg,binding,anchor,*,quality=False):
+def review(cfg,binding,anchor,*,quality=False,paused=False):
     """Count consumed and outstanding evidence, even after withdrawal. Never issue a grant."""
     tenant,enrollment,control,asset=binding
     require(cfg.get('mode')=='isolated' and type(anchor) is str and len(anchor)==64)
@@ -49,10 +49,13 @@ def review(cfg,binding,anchor,*,quality=False):
                     require(generation==number)
                     yield 'evaluation',(at,item)
             require(not runs and generation==plan['generation'])
-        return replay(timeline(),policy['max_age'],quality=quality)
+        summary=replay(timeline(),policy['max_age'],quality=quality,paused=paused)
+        if paused:
+            require(plan['state']=='paused' and not invalid(plan,cfg['tenants'][tenant],now()))
+        return summary
 
 
-def replay(events,max_age,*,quality=False):
+def replay(events,max_age,*,quality=False,paused=False):
     """Independent FIFO comparison. Intermediate passes may be superseded."""
     waiting=deque()
     consumed=Counter()
@@ -103,8 +106,14 @@ def replay(events,max_age,*,quality=False):
         last=expected
     summary=dict(reports=total,failures=consumed['fail'],unknowns=consumed['unknown'],
                 outstanding_adverse=len(waiting),latest_referenced=latest is not None and last is latest)
+    pending=latest is not None and latest is not last and latest['result']=='pass'
+    if paused:
+        # Source verdicts only. Resuming later can yield a different freshness decision.
+        counts=Counter(item['result'] for item in waiting)
+        summary['paused_queue']=dict(failures=counts['fail'],unknowns=counts['unknown'],
+            latest_pass_pending=pending,
+            next_report=waiting[0]['result'] if waiting else ('pass' if pending else None))
     if quality:
-        pending=latest is not None and latest is not last and latest['result']=='pass'
         require(total==distinct+len(waiting)+superseded+int(pending))
         require(distinct+repeated==reasons['reported']+reasons['stale'])
         summary['quality']=dict(distinct_references=distinct,repeat_references=repeated,

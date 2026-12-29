@@ -178,6 +178,25 @@ class Source:
         require(result==dict(sequence=HALF+1,state='waiting'),'wrong restored cursor')
         return result['sequence']
 
+    def pause_batch(self):
+        self.batch()
+        # Freeze each tenant independently before waiting on the peer or signing backups.
+        wait(self.evaluations,'initial assessment')
+        result=self.call('assessment-command',dict(command='pause',enrollment=self.binding[1]))
+        require(result==dict(state='paused'),'owner pause failed')
+        self.check_pause()
+
+    def check_pause(self):
+        try:
+            self.send()
+        except PermissionError:
+            return
+        raise RuntimeError('paused source still authorized')
+
+    def resume(self):
+        result=self.call('assessment-command',dict(command='resume',enrollment=self.binding[1]))
+        require(result['state']=='active','owner resume failed')
+
     def evaluations(self, stopped=False):
         """Compare committed results to the independent per-tenant delivery journal."""
         cfg=load(self.lab.path)
@@ -203,10 +222,12 @@ class Source:
             if stopped:
                 require(0<len(actual)<len(expected),'restart requires partially consumed backlog')
                 status = view(db, cfg['tenants'][self.tenant], now(), None)
-                require(status['pending_bindings']==1 and
-                        status['pending_adverse']==len(expected)-len(actual),
-                        'stopped assessment backlog differs from delivery history')
-                self.pending = status['pending_adverse']
+                require(status['state']=='paused' and status['enrollment']==self.binding[1],
+                        'unexpected stopped plan')
+                self.pending=len(expected)-len(actual)
+                self.queued=dict(failures=sum(row[1]=='fail' for row in expected[len(actual):]),
+                                 unknowns=sum(row[1]=='unknown' for row in expected[len(actual):]),
+                                 latest_pass_pending=True,next_report=expected[len(actual)][1])
                 self.prefix=actual
                 return True
             if len(self.packets)==HALF:
@@ -217,7 +238,7 @@ class Source:
             self.drain=dict(failures=sum(row[1]=='fail' for row in actual),
                             unknowns=sum(row[1]=='unknown' for row in actual),
                             ordered_references=len(actual),partial_restart=True,
-                            restart_consumed=len(self.prefix),restart_pending=self.pending,
+                            restart_consumed=len(self.prefix),restart_pending=self.pending,paused_queue=self.queued,
                             final_pass_sequence=latest[0]-self.observed)
             return True
 
@@ -353,19 +374,62 @@ def restore_stopped(lab, feeds, stats):
                 original['paired_restore']=dict(rejected=rejected,**restored)
 
 
+def check_cut(cfg,feed,proof):
+    """Paused live gauges omit inactive work. Replay the exact signed history instead."""
+    receipt,key,pin=proof
+    history=checked_history(cfg,feed.binding,receipt,key,pin,paused=True)
+    head=receipt['body']['head']
+    require(history==dict(reports=HALF,failures=sum(row[1]=='fail' for row in feed.prefix),
+            unknowns=sum(row[1]=='unknown' for row in feed.prefix),
+            outstanding_adverse=feed.pending,latest_referenced=False,paused_queue=feed.queued),
+            'paused history mismatch')
+    with txn(cfg,feed.tenant,False) as db:
+        require(verify(db,cfg,feed.tenant)==head,'changed restart head')
+        status=view(db,cfg['tenants'][feed.tenant],now(),None)
+        require(status['state']=='paused' and status['enrollment']==feed.binding[1] and
+                status['bindings']==[list(feed.binding[2:])],'changed paused enrollment')
+
+
+def guarded_resume(lab,feeds):
+    proofs,_=lab.checkpoints(None)
+    lab.cfg['require_restart_checkpoints']=True
+    lab.path.write_text(canonical(dict(lab.cfg,checkpoint_reviewers=lab.review_policy)))
+    cfg=load(lab.path)
+    heads={}
+    for tenant,_,path,pin in proofs:
+        receipt=json.loads(path.read_bytes())
+        require(digest(receipt)==pin,'changed restart receipt')
+        heads[tenant]=(receipt,lab.witnesses[tenant].public_key(),pin)
+    require(len(proofs)==len(feeds)==len(heads) and set(heads)=={f.tenant for f in feeds},
+            'incomplete restart coverage')
+    for feed in feeds:
+        check_cut(cfg,feed,heads[feed.tenant])
+    missing=lab.reject_restart(proofs[:-1])
+    swapped=lab.reject_restart([(a[0],*b[1:]) for a,b in zip(proofs,reversed(proofs),strict=True)])
+    count=lab.engine(checkpoints=proofs)
+    lab.client.base_url=lab.api
+    for feed in feeds:
+        check_cut(load(lab.path),feed,heads[feed.tenant])
+        feed.check_pause()
+    # Do not resume either tenant until both histories and grant denials agree.
+    for feed in feeds:
+        feed.resume()
+    return dict(checkpoint_tenants=count,missing_exit=missing,swapped_exit=swapped,
+                paused_replays=2*len(feeds),denied_grants=2*len(feeds),owner_resumes=len(feeds))
+
+
 def exercise(lab):
     lab.engine()
     lab.client.base_url=lab.api
     feeds=[Source(lab,t) for t in TENANTS]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(Source.batch,feeds))
+        list(pool.map(Source.pause_batch,feeds))
+        shutdown=lab.stop('engine')
         archives=[feed.checkpoint() for feed in feeds]
-        wait(lambda:all(feed.evaluations() for feed in feeds),'initial assessments')
-        lab.stop('engine')
         for feed in feeds:
             feed.evaluations(stopped=True)
-        lab.engine()
-        lab.client.base_url=lab.api
+        restart=guarded_resume(lab,feeds)
+        restart['shutdown']=shutdown
         markers=[(feed.inbox/'.scope').read_bytes() for feed in feeds]
         cursors=[feed.restore(a,peer) for feed,a,peer in zip(feeds,archives,reversed(markers),strict=True)]
     damage=[]
@@ -427,7 +491,7 @@ def exercise(lab):
             revoked_before_read=True,post_revocation_review='metadata only')
     lab.stop('engine')
     restore_stopped(lab,feeds,stats)
-    return dict(scope='isolated synthetic HTTPS',api_restarts=1,tenants=stats,journal_damage=incident,production='held',
+    return dict(scope='isolated synthetic HTTPS',api_restarts=1,guarded_resume=restart,tenants=stats,journal_damage=incident,production='held',
                 independent_custody=False,customer_acceptance='pending')
 
 

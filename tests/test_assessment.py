@@ -84,6 +84,58 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(review(self.cfg,('harbor',replacement,*binding[2:]),head())['reports'],0)
         self.assertEqual(review(self.cfg,binding,head())['outstanding_adverse'],1)
 
+    def test_paused_queue_tracks_only_unconsumed_source_verdicts(self):
+        plan=self.enroll()
+        binding=('harbor',plan,'access-policy','app')
+        def head():
+            with txn(self.cfg,'harbor',False) as db:
+                return verify(db,self.cfg,'harbor')
+        stamp=now()-20
+        for n,verdict in enumerate(('fail','unknown','pass','fail','pass')):
+            self.report(plan,verdict,stamp+n)
+        self.run_due(plan)
+        with self.assertRaises(ValueError):
+            review(self.cfg,binding,head(),paused=True)
+        self.act(plan,'pause')
+        paused=head()
+        history=review(self.cfg,binding,paused,paused=True,quality=True)
+        self.assertEqual(history['paused_queue'],dict(failures=1,unknowns=1,
+                         latest_pass_pending=True,next_report='unknown'))
+        self.assertEqual(history['quality']['superseded_passes'],1)
+        self.assertEqual(history['failures'],1)
+        self.assertEqual(head(),paused)
+        with patch('scripts.assessment_review.now',return_value=stamp+2000), self.assertRaises(ValueError):
+            review(self.cfg,binding,paused,paused=True)
+        self.act(plan,'resume')
+        with self.assertRaises(ValueError):
+            review(self.cfg,binding,paused,paused=True)
+        for next_report in ('fail','pass',None):
+            cycle(self.cfg,'harbor')
+            self.act(plan,'pause')
+            queued=review(self.cfg,binding,head(),paused=True)['paused_queue']
+            self.assertEqual(queued,dict(failures=int(next_report=='fail'),unknowns=0,
+                             latest_pass_pending=next_report is not None,next_report=next_report))
+            self.act(plan,'resume')
+        self.act(plan,'revoke')
+        with self.assertRaises(ValueError):
+            review(self.cfg,binding,head(),paused=True)
+        self.assertNotIn('paused_queue',review(self.cfg,binding,head()))
+
+    def test_paused_review_preserves_outstanding_gaps_for_each_binding(self):
+        plan=self.enroll([('access-policy','app'),('host-configuration','app')])
+        self.report(plan,'unknown')
+        self.act(plan,'pause')
+        with txn(self.cfg,'harbor',False) as db:
+            head=verify(db,self.cfg,'harbor')
+        for name,expected in [('access-policy',1),('host-configuration',0)]:
+            binding=('harbor',plan,name,'app')
+            self.assertEqual(review(self.cfg,binding,head,paused=True)['paused_queue'],
+                    dict(failures=0,unknowns=expected,latest_pass_pending=False,
+                         next_report='unknown' if expected else None))
+        for binding in [('summit',plan,'access-policy','app'),('harbor',plan,'access-policy','web')]:
+            with self.assertRaises(ValueError):
+                review(self.cfg,binding,head,paused=True)
+
     def test_offline_replay_distinguishes_stale_repeat_and_skipped_gap(self):
         fail=dict(observed_at=1,result='fail')
         gap=dict(observed_at=8,result='unknown')
@@ -218,9 +270,10 @@ class ScanSuite(unittest.TestCase):
             write_private(folder/'receipt',json.dumps(receipt).encode())
             write_private(folder/'key',signer.public_key().public_bytes_raw())
             write_private(folder/'wrong',Ed25519PrivateKey.generate().public_key().public_bytes_raw())
-            def run(code,tenant='harbor',key='key',expected=digest(receipt),quality=False):
+            def run(code,tenant='harbor',key='key',expected=digest(receipt),quality=False,paused=False):
                 result=subprocess.run([sys.executable,'-m','scripts.review_backlog',self.path,
-                    tenant,plan,'access-policy','app',folder/key,folder/'receipt','--expected',expected]+(['--quality'] if quality else []),
+                    tenant,plan,'access-policy','app',folder/key,folder/'receipt','--expected',expected]
+                    +(['--quality'] if quality else [])+(['--paused'] if paused else []),
                     capture_output=True,text=True,timeout=30)
                 self.assertEqual(result.returncode,code,result.stderr)
                 self.assertNotIn(plan,result.stdout+result.stderr)
@@ -238,7 +291,21 @@ class ScanSuite(unittest.TestCase):
             run(2,key='wrong')
             run(2,tenant='summit')
             run(2,expected='0'*64)
+            run(2,paused=True)
+            self.act(plan,'pause')
+            run(2,paused=True)
+            fresh=seal(self.cfg,'harbor',signer)
+            (folder/'receipt').write_bytes(json.dumps(fresh).encode())
+            opts=dict(expected=digest(fresh),paused=True,quality=True)
+            run(2,key='wrong',**opts)
+            result=run(0,**opts)
+            self.assertEqual(result['history']['paused_queue'],dict(failures=0,unknowns=1,
+                             latest_pass_pending=False,next_report='unknown'))
+            self.assertEqual(result['release'],'held')
+            self.assertEqual(result['customer_acceptance'],'pending')
             self.act(plan,'revoke')
+            run(2,**opts)
+            (folder/'receipt').write_bytes(json.dumps(receipt).encode())
             run(2)  # Valid signature on an earlier prefix.
 
     def test_disabled_and_scope_bounds(self):

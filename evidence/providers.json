@@ -5,7 +5,7 @@
       "before_opt_in": 403,
       "bound_grants": 188,
       "cadence": {
-        "before_due_seconds": 52,
+        "before_due_seconds": 51,
         "elapsed_seconds": 65,
         "following_seconds": 60,
         "generation": 4,
@@ -323,7 +323,7 @@
       "bound_grants": 117,
       "cadence": {
         "before_due_seconds": 53,
-        "elapsed_seconds": 65,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
         "generation": 9,
         "guard": {
@@ -338,11 +338,11 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 5,
+        "late_seconds": 4,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 2,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -457,21 +457,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 102508
+            "ready_ms": 103486
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 24014
+            "ready_ms": 26266
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 20504
+            "ready_ms": 25732
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 21158,
+        "recovered_ms": 26548,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -660,10 +660,10 @@
       "before_opt_in": 403,
       "bound_grants": 209,
       "cadence": {
-        "before_due_seconds": 50,
-        "elapsed_seconds": 64,
+        "before_due_seconds": 54,
+        "elapsed_seconds": 65,
         "following_seconds": 60,
-        "generation": 4,
+        "generation": 3,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -676,11 +676,11 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 4,
+        "late_seconds": 5,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 1,
+        "recovery_seconds": 2,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -735,12 +735,12 @@
               "deferred": 0,
               "fail": 0,
               "pass": 0,
-              "unknown": 4
+              "unknown": 3
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 1,
+              "missing": 0,
               "reported": 3,
               "stale": 0
             },
@@ -992,8 +992,8 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 52,
-        "elapsed_seconds": 64,
+        "before_due_seconds": 51,
+        "elapsed_seconds": 66,
         "following_seconds": 60,
         "generation": 7,
         "guard": {
@@ -1008,11 +1008,11 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 4,
+        "late_seconds": 6,
         "manual_run": false,
         "new_observations": 0,
         "offline_past_due_seconds": 3,
-        "recovery_seconds": 1,
+        "recovery_seconds": 3,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -1159,7 +1159,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 16487,
+          "cutover_ms": 19142,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1170,9 +1170,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 37682,
+          "restart_ms": 38978,
           "scoped_reads": 2,
-          "withdrawn_ms": 41994
+          "withdrawn_ms": 55668
         }
       },
       "quarantine": {

@@ -52,7 +52,9 @@ The `outcomes` and `reasons` totals count scheduler runs. For example, a failed 
 
 The counts describe original reports, so a failure evaluated after its freshness window increments the failure count even though the recorded result must be unknown. Repeated evaluations do not increase counts. A positive `outstanding_adverse` count identifies unevaluated failures or gaps. A false `latest_referenced` means the newest report lacks a matching evaluation or no report exists. Neither field grants pass credit. Review any discrepancy against retained records. Never reactivate a withdrawn enrollment to clear its backlog.
 
-The two-tenant `make custody` drill uses a locally signed checkpoint after withdrawal. It demonstrates consistency under one operator. Independent checkpoint custody and external review remain open.
+Add `--paused` to inspect work that active-only gauges omit. It requires a paused enrollment whose scope and authorization are still current. The read-only transaction checks the signed audit head and replays the selected binding. `history.paused_queue` shows outstanding failure and unknown counts and whether the latest pass remains pending. `next_report` gives the oldest waiting adverse verdict, then a pending pass if no adverse verdict remains, or null when drained. This describes the source report. Freshness is evaluated again by the scheduler. Neither review option resumes a plan or authorizes collection. Use the default historical review after expiry or revocation.
+
+The two-tenant `make custody` drill compares those counts and the next verdict at a signed checkpoint before and after guarded API startup. It also uses a locally signed checkpoint after withdrawal. It demonstrates consistency under one operator. Independent checkpoint custody and external review remain open.
 
 ## Checking enrollment integrity
 

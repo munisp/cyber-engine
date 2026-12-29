@@ -65,6 +65,8 @@ test_passive_replay_requires_complete_retention (tests.test_assessment.ScanSuite
 test_passive_replay_separates_maintenance_and_stale (tests.test_assessment.ScanSuite.test_passive_replay_separates_maintenance_and_stale) ... ok
 test_passive_replay_uses_commit_order_through_withdrawal (tests.test_assessment.ScanSuite.test_passive_replay_uses_commit_order_through_withdrawal) ... ok
 test_pause_resume_revoke_expiry (tests.test_assessment.ScanSuite.test_pause_resume_revoke_expiry) ... ok
+test_paused_queue_tracks_only_unconsumed_source_verdicts (tests.test_assessment.ScanSuite.test_paused_queue_tracks_only_unconsumed_source_verdicts) ... ok
+test_paused_review_preserves_outstanding_gaps_for_each_binding (tests.test_assessment.ScanSuite.test_paused_review_preserves_outstanding_gaps_for_each_binding) ... ok
 test_pending_controls_are_bound_to_asset_and_active_plan (tests.test_assessment.ScanSuite.test_pending_controls_are_bound_to_asset_and_active_plan) ... ok
 test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_change_disables_collection) ... ok
 test_profiles_and_metrics (tests.test_assessment.ScanSuite.test_profiles_and_metrics) ... ok
@@ -365,6 +367,8 @@ test_collector_recovery_requires_exact_counts_and_unknown_preservation (tests.te
 test_completed_provider_recovery_requires_bound_history_after_withdrawal (tests.test_hold.PreflightTests.test_completed_provider_recovery_requires_bound_history_after_withdrawal) ... ok
 test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test_conflicting_provider_keys_are_rejected) ... ok
 test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
+test_custody_queue_must_match_source_order_even_if_total_is_unchanged (tests.test_hold.PreflightTests.test_custody_queue_must_match_source_order_even_if_total_is_unchanged) ... ok
+test_custody_restart_requires_two_paused_histories_and_refusals (tests.test_hold.PreflightTests.test_custody_restart_requires_two_paused_histories_and_refusals) ... ok
 test_deadlines_include_checkpoint_time_and_unresolved_backlog (tests.test_hold.PreflightTests.test_deadlines_include_checkpoint_time_and_unresolved_backlog) ... ok
 test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
 test_final_deadline_partitions_captures_sends_and_receipts (tests.test_hold.PreflightTests.test_final_deadline_partitions_captures_sends_and_receipts) ... ok
@@ -963,6 +967,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 963 tests in 373.784s
+Ran 967 tests in 375.539s
 
 OK
