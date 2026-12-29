@@ -260,18 +260,26 @@ def _audit_blocks(db, upto):
     """Stream the same ordered row bytes regardless of where the prefix ends."""
     # SQLite encodes each row once. Only the unverified suffix needs Python
     # objects. Reject non-integer timestamps before JSON numeric conversion.
-    cursor = db.execute("""
-        SELECT CASE WHEN typeof(at)='integer' THEN
-            json_array(seq,at,actor,verb,ref,prev,tag) END
-        FROM audit ORDER BY seq""")
-    cursor.row_factory = None
-    while rows := cursor.fetchmany(min(256, upto) if upto else 256):
-        if any(row[0] is None for row in rows):
+    # Stream bounded, ordered pages by primary key. Include zero and negative
+    # keys in the first page. A gap must never shift the prefix boundary.
+    start = -(1 << 63)
+    seen = 0
+    while True:
+        limit = min(256, upto-seen) if seen < upto else 256
+        count, last, valid, block = db.execute("""
+            SELECT count(*), max(seq), min(typeof(at)='integer'),
+                   group_concat(json_array(seq,at,actor,verb,ref,prev,tag),char(10))
+              FROM (SELECT seq,at,actor,verb,ref,prev,tag FROM audit
+                    WHERE seq>=? ORDER BY seq LIMIT ?)""", (start, limit)).fetchone()
+        if not count:
+            return
+        seen += count
+        if not valid or last != seen:
             raise ValueError('audit integrity')
-        # JSON strings escape embedded newlines. End every row with the same
-        # delimiter, even when a previously partial block has grown.
-        yield len(rows), ('\n'.join(row[0] for row in rows) + '\n').encode()
-        upto = max(0, upto - len(rows))
+        # JSON strings escape newlines. Terminate even a partial page so
+        # that the authenticated bytes are independent of page boundaries.
+        yield count, (block + '\n').encode()
+        start = last + 1
 
 
 def _source_checkpoint(mac, seq, prev, ref, seen):
@@ -317,6 +325,21 @@ def verify_sources(db, cfg, tenant):
     if seq:
         checkpoints[tenant] = _source_checkpoint(mac, seq, prev, ref, seen)
     return prev
+
+
+def _event_shape(body, uid, at, asset, principal):
+    """Validate a new shape and locate one unambiguous top-level identifier."""
+    event = json.loads(body)
+    if (type(event) is not dict or type(event.get('at')) is not int
+            or not {'uid', 'asset', 'principal'} <= event.keys()
+            or (uid, at, asset, principal) != (event['uid'], event['at'], event['asset'], event['principal'])
+            or canonical(event) != body):
+        raise ValueError('event integrity')
+    # A second uid (for example in a nested object) makes substitution ambiguous.
+    if type(uid) is str and uid.isascii() and uid.isalnum() and body.count('"uid":') == 1:
+        left, marker, right = body.partition('"uid":"' + uid + '"')
+        if marker:
+            return (at, asset, principal), left + '"uid":"', '"' + right
 
 
 def verify(db, cfg, t, *, workflow_only=False):
@@ -483,12 +506,19 @@ def verify(db, cfg, t, *, workflow_only=False):
         raise ValueError('missing report history')
     events = db.execute('SELECT uid,at,asset,principal,kind,source,received,body,hash FROM event')
     events.row_factory = None
-    pair = None
+    pair = shape = None
     for row in events:
         uid, at, asset, principal, kind, source, received, body, tag = row
-        e = json.loads(body)
-        if ((uid,at,asset,principal)!=(e['uid'],e['at'],e['asset'],e['principal'])
-                or canonical(e)!=body or digest_canonical(body)!=tag or type(received) is not int):
+        if type(received) is not int or type(at) is not int or type(body) is not str:
+            raise ValueError('event integrity')
+        # Adjacent events often differ only in uid. Reconstruct the complete
+        # canonical text with an escape-free identifier and compare every
+        # byte. No parsed record or trust decision survives this replay.
+        if not (shape and (at, asset, principal) == shape[0]
+                and type(uid) is str and uid.isascii() and uid.isalnum()
+                and body == shape[1] + uid + shape[2]):
+            shape = _event_shape(body, uid, at, asset, principal)
+        if digest_canonical(body) != tag:
             raise ValueError('event integrity')
         # Reuse only the byte-checked canonical object. Preserve the exact
         # [source,kind,event,received] encoding used by ingest and retirement.

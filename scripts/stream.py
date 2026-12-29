@@ -197,7 +197,18 @@ def capture_summary(captured, samples, pauses):
             while pending < i and track[pending][1] <= at:
                 pending += 1
             peak = max(peak, i+1-pending)
-        result[tenant] = dict(captured_us=times, late=sum(age>INTERVAL_MS*1000 for age in ages),
+        windows = []
+        interval = INTERVAL_MS * 1000
+        for first, stop, (_, resume) in zip(RESTARTS, (*RESTARTS[1:], ROUNDS), pauses, strict=True):
+            # Only charge the current group. A long pause can run beyond
+            # the next scheduled stop without that group having started.
+            split = min(stop, max(first, (resume - 1) // interval))
+            windows.append(dict(
+                overdue=split-first,
+                saved=sum(stamp <= resume for stamp in times[first:split]),
+                drain_us=track[split-1][1]-resume if split > first else 0,
+                later_misses=sum(track[j][1] > (j+1)*interval for j in range(split, stop))))
+        result[tenant] = dict(captured_us=times, resume_windows=windows, late=sum(age>INTERVAL_MS*1000 for age in ages),
             p95_due_to_disk_us=sorted(ages)[189], peak_unconfirmed=peak,
             during_restart=[sum(start<=at<end for at in times) for start,end in pauses])
     return result

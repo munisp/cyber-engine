@@ -1442,6 +1442,44 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(receipt_backlog([[0,10],[10,20]],10),
                          dict(peak=0,at_send=0,in_flight=0,on_time_tail=2))
 
+    def test_restart_split_counts_only_strictly_overdue_deadlines(self):
+        from scripts.preflight import check_stream
+        baseline = json.loads(self.data['evidence/stream.json'])
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (1_200_000, 600_001))
+        check_stream(baseline | result)
+        for tenant in ('harbor','summit'):
+            self.assertEqual(result['capture'][tenant]['resume_windows'], [
+                dict(overdue=1, saved=1, drain_us=100_000, later_misses=1),
+                dict(overdue=1, saved=1, drain_us=100_000, later_misses=0)])
+
+    def test_restart_split_preserves_uncaptured_and_never_counts_the_next_window(self):
+        from scripts.preflight import check_stream
+        from scripts.stream import capture_summary
+        baseline = json.loads(self.data['evidence/stream.json'])
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (45_000_000, 700_000))
+        times = {t:r['captured_us'] for t,r in result['capture'].items()}
+        pauses = result['pacing']['restart_checks_us']
+        # A capture on resumption counts as saved. The next occurs after resumption.
+        times['harbor'][132] = pauses[0][1]
+        for i in range(133,200):
+            times['harbor'][i] = max(times['harbor'][i], times['harbor'][i-1]+1)
+        times['summit'][132:] = [max(pauses[0][1]+100+i*10,(132+i)*600_000) for i in range(68)]
+        result['capture'] = capture_summary(times, result['pacing']['send_and_receipt_us'], pauses)
+        check_stream(baseline | result)
+        for tenant, saved in [('harbor',67),('summit',66)]:
+            self.assertEqual(result['capture'][tenant]['resume_windows'][0],
+                             dict(overdue=67, saved=saved, drain_us=6_700_000, later_misses=0))
+
+    def test_resealed_restart_split_needs_both_tenants_and_both_windows(self):
+        changes = []
+        for tenant in ('harbor','summit'):
+            path = ['capture',tenant,'resume_windows']
+            changes.append((path, []))
+            for n in (0,1):
+                for key, value in [('saved',True),('overdue',68),('drain_us',-1),('later_misses',68)]:
+                    changes.append((path+[n,key],value))
+        self.assert_evidence_rejected('stream', changes)
+
     def test_deadlines_include_checkpoint_time_and_unresolved_backlog(self):
         from scripts.preflight import check_stream
         baseline = json.loads(self.data['evidence/stream.json'])

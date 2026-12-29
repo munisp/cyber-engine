@@ -542,3 +542,75 @@ class SourceIntegrity(TestCase):
                     image.unlink()
             self.assertEqual(snapshot(self.cfg, 'harbor', image), head)
             self.assertEqual(recover(self.cfg, 'harbor', image, head, target)['event'], 1)
+
+    def test_sql_pages_preserve_every_row_across_prefix_splits(self):
+        import json
+        from cyberengine.store import _audit_blocks, audit
+        with txn(self.cfg, 'harbor') as db:
+            for n in range(521):
+                audit(db, self.cfg, 'harbor', 'unit-α\n"\x00', 'metrics', str(n))
+            rows = [list(row) for row in db.execute('SELECT * FROM audit ORDER BY seq')]
+            for cut in (0, 1, 255, 256, 257, 520, 521):
+                pages = list(_audit_blocks(db, cut))
+                seen = []
+                for count, block in pages:
+                    self.assertTrue(0 < count <= 256)
+                    self.assertEqual(block.count(b'\n'), count)
+                    self.assertTrue(block.endswith(b'\n'))
+                    self.assertFalse(len(seen) < cut < len(seen)+count)
+                    seen.extend(json.loads(line) for line in block.split(b'\n')[:-1])
+                self.assertEqual(seen, rows)
+
+    def test_cached_pages_reject_nonpositive_keys_and_missing_interior_rows(self):
+        from cyberengine.store import verify_sources
+        self.prime_prefix()
+        before = self.cfg['_source_prefixes'].copy()
+        for change in ('UPDATE audit SET seq=0 WHERE seq=1',
+                       'UPDATE audit SET seq=-9223372036854775808 WHERE seq=1',
+                       'DELETE FROM audit WHERE seq=256',
+                       'UPDATE audit SET at=NULL WHERE seq=517'):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'audit integrity'):
+                with txn(self.cfg, 'harbor') as db:
+                    db.execute(change)
+                    verify_sources(db, self.cfg, 'harbor')
+            self.assertEqual(self.cfg['_source_prefixes'], before)
+
+    def test_adjacent_rows_recheck_projection_hash_and_signed_witness(self):
+        from cyberengine.store import audit, canonical, digest, digest_canonical
+        stamp = now()
+        with txn(self.cfg, 'harbor') as db:
+            for n in range(7):
+                e = base.ev('inventory', str(n), at=stamp, principal=None, note='line\nα')
+                body = canonical(e)
+                db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)',
+                           (e['uid'], stamp, 'app', None, 'inventory', 'inventory', stamp, body, digest(e)))
+                audit(db, self.cfg, 'harbor', 'unit', 'ingest', digest(['inventory','inventory',e,stamp]))
+            head = verify(db, self.cfg, 'harbor')
+            replaced = canonical(dict(e, uid=digest('replacement')))
+            for field, value in [('at', stamp+1), ('principal','other'), ('asset','other'),
+                                 ('source','other'), ('kind','other'), ('received',stamp+1),
+                                 ('uid',digest('replacement')), ('hash',digest('other'))]:
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'event integrity'):
+                    db.execute('SAVEPOINT change_row')
+                    db.execute('UPDATE event SET '+field+'=? WHERE uid=?', (value,e['uid']))
+                    verify(db, self.cfg, 'harbor')
+                db.execute('ROLLBACK TO change_row')
+                db.execute('RELEASE change_row')
+            self.assertEqual(verify(db,self.cfg,'harbor'), head)
+            # Consistent replacement bytes and hash still require the original signed witness.
+            db.execute('UPDATE event SET uid=?,body=?,hash=? WHERE uid=?',
+                       (digest('replacement'), replaced, digest_canonical(replaced), e['uid']))
+            with self.assertRaisesRegex(ValueError, 'event integrity'):
+                verify(db, self.cfg, 'harbor')
+
+    def test_shape_requires_one_uid_and_canonical_integer_time(self):
+        from cyberengine.store import _event_shape, canonical
+        e = base.ev('inventory', at=1, principal=None)
+        args = (e['uid'], 1, 'app', None)
+        self.assertIsNotNone(_event_shape(canonical(e), *args))
+        self.assertIsNone(_event_shape(canonical(dict(e, meta={'uid':e['uid']})), *args))
+        for stamp in (True, 1.0, '1'):
+            with self.assertRaisesRegex(ValueError, 'event integrity'):
+                _event_shape(canonical(dict(e, at=stamp)), *args)
+        for uid in ('α', 'a"b', 'a\\b', 'a\nb'):
+            self.assertIsNone(_event_shape(canonical(dict(e, uid=uid)), uid, *args[1:]))

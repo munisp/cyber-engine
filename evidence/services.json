@@ -91,7 +91,7 @@
     "distinct_indexes": 2,
     "migration_restart": true,
     "read_before_replay": true,
-    "recovery_ms": 33057,
+    "recovery_ms": 40108,
     "tenants": {
       "harbor": {
         "changed_rejected": true,

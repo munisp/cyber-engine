@@ -276,6 +276,18 @@ The final column counts consecutive on-time receipts at the end of the run.</p>
                      f"<td>{summary['at_send']}</td><td>{summary['in_flight']}</td>"
                      f"<td>{summary['on_time_tail']}</td></tr>")
     html_out += "</tbody></table>"
+    html_out += """<h3>Outstanding receipts when sending resumes</h3>
+<p>Each row covers the next 67 batches. Overdue counts deadlines strictly before the end of the restart checks.
+Saved counts those overdue batches already captured locally by then. Drain time ends at their final stored receipt.
+Later misses include deadlines at or after resumption. These client timings cannot establish server downtime.</p>
+<table><thead><tr><th>Tenant</th><th>After batch</th><th>Overdue</th>
+<th>Saved</th><th>Drain time (ms)</th><th>Later misses</th></tr></thead><tbody>"""
+    for tenant, capture in stream['capture'].items():
+        for batch, row in zip((66,133), capture['resume_windows'], strict=True):
+            html_out += (f"<tr><td>{escape(tenant)}</td><td>{batch}</td><td>{row['overdue']}</td>"
+                         f"<td>{row['saved']}</td><td>{row['drain_us']/1000:.2f}</td>"
+                         f"<td>{row['later_misses']}</td></tr>")
+    html_out += "</tbody></table>"
     html_out += """<h3>Planned restart timing (ms)</h3>
 <p>Both planned stops completed application shutdown. The second pause includes two deliberate refusals before the web application loads. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
 <table><thead><tr><th>After batch</th><th>Pin files</th><th>Drain and stop</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""

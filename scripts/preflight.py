@@ -116,7 +116,21 @@ def check_capture(capture, pacing):
         ages = sorted(at-i*600_000 for i,at in enumerate(stamps))
         depth = max(sum(when<=at<end for when,(_,end) in zip(stamps,track)) for at in stamps)
         counts = [sum(start<=at<end for at in stamps) for start,end in pacing['restart_checks_us']]
-        exact(summary,dict(captured_us=stamps, late=sum(v>600_000 for v in ages),
+        # Derive the split independently from individual deadlines, including
+        # a batch exactly at its deadline when publishing can resume.
+        windows = []
+        for first, end, (_, resume) in zip((66,133), (133,200), pacing['restart_checks_us'], strict=True):
+            overdue = saved = drain = later = 0
+            for i in range(first, end):
+                deadline = (i+1)*600_000
+                if deadline < resume:
+                    overdue += 1
+                    saved += int(stamps[i] <= resume)
+                    drain = track[i][1] - resume
+                elif track[i][1] > deadline:
+                    later += 1
+            windows.append(dict(overdue=overdue, saved=saved, drain_us=drain, later_misses=later))
+        exact(summary,dict(captured_us=stamps, resume_windows=windows, late=sum(v>600_000 for v in ages),
                            p95_due_to_disk_us=ages[189],peak_unconfirmed=depth,during_restart=counts))
 
 
