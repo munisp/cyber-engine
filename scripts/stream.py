@@ -160,16 +160,25 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
     require(set(expected) == set(TENANTS), 'incomplete restart boundary')
     gate = Future()
 
+    # Keep competing file scans and SQLite replays off each other's path.
+    # Never hold the turn while waiting for checkpoint review.
+    turn = Lock()
+
     def rebuild(t):
-        start = clock()
-        box = reopen(t)
-        require(box.tenant == t and box.position[0] == first, 'outbox progress mismatch')
-        box.confirm_restart(expected[t])
-        replayed = clock()
+        queued = clock()
+        with turn:
+            start = clock()
+            box = reopen(t)
+            require(box.tenant == t and box.position[0] == first, 'outbox progress mismatch')
+            box.confirm_restart(expected[t])
+            replayed = clock()
         reconcile = gate.result()
-        joining = clock()
-        reconcile(t, box)
-        return box, start, replayed, joining, clock()
+        permitted = clock()
+        with turn:
+            joining = clock()
+            require(box.restart_boundary() == expected[t], 'sender changed before ledger comparison')
+            reconcile(t, box)
+            return box, queued, start, replayed, permitted, joining, clock()
 
     jobs = {}
     try:
@@ -197,13 +206,15 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
     for check in checks:
         check.result()
     restored, timings, observed = {}, {}, {}
-    for tenant, (box, start, replayed, joining, finish) in results.items():
+    for tenant, (box, queued, start, replayed, permitted, joining, finish) in results.items():
         # A successful replay may have finished before the server started.
         # Recheck after both tenant API checks and before returning either sender.
         observed[tenant] = box.restart_boundary()
         require(observed[tenant] == expected[tenant], 'sender changed during restart')
         restored[tenant] = box
-        timings[tenant] = dict(first_us=start, replayed_us=replayed, joining_us=joining,
+        timings[tenant] = dict(queued_us=queued, first_us=start, replayed_us=replayed,
+                               permitted_us=permitted, joining_us=joining,
+                               turn_wait_us=start-queued+joining-permitted,
                                last_us=finish, records=box.sequence,
                                review_overlap_us=max(0, min(launch, replayed)-start),
                                overlap_us=max(0, min(ready, replayed)-max(launch, start))

@@ -316,15 +316,15 @@ Both planned stops completed application shutdown. The second pause includes two
         html_out += f"<td>{sum(group['verified_reads'].values())}</td></tr>"
     html_out += "</tbody></table>"
     html_out += """<h3>Sender checks during startup</h3>
-<p>Local file replay began after signing. On renewal it could overlap the reviewer refusal check. Ledger comparisons waited for review. Timings exclude time spent waiting for review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. The two senders may run at the same time. These durations cannot be added to estimate time saved.</p>
+<p>Local file replay began after signing. On renewal it could overlap the reviewer refusal check. Ledger comparisons waited for review. Workers took turns replaying files and comparing ledgers. Each worker checked the original files again on entering its ledger turn. Queue time excludes the wait for checkpoint review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. Normal delivery remained concurrent. These durations do not measure time saved.</p>
 <table><thead><tr><th>After batch</th><th>Tenant</th><th>Signed records</th><th>Matched receipts</th>
-<th>Replay and ledger check (ms)</th><th>Overlap with review (ms)</th><th>Overlap with startup (ms)</th></tr></thead><tbody>"""
+<th>Waiting for turn (ms)</th><th>Replay and ledger check (ms)</th><th>Overlap with review (ms)</th><th>Overlap with startup (ms)</th></tr></thead><tbody>"""
     for batch, group in zip((66,133), stream['pacing']['sender_replay'], strict=True):
         matched = stream['guarded_restarts'][0 if batch == 66 else 1]['matched_prefix']
         for tenant, check in sorted(group.items()):
             elapsed = check['replayed_us']-check['first_us'] + check['last_us']-check['joining_us']
             html_out += (f"<tr><td>{batch}</td><td>{escape(tenant)}</td><td>{check['records']}</td>"
-                         f"<td>{matched[tenant]['receipts']}</td><td>{elapsed/1000:.2f}</td><td>{check['review_overlap_us']/1000:.2f}</td><td>{check['overlap_us']/1000:.2f}</td></tr>")
+                         f"<td>{matched[tenant]['receipts']}</td><td>{check['turn_wait_us']/1000:.2f}</td><td>{elapsed/1000:.2f}</td><td>{check['review_overlap_us']/1000:.2f}</td><td>{check['overlap_us']/1000:.2f}</td></tr>")
     html_out += "</tbody></table>"
     html_out += f"""<p>After recovery with 10,000 events per tenant, one signed delivery took {stream['loaded_assessments']['harbor']['signed_delivery_ms']:.2f} ms for Harbor and {stream['loaded_assessments']['summit']['signed_delivery_ms']:.2f} ms for Summit. Harbor passed its policy check. Summit supplied no decision, so its result stayed unknown and opened a review case. Both rejected new grants after revocation. Each timing covers a single sample.</p>
 <p>With eight concurrent clients, all 16 authorized metrics responses matched separate audit receipts before and after a forced API stop. Each tenant then appended one new receipt. The slowest took {stream['loaded_metrics']['max_ms']:.2f} ms. The API rejected two logged-out tokens and two cross-tenant requests on both sides of the restart. These samples do not establish a production latency objective.</p>

@@ -419,6 +419,58 @@ class CaptureRecovery(unittest.TestCase):
                                 monotonic_ns, review=refuse, confirm=self.fail)
             self.assertEqual(pool.submit(pause_senders, boxes, 1).result(timeout=5), boundary)
 
+    def test_file_replacement_during_review_blocks_ledger_and_delivery(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from time import monotonic_ns
+        from scripts.stream import pause_senders, restart_senders
+        boxes,restore=self.paired_senders()
+        replayed=Event()
+        compared=[]
+
+        def reopen(tenant):
+            box=restore(tenant)
+            if tenant=='harbor':
+                original=box.confirm_restart
+                def check(expected):
+                    original(expected)
+                    replayed.set()
+                box.confirm_restart=check
+            return box
+
+        def review():
+            self.assertTrue(replayed.wait(5))
+            old=self.journal/'2.witness'
+            other=self.root/'replacement'
+            other.write_bytes(old.read_bytes())
+            other.chmod(0o600)
+            other.replace(old)
+            return monotonic_ns(), lambda tenant,box:compared.append(tenant)
+
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(RuntimeError,'before ledger comparison'):
+                restart_senders(pool,pause_senders(boxes,1),1,reopen,lambda:2,
+                                self.fail,monotonic_ns,review=review,confirm=self.fail)
+        self.assertEqual(compared,['summit'])
+
+    def test_recovery_wait_excludes_review_and_turns_are_disjoint(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from time import monotonic_ns
+        from scripts.stream import pause_senders, restart_senders
+        boxes,restore=self.paired_senders()
+        with ThreadPoolExecutor(2) as pool:
+            _,_,_,timings=restart_senders(pool,pause_senders(boxes,1),1,restore,
+                                        lambda:2,lambda t:None,monotonic_ns)
+        intervals=[]
+        for row in timings.values():
+            self.assertEqual(row['turn_wait_us'],row['first_us']-row['queued_us']+
+                             row['joining_us']-row['permitted_us'])
+            intervals.extend([(row['first_us'],row['replayed_us']),
+                              (row['joining_us'],row['last_us'])])
+        intervals.sort()
+        for left,right in zip(intervals,intervals[1:]):
+            self.assertLessEqual(left[1],right[0])
+
     def test_reconciliation_failure_blocks_both_live_checks(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
@@ -515,14 +567,14 @@ class CaptureRecovery(unittest.TestCase):
         from threading import Event
         from time import monotonic_ns
         boxes, restore = self.paired_senders()
-        started = {t:Event() for t in boxes}
+        started = Event()
         ready = Event()
         def reopen(t):
-            started[t].set()
+            started.set()
             self.assertTrue(ready.wait(5))
             return restore(t)
         def start():
-            self.assertTrue(all(e.wait(5) for e in started.values()))
+            self.assertTrue(started.wait(5))
             ready.set()
             return 2
         validated = []
