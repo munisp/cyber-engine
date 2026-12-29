@@ -380,6 +380,7 @@ test_partial_report_arrival_requires_distinct_gaps_and_open_reviews (tests.test_
 test_partial_send_requires_open_receipt_and_exact_capture_boundary (tests.test_hold.PreflightTests.test_partial_send_requires_open_receipt_and_exact_capture_boundary) ... ok
 test_passive_review_requires_restart_replacement_and_fresh_approval (tests.test_hold.PreflightTests.test_passive_review_requires_restart_replacement_and_fresh_approval) ... ok
 test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api (tests.test_hold.PreflightTests.test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api) ... ok
+test_preparation_belongs_to_the_prior_delivery_window (tests.test_hold.PreflightTests.test_preparation_belongs_to_the_prior_delivery_window) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_provider_publication_cannot_claim_early_delivery (tests.test_hold.PreflightTests.test_provider_publication_cannot_claim_early_delivery) ... ok
 test_provider_recovery_requires_all_restart_guards (tests.test_hold.PreflightTests.test_provider_recovery_requires_all_restart_guards) ... ok
@@ -913,6 +914,13 @@ test_register_edit_detected (tests.test_stakeholders.Stakeholders.test_register_
 test_revoke_restart_and_reapproval (tests.test_stakeholders.Stakeholders.test_revoke_restart_and_reapproval) ... ok
 test_superseded_and_deleted_retest (tests.test_stakeholders.Stakeholders.test_superseded_and_deleted_retest) ... ok
 test_tampered_membership_and_backup (tests.test_stakeholders.Stakeholders.test_tampered_membership_and_backup) ... ok
+test_file_revision_and_tenant_are_bound_to_the_stopped_prefix (tests.test_stream_restart.PlannedStop.test_file_revision_and_tenant_are_bound_to_the_stopped_prefix) ... ok
+test_fresh_launch_and_config_are_required (tests.test_stream_restart.PlannedStop.test_fresh_launch_and_config_are_required) ... ok
+test_prepared_process_waits_then_refuses_invalid_audit_proofs (tests.test_stream_restart.PlannedStop.test_prepared_process_waits_then_refuses_invalid_audit_proofs) ... ok
+test_private_single_publication_and_review (tests.test_stream_restart.PlannedStop.test_private_single_publication_and_review) ... ok
+test_recheck_rejects_changed_custodian_or_checkpoint (tests.test_stream_restart.PlannedStop.test_recheck_rejects_changed_custodian_or_checkpoint) ... ok
+test_rehashed_file_cannot_change_a_sender (tests.test_stream_restart.PlannedStop.test_rehashed_file_cannot_change_a_sender) ... ok
+test_signed_partial_ambiguous_or_mistyped_handoffs_stop (tests.test_stream_restart.PlannedStop.test_signed_partial_ambiguous_or_mistyped_handoffs_stop) ... ok
 test_all_workflow_columns_and_receipt_removal_are_checked (tests.test_workflow_integrity.WorkflowIntegrity.test_all_workflow_columns_and_receipt_removal_are_checked) ... ok
 test_approval_does_not_transfer_to_another_asset (tests.test_workflow_integrity.WorkflowIntegrity.test_approval_does_not_transfer_to_another_asset) ... ok
 test_interruption_before_receipt_is_atomic_and_restore_keeps_scope (tests.test_workflow_integrity.WorkflowIntegrity.test_interruption_before_receipt_is_atomic_and_restore_keeps_scope) ... ok
@@ -923,6 +931,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 923 tests in 406.530s
+Ran 931 tests in 333.857s
 
 OK

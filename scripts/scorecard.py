@@ -288,8 +288,13 @@ Later misses include deadlines at or after resumption. These client timings cann
                          f"<td>{row['saved']}</td><td>{row['drain_us']/1000:.2f}</td>"
                          f"<td>{row['later_misses']}</td></tr>")
     html_out += "</tbody></table>"
-    html_out += """<h3>Planned restart timing (ms)</h3>
-<p>Both planned stops completed application shutdown. The second pause includes two deliberate refusals before the web application loads. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
+    html_out += f"""<h3>Planned restart timing (ms)</h3>
+<p>The replacement interpreters loaded code during ingestion in
+{(stream['planned_imports_us'][0][1]-stream['planned_imports_us'][0][0])/1000:.2f} and
+{(stream['planned_imports_us'][1][1]-stream['planned_imports_us'][1][0])/1000:.2f} ms.
+This work counts toward the original schedule and precedes the pauses.
+Each replacement waited for a private signed handoff before guarded startup.
+Both planned stops completed application shutdown. The second pause includes two deliberate refusals before the web application loads. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
 <table><thead><tr><th>After batch</th><th>Pin files</th><th>Drain and stop</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""
     for batch, phase in zip((66,133), stream['pacing']['restart_phases_us'], strict=True):
         html_out += f"<tr><td>{batch}</td>"

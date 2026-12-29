@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'cyber-engine/inventory-capture/v1','cyber-engine/inventory-witness/v1','cyber-engine/private-inventory-batch/v1','cyber-engine/sca-checkpoint/v1','cyber-engine/sca-revision/v1','velero-named-pair-v1','cyber-engine/provider-grants/v1','cyber-engine/model-witness/v1','settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','staging-audit-review-v1','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
+PRIVATE_PURPOSES = {'cyber-engine/inventory-handoff/v1','cyber-engine/inventory-capture/v1','cyber-engine/inventory-witness/v1','cyber-engine/private-inventory-batch/v1','cyber-engine/sca-checkpoint/v1','cyber-engine/sca-revision/v1','velero-named-pair-v1','cyber-engine/provider-grants/v1','cyber-engine/model-witness/v1','settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','staging-audit-review-v1','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/interrupted-delivery/v2','cyber-engine/delivery-backup/v1','cyber-engine/delivery-backup/v2'}
 
 

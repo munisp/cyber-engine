@@ -1380,7 +1380,19 @@ class PreflightTests(unittest.TestCase):
             replays.append({t:dict(first_us=ready-1, last_us=ready, overlap_us=1,
                                    records=(133,267)[i]) for t in tracks})
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
+            planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
             capture=capture_summary(stored,tracks,barriers))
+
+    def test_preparation_belongs_to_the_prior_delivery_window(self):
+        report = json.loads(self.data['evidence/stream.json'])
+        pauses = report['pacing']['restart_checks_us']
+        self.assert_evidence_rejected('stream', [
+            (['signed_handoffs'], 2.0), (['signed_handoffs'], 1),
+            (['planned_imports_us'], []), (['planned_imports_us',0], [False,1]),
+            (['planned_imports_us',0], [2,2]), (['planned_imports_us',1], [0,1]),
+            (['planned_imports_us',0,1], pauses[0][0]+1),
+            (['planned_imports_us',1,0], pauses[0][1]-1),
+            (['planned_imports_us',1,0], pauses[1][0])])
 
     def test_resealed_restart_needs_both_exact_ledger_prefixes(self):
         changes = []

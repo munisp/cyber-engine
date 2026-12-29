@@ -163,6 +163,16 @@ def check_stream(report):
     require(min(percentiles)<=latency<=max(percentiles) and (above>20)==(latency>600))
     pacing=stream.pop('pacing',None)
     check_pacing(pacing, duration, windows, latency)
+    imports = stream.pop('planned_imports_us', None)
+    require(type(imports) is list and len(imports) == 2)
+    exact(stream.pop('signed_handoffs', None), 2)
+    earliest = 0
+    for stamps, (pause, resumed), first in zip(imports, pacing['restart_checks_us'], (0, 66), strict=True):
+        require(type(stamps) is list and len(stamps) == 2 and all(type(x) is int for x in stamps))
+        start, ready = stamps
+        require(earliest <= start < ready <= pause)
+        require(all(start <= row[first][0] for row in pacing['send_and_receipt_us'].values()))
+        earliest = resumed
     check_capture(stream.pop('capture',None),pacing)
     reads=stream.pop('loaded_metrics').copy()
     slowest=reads.pop('max_ms',None)
