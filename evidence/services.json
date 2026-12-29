@@ -55,6 +55,15 @@
       "temporal_worker_replaced": true
     }
   },
+  "issuer_start": {
+    "build_ms": 36402,
+    "copy_ms": 1991,
+    "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
+    "metadata_bound": true,
+    "ready_ms": 42342,
+    "realm": "engine",
+    "signing_bits": 2048
+  },
   "keycloak": [
     "scoped collector",
     "cross-tenant denial",
@@ -91,7 +100,7 @@
     "distinct_indexes": 2,
     "migration_restart": true,
     "read_before_replay": true,
-    "recovery_ms": 40108,
+    "recovery_ms": 30162,
     "tenants": {
       "harbor": {
         "changed_rejected": true,

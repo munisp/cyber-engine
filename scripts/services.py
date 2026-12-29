@@ -103,7 +103,7 @@ def exercise(lab):
     return dict(coraza='normal 204, marker 403, audit event ingested',netbox='1 of 2 sites visible, writes denied',
         offline_sensors=['Suricata EVE','Zeek JSON'],assessments=assessments, prometheus=metrics, recovery="verified dump, rows and RLS",scope='isolated synthetic staging',delivery=pipeline,
         search_recovery=recovery,
-        keycloak=['scoped collector','cross-tenant denial','read denial','revocation'],
+        issuer_start=lab.issuer_start, keycloak=['scoped collector','cross-tenant denial','read denial','revocation'],
         openbao=['version rotation','stale write denial','cross-tenant denial','revocation'],
         opa=['dispatch','reconciliation','rollback','self-approval denied','outage blocked dispatch'],
         customer_acceptance='pending',production='held')

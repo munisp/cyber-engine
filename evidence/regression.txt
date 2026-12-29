@@ -417,6 +417,7 @@ test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh (tests.
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_index_evidence_requires_distinct_observer_checks (tests.test_hold.PreflightTests.test_resealed_index_evidence_requires_distinct_observer_checks) ... ok
 test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal (tests.test_hold.PreflightTests.test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal) ... ok
+test_resealed_local_issuer_source_and_startup_must_match (tests.test_hold.PreflightTests.test_resealed_local_issuer_source_and_startup_must_match) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
 test_resealed_misp_evidence_requires_every_revision_and_read_check (tests.test_hold.PreflightTests.test_resealed_misp_evidence_requires_every_revision_and_read_check) ... ok
 test_resealed_misp_module_restart_needs_both_imports (tests.test_hold.PreflightTests.test_resealed_misp_module_restart_needs_both_imports) ... ok
@@ -449,6 +450,7 @@ test_restart_evidence_requires_two_heads_and_observed_denials (tests.test_hold.P
 test_restart_split_counts_only_strictly_overdue_deadlines (tests.test_hold.PreflightTests.test_restart_split_counts_only_strictly_overdue_deadlines) ... ok
 test_restart_split_preserves_uncaptured_and_never_counts_the_next_window (tests.test_hold.PreflightTests.test_restart_split_preserves_uncaptured_and_never_counts_the_next_window) ... ok
 test_retention_claims_bind_each_sender_and_checkpoint (tests.test_hold.PreflightTests.test_retention_claims_bind_each_sender_and_checkpoint) ... ok
+test_rollover_cannot_hide_copy_or_rebuilds_in_ready_time (tests.test_hold.PreflightTests.test_rollover_cannot_hide_copy_or_rebuilds_in_ready_time) ... ok
 test_sample_receipts_and_pooled_rank_survive_rehash (tests.test_hold.PreflightTests.test_sample_receipts_and_pooled_rank_survive_rehash) ... ok
 test_sender_does_not_retry_uncertain_batch_or_enter_next_window (tests.test_hold.PreflightTests.test_sender_does_not_retry_uncertain_batch_or_enter_next_window) ... ok
 test_sender_saves_peer_receipts_without_waiting_for_slow_tenant (tests.test_hold.PreflightTests.test_sender_saves_peer_receipts_without_waiting_for_slow_tenant) ... ok
@@ -508,6 +510,13 @@ test_openreports (tests.test_integrations.Receipts.test_openreports) ... ok
 test_packet_marker (tests.test_integrations.Receipts.test_packet_marker) ... ok
 test_projection (tests.test_integrations.Receipts.test_projection) ... ok
 test_sbom_file_is_not_a_versioned_dependency (tests.test_integrations.Receipts.test_sbom_file_is_not_a_versioned_dependency) ... ok
+test_documents_reject_repeated_members_redirects_and_excess_bytes (tests.test_issuer.LocalMetadata.test_documents_reject_repeated_members_redirects_and_excess_bytes) ... ok
+test_every_published_endpoint_must_belong_to_the_same_realm (tests.test_issuer.LocalMetadata.test_every_published_endpoint_must_belong_to_the_same_realm) ... ok
+test_only_one_unambiguous_public_signing_key (tests.test_issuer.LocalMetadata.test_only_one_unambiguous_public_signing_key) ... ok
+test_realm_is_an_exact_ephemeral_loopback_origin (tests.test_issuer.LocalMetadata.test_realm_is_an_exact_ephemeral_loopback_origin) ... ok
+test_changed_content_mode_or_source_pin_stops_before_copy (tests.test_issuer.PreparedImage.test_changed_content_mode_or_source_pin_stops_before_copy) ... ok
+test_copies_have_no_shared_data_or_reused_destination (tests.test_issuer.PreparedImage.test_copies_have_no_shared_data_or_reused_destination) ... ok
+test_unused_image_excludes_links_and_realm_data_even_if_resealed (tests.test_issuer.PreparedImage.test_unused_image_excludes_links_and_realm_data_even_if_resealed) ... ok
 test_changed_role_in_queue_is_not_grandfathered (tests.test_metric_reads.MetricReadTests.test_changed_role_in_queue_is_not_grandfathered) ... ok
 test_commit_failure_never_returns_an_unwitnessed_read (tests.test_metric_reads.MetricReadTests.test_commit_failure_never_returns_an_unwitnessed_read) ... ok
 test_event_hash_and_canonical_form_remain_mandatory (tests.test_metric_reads.MetricReadTests.test_event_hash_and_canonical_form_remain_mandatory) ... ok
@@ -914,6 +923,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 914 tests in 365.325s
+Ran 923 tests in 406.530s
 
 OK

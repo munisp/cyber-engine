@@ -184,7 +184,7 @@ class PreflightTests(unittest.TestCase):
     def setUp(self):
         from scripts.checkpoint import REPORTS
         self.data = {'evidence/'+f:(Path('evidence')/f).read_bytes() for f in REPORTS}
-        for source in ('ops/tasks.txt','pilot-backlog.csv','config/mitre.json'):
+        for source in ('ops/tasks.txt','pilot-backlog.csv','config/mitre.json','ops/services.lock.json'):
             self.data[source]=Path(source).read_bytes()
         self.data['example.py']=b'synthetic'
         self.seal()
@@ -215,6 +215,37 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect(self.data)
             self.data[path]=saved
+
+    def test_resealed_local_issuer_source_and_startup_must_match(self):
+        from scripts.preflight import inspect
+        from scripts.issuer_runtime import distribution
+        for name, path in [('desk', ['issuer_start']), ('services', ['issuer_start']),
+                           ('resilience', ['keycloak','issuer_start','initial']),
+                           ('resilience', ['keycloak','issuer_start','rollover'])]:
+            self.assert_evidence_rejected(name, [(path, None)] + [
+                (path+[field], value) for field, value in [
+                    ('distribution','0'*64), ('realm','other'), ('ready_ms',90_001),
+                    ('ready_ms',True), ('copy_ms',0), ('metadata_bound',1),
+                    ('signing_bits',1024), ('build_ms',240_001)]])
+        source = 'ops/services.lock.json'
+        self.data[source] = self.data[source].replace(distribution().encode(), b'0'*64)
+        self.seal()
+        with self.assertRaises(ValueError):
+            inspect(self.data)
+
+    def test_rollover_cannot_hide_copy_or_rebuilds_in_ready_time(self):
+        from scripts.preflight import check_resilience
+        report = json.loads(self.data['evidence/resilience.json'])
+        issuer = report['keycloak']
+        for stage, start in issuer['issuer_start'].items():
+            old = issuer['handoff_ms'][stage]
+            issuer['handoff_ms'][stage] = start['copy_ms'] + start['ready_ms'] - 1
+            with self.assertRaises(ValueError):
+                check_resilience(report)
+            issuer['handoff_ms'][stage] = old
+        issuer['issuer_start']['rollover']['build_ms'] += 1
+        with self.assertRaises(ValueError):
+            check_resilience(report)
 
     def test_opencti_requires_both_application_roles_to_retire(self):
         prefix=['checks','opencti','provider']

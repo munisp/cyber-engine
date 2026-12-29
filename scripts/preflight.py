@@ -14,6 +14,7 @@ from cyberengine.stakeholders import LINKS
 from cyberengine.reports import POLICIES
 from legacy.defense import unique_keys
 from scripts.checkpoint import verify
+from scripts.issuer_runtime import ARCHIVE, distribution
 from scripts.release import contents
 
 
@@ -240,8 +241,20 @@ def check_delivery(routes):
     exact(routes,dict(harbor=route,summit=route))
 
 
+def check_issuer_start(record, realm):
+    require(type(record) is dict and set(record) == {
+        'build_ms','copy_ms','ready_ms','realm','distribution','metadata_bound','signing_bits'})
+    require(record['realm'] == realm and record['distribution'] == distribution()
+            and record['metadata_bound'] is True
+            and type(record['signing_bits']) is int and record['signing_bits'] in (2048, 3072, 4096))
+    for key in ('build_ms', 'copy_ms', 'ready_ms'):
+        require(type(record[key]) is int and record[key] > 0)
+    require(record['ready_ms'] <= 90_000 and record['build_ms'] <= 240_000)
+
+
 def check_services(report,cluster):
     evidence=report.copy()
+    check_issuer_start(evidence.pop('issuer_start', None), 'engine')
     check_delivery(evidence.pop('delivery',None))
     search = evidence.pop('search_recovery', None)
     require(type(search) is dict and type(search.get('recovery_ms')) is int and search['recovery_ms'] > 0)
@@ -634,6 +647,12 @@ def check_resilience(report):
     elapsed=kc.pop('handoff_ms',None)
     require(type(elapsed) is dict and set(elapsed)=={'initial','rollover'} and
             all(type(n) is int and n>0 for n in elapsed.values()))
+    starts = kc.pop('issuer_start', None)
+    require(type(starts) is dict and set(starts) == set(elapsed))
+    for stage, row in starts.items():
+        check_issuer_start(row, 'engine')
+        require(row['copy_ms'] + row['ready_ms'] <= elapsed[stage])
+    require(starts['initial']['build_ms'] == starts['rollover']['build_ms'])
     windows=kc.pop('denial_windows',None)
     require(type(windows) is dict and set(windows)=={'before_pin','retired','disabled'})
     for row in windows.values():
@@ -668,6 +687,8 @@ def check_financial(report):
 
 
 def check_console(report):
+    report = report.copy()
+    check_issuer_start(report.pop('issuer_start', None), 'assurance')
     # Expected outcomes for the fixed 23-check browser fixture, before remediation.
     # Compare canonical JSON to avoid accepting booleans as counts.
     expected=dict(scope='isolated synthetic browser',identity='Keycloak 26.4.7',second_factor='TOTP',
@@ -687,6 +708,9 @@ def check_console(report):
 
 def inspect(files):
     verify(files)
+    # A re-sealed candidate must name the same pinned issuer as the verifier.
+    rows = json.loads(files['ops/services.lock.json'], object_pairs_hook=unique_keys)
+    require([r['sha256'] for r in rows if r['url'].endswith('/'+ARCHIVE)] == [distribution()])
 
     def report(name):
         return json.loads(files['evidence/'+name+'.json'],object_pairs_hook=unique_keys)

@@ -89,6 +89,9 @@ def provision(root,*,cluster_only=False):
     if cluster_only:
         (root/'cluster-only').touch()
         return
+    from scripts.issuer_runtime import ARCHIVE, prepare
+    issuer, = [item for item in items if item['url'].endswith('/'+ARCHIVE)]
+    prepare(root, issuer['sha256'])
     (root/'bin/osqueryi').symlink_to(root/'debs/opt/osquery/bin/osqueryd')
     subprocess.run([sys.executable,'-m','pip','install','--no-cache-dir','--target',root/'netlibs',
                     '-r',BASE/'ops/netbox.txt'],check=True)

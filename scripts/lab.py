@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import shutil
 import signal
 import socket
 import ssl
@@ -232,7 +231,8 @@ group.initial.rebalance.delay.ms=0
             self.issuer = self.kc+'/realms/engine'
             self.subject = str(uuid.uuid4())
         install = self.root/('kc-new' if rollover else 'kc')
-        shutil.copytree(self.home/'keycloak-26.4.7',install)
+        from scripts.issuer_identity import launch, prepare_copy
+        prepare_copy(self, install)
         folder = install/'data/import'
         folder.mkdir(parents=True,exist_ok=True)
         def mapper(kind,config):
@@ -246,18 +246,12 @@ group.initial.rebalance.delay.ms=0
         user = dict(id=self.subject,username='service-account-gateway',serviceAccountClientId='gateway',enabled=True)
         (folder/'engine-realm.json').write_text(canonical(dict(realm='engine',enabled=True,
             accessTokenLifespan=300,clients=[client],users=[user])))
-        self.start('keycloak',[install/'bin/kc.sh','start-dev','--import-realm','--http-enabled=false',
-            '--http-host='+HOST,'--https-port='+self.kc.split(':')[-1],'--hostname='+self.kc,
-            '--https-certificate-file='+str(self.ca),'--https-certificate-key-file='+str(self.key),
-            '--cache=local'],JAVA_OPTS_KC_HEAP='-Xms128m -Xmx512m -XX:ActiveProcessorCount=3')
+        signing = launch(self, install, self.kc, 'engine')
         if not identity_only:
             self.ready('opensearch',lambda:self.client.get(self.search).is_success)
             self.ready('kafka',lambda: self.connected(self.broker))
             self.ready('temporal',lambda: self.connected(self.temporal))
-        self.ready('keycloak',lambda:self.client.get(self.issuer+'/.well-known/openid-configuration').is_success)
         base = self.issuer+'/protocol/openid-connect'
-        keys = self.client.get(base+'/certs').raise_for_status().json()['keys']
-        signing, = [k for k in keys if k['alg']=='RS256' and k['use']=='sig']
         self.cfg['collector_issuer'] = dict(issuer=self.issuer, key=signing, client='gateway',
             subject=self.subject, tenant='harbor', identity='harbor-gateway')
         def token(value):

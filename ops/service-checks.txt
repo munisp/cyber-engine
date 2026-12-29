@@ -1,4 +1,4 @@
-Identity and authorization|Keycloak, OpenBao, OPA|The gateway submitted a signed event. Cross-tenant use, a stale secret write and self-approval were denied. An OPA outage blocked dispatch.
+Identity and authorization|Keycloak, OpenBao, OPA|The lab verified issuer metadata and a single signing key before the gateway submitted a signed event. Cross-tenant use, a stale secret write and self-approval were denied. An OPA outage blocked dispatch.
 Web and inventory|Coraza, NetBox|The marker received 403 and normal traffic received 204. A read-only token returned one of two synthetic sites.
 Delivery and search|Kafka, Temporal, PostgreSQL, pgAudit, Redis, OpenSearch|Kafka consumer and Temporal worker replacement plus duplicate delivery left one row and one indexed document per tenant. Both PostgreSQL roles were denied access to the other receipt. Search retained both original revisions across restart and conflicting replays.
 Evidence collection|osquery, Kyverno, Gitleaks, Syft|A generated file changed permissions, a pod met the ownership rule, an inert marker triggered a review and the dependency inventory was read.

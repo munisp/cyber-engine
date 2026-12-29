@@ -3,7 +3,6 @@
 import json
 import os
 import secrets
-import shutil
 import sys
 import tempfile
 import uuid
@@ -13,7 +12,7 @@ from cyberengine.reports import POLICIES, project
 from cyberengine.stage import issue, write_private
 from cyberengine.store import canonical, now
 from scripts.lab import BASE, Lab, address, require, wait
-from scripts.rotation import ISSUER_JVM
+from scripts.issuer_identity import launch, prepare_copy
 from tests.test_assessment import fixtures
 from tests.test_exports import exports
 from tests.test_posture import extracts
@@ -27,7 +26,7 @@ def start(lab):
     kc = issuer.split("/realms")[0]
     require(kc != origin, "port collision")
     install = root / "keycloak"
-    shutil.copytree(lab.home / "keycloak-26.4.7", install)
+    prepare_copy(lab, install)
     realm = install / "data/import"
     realm.mkdir(parents=True, exist_ok=True)
     users = []
@@ -78,28 +77,7 @@ def start(lab):
             )
         )
     )
-    lab.start(
-        "keycloak",
-        [
-            install / "bin/kc.sh",
-            "start-dev",
-            "--import-realm",
-            "--http-enabled=false",
-            "--http-host=127.0.0.1",
-            "--https-port=" + kc.split(":")[-1],
-            "--hostname=" + kc,
-            "--https-certificate-file=" + str(lab.ca),
-            "--https-certificate-key-file=" + str(lab.key),
-            "--cache=local",
-        ],
-        JAVA_OPTS_APPEND=ISSUER_JVM,
-        JAVA_OPTS_KC_HEAP="-Xms128m -Xmx512m -XX:ActiveProcessorCount=3",
-    )
-    lab.ready(
-        "keycloak", lambda: lab.client.get(issuer + "/.well-known/openid-configuration").is_success
-    )
-    keys = lab.client.get(issuer + "/protocol/openid-connect/certs").raise_for_status().json()["keys"]
-    (signing,) = [k for k in keys if k["alg"] == "RS256" and k["use"] == "sig"]
+    signing = launch(lab, install, kc, "assurance")
     config = dict(origin=origin, issuer=issuer, key=signing, accounts=accounts)
     write_private(lab.path.parent / "desk.json", canonical(config).encode())
     lab.api = origin
@@ -193,6 +171,7 @@ def main():
             from scripts.desk_browser import exercise
 
             result = exercise(lab, credentials, kc, plan, financial)
+            result["issuer_start"] = lab.issuer_start
             print(json.dumps(result, indent=2, sort_keys=True))
         finally:
             lab.close()

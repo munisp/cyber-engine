@@ -5,10 +5,7 @@ import jwt
 from time import monotonic_ns
 from cyberengine.store import now
 from scripts.lab import require
-
-
-# Only short-lived synthetic realm imports use this JVM setting.
-ISSUER_JVM = '-XX:TieredStopAtLevel=1'
+from scripts.issuer_runtime import JVM as ISSUER_JVM
 
 
 def start_issuer(lab, secret, **options):
@@ -48,6 +45,7 @@ def verified_window(binding, token):
 def exercise(lab):
     secret=secrets.token_urlsafe(36)
     first,initial_ms=start_issuer(lab,secret,identity_only=True)
+    initial_start=lab.issuer_start.copy()
     old=lab.cfg['collector_issuer'].copy()
     lab.engine()
 
@@ -86,6 +84,7 @@ def exercise(lab):
     lab.engine()
     check(second,403)
     windows['disabled']=verified_window(new,second)
-    return dict(denial_windows=windows,handoff_ms=dict(initial=initial_ms,rollover=rollover_ms),
+    return dict(issuer_start=dict(initial=initial_start,rollover=lab.issuer_start),
+                denial_windows=windows,handoff_ms=dict(initial=initial_ms,rollover=rollover_ms),
                 issuer='local Keycloak re-import',new_before_pin=401,overlap=[200,200],
                 retired=401,current=200,other_tenant=403,disabled=403,human_mfa=False)
