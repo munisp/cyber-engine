@@ -139,6 +139,20 @@ All three public keys must be different. The command rejects partial audit input
 
 Successful review reports the matched and acknowledged counts and a separate `history` object. All deliveries can be acknowledged while `outstanding_adverse` is positive or `latest_referenced` is false. Investigate those gaps before relying on any assessment. A stale report can be referenced yet yield unknown. The command cannot change a grant, clear a case or approve release.
 
+### Owner commands during collection
+
+The grant reviewer follows both API and browser console receipts in tenant audit order.
+A pause followed by a resume breaks the prior window even in the same second.
+Preserve interrupted packets for review. Start a fresh collection under the resumed
+grant before claiming uninterrupted provenance. A successful transport receipt alone
+cannot establish continuous permission. Earlier completed deliveries remain reviewable
+after withdrawal. Only a unique withdrawal by the expected owner, matched to the
+original API or console request format, counts in the provider recovery drill.
+
+The cadence reviewer also checks both command streams between generations and
+through the final status read. A manual evaluation cannot establish an automatic
+recurrence even if it happens after the due time.
+
 ### Bind the completed backup to the observer
 
 For a completed queue with [signed grant history](#verify-the-provider-grant-history),

@@ -872,6 +872,8 @@ def check_console(report):
                                     revoked=True,restart_denial=403,member_denial=403,external_execution=False),
                   accounts=5,invalid_code=401,csrf=403,tenant_denial=403,member_denial=403,
                   withdrawal=403,stale_withdrawal=409,logout=401,restart_session=401,
+                  grant_continuity=dict(paused=403, revoked=403, prior_attestation_blocked=True,
+                                        prior_seal_blocked=True, matched_grants=3, recovered_reports=1),
                   receipts_recovered=2,case='verified then closed',report_printed=True,
                   stale_closure=409,replacement_reverified=True,
                   capabilities=len(LINKS),checks=len(POLICIES),packages=4,synthetic_peers=24,

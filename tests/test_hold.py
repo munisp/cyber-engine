@@ -341,6 +341,12 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect(self.data)
 
+    def test_console_grant_history_requires_interruption_and_recovery(self):
+        self.assert_evidence_rejected('desk', [
+            (['grant_continuity', field], value) for field, value in
+            [('paused', 200), ('revoked', 200), ('matched_grants', 0), ('recovered_reports', True),
+             ('prior_attestation_blocked', False), ('prior_seal_blocked', 1)]])
+
     def test_rehashed_console_claims(self):
         from scripts.preflight import inspect
         name='evidence/desk.json'

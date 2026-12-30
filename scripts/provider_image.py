@@ -15,6 +15,7 @@ from cyberengine.store import MAX_ARCHIVE, canonical, digest, key, load, recover
 from legacy.defense import unique_keys
 from scripts import anchor, queue_custody as custody, review_provider
 from scripts.review_provider import require
+from scripts.grant_history import owner_withdrawal
 from scripts.signed_queue import private
 
 PURPOSE = 'cyber-engine/provider-image/v1'
@@ -45,10 +46,7 @@ def withdrawals(cfg, binding, head):
         plans = dict(db.execute('SELECT id,state FROM plan'))
         require(enrollment in plans and set(plans.values()) == {'revoked'})
         for plan in plans:
-            ref = digest([{}, dict(enrollment=plan, command='revoke'), dict(state='revoked')])
-            actors = [row[0] for row in db.execute(
-                "SELECT actor FROM audit WHERE verb='assessment-command' AND ref=? LIMIT 2", (ref,))]
-            require(actors == [tenant+'-owner'])
+            owner_withdrawal(db, tenant, plan)
         # This profile covers one completed observation, even after re-enrollment.
         (raw,), = db.execute('SELECT body FROM report_history LIMIT 2')
         report = json.loads(raw, object_pairs_hook=unique_keys)

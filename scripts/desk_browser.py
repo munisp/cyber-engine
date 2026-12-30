@@ -85,6 +85,123 @@ def post(page, op, tenant, data):
     )
 
 
+def grant_continuity(lab, owner):
+    """Use the console and the HTTPS collector against one synthetic enrollment."""
+    import secrets
+    import ssl
+    import httpx
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cyberengine import response_binding as rb
+    from cyberengine.relay import confirm, response_data
+    from cyberengine.stage import issue, write_private
+    from cyberengine.store import canonical, digest, load, txn, verify
+    from scripts import grant_history, queue_custody, signed_queue
+
+    tenant = "summit"
+    cfg = load(lab.path)
+    token = issue(lab.path, tenant, "identity")
+
+    def collect(expected=200):
+        nonce = secrets.token_hex(32)
+        response = lab.client.get(lab.api + "/v1/summit/assessment-grant",
+                                  headers={"Authorization": "Bearer " + token, rb.REQUEST: nonce})
+        require(response.status_code == expected, "collector access during console transition")
+        if expected == 403:
+            require("data" not in response.json(), "denied grant disclosed data")
+            return
+        data, tag = response_data(response, tenant)
+        confirm(response, tenant, "assessment-grant", nonce, None, data, tag)
+        require(data["bindings"] == [["access-policy", "app"]] and data["expires"] > now(),
+                "unexpected console grant")
+        return data, tag
+
+    def window():
+        rows = [collect() for _ in range(3)]
+        data = rows[0][0]
+        require(all(row == data for row, _ in rows), "grant changed during collection")
+        return data, [tag for _, tag in rows]
+
+    producer = Ed25519PrivateKey.generate()
+    observer = Ed25519PrivateKey.generate()
+    custodian = Ed25519PrivateKey.generate()
+    public = producer.public_key().public_bytes_raw()
+    owner.get_by_role("button", name="Pause", exact=True).wait_for()
+    grant, prior = window()
+    plan = grant["enrollment"]
+    binding = (tenant, plan, "access-policy", "app")
+    packet = canonical(dict(tenant=tenant, enrollment=plan, control="access-policy", asset="app",
+                            sequence=1, previous=signed_queue.GENESIS, observed_at=now(),
+                            report={"result": False})).encode()
+    signature = producer.sign(packet)
+
+    def attest(tags):
+        return grant_history.attest(cfg, binding, public, observer, 1, signed_queue.GENESIS,
+                                    packet, signature, grant["expires"], tags)
+
+    original = attest(prior)
+    click(owner, "Pause")
+    owner.get_by_role("button", name="Resume", exact=True).wait_for()
+    collect(403)
+    click(owner, "Resume")
+    owner.get_by_role("button", name="Pause", exact=True).wait_for()
+    try:
+        attest(prior)
+    except grant_history.GrantMismatch:
+        pass
+    else:
+        raise RuntimeError("previous grant survived console pause")
+    renewed, tags = window()
+    require(renewed == grant, "console resumed another enrollment")
+    current = attest(tags)
+    inbox = lab.root / "console-inbox"
+    state = lab.root / "console-state"
+    inbox.mkdir(mode=0o700)
+    state.mkdir(mode=0o700)
+    auth, pin = lab.root / "console-auth", lab.root / "console-pin"
+    write_private(auth, token.encode())
+    write_private(pin, public)
+    write_private(inbox / "00000001.json", packet)
+    write_private(inbox / "00000001.sig", signature)
+    with httpx.Client(base_url=lab.api, verify=ssl.create_default_context(cafile=str(lab.ca)),
+                      trust_env=False, timeout=10) as client:
+        receipt = signed_queue.step(client, binding, auth, pin, inbox, state)
+        require(receipt == dict(sequence=1, state="accepted"), "console grant delivery")
+    auth.unlink()
+    owner.once("dialog", lambda dialog: dialog.accept())
+    click(owner, "Revoke")
+    expect(owner.locator("#plan")).to_be_visible()
+    collect(403)
+    manifest = queue_custody.attest(binding, producer, [(packet, signature)])
+
+    def history(document):
+        return observer.public_key().public_bytes_raw(), [document], digest([document])
+
+    try:
+        queue_custody.seal(cfg, binding, public, manifest, state, custodian, grants=history(original))
+    except grant_history.GrantMismatch:
+        pass
+    else:
+        raise RuntimeError("interrupted grant accepted as continuous")
+    grants = history(current)
+    sealed = queue_custody.seal(cfg, binding, public, manifest, state, custodian, grants=grants)
+    archive = (binding, public, custodian.public_key().public_bytes_raw(), sealed, digest(sealed))
+
+    def after_restart():
+        restored = load(lab.path)
+        with txn(restored, tenant, False) as db:
+            head = verify(db, restored, tenant)
+            grant_history.owner_withdrawal(db, tenant, plan)
+            require(db.execute("SELECT state FROM plan WHERE id=?", (plan,)).fetchone()[0] == "revoked",
+                    "console withdrawal lost")
+        rows = queue_custody.confirm(restored, *archive, ledger_head=head, grants=grants)
+        require(len(rows) == 1, "missing console delivery")
+        return dict(paused=403, revoked=403, prior_attestation_blocked=True, prior_seal_blocked=True,
+                    matched_grants=sealed["body"]["grant_history"]["matched_grants"],
+                    recovered_reports=len(rows))
+
+    return after_restart
+
+
 def exercise(lab, credentials, kc, plan, financial):
     from cyberengine.stakeholders import latest
     from cyberengine.store import load, txn, verify
@@ -157,11 +274,7 @@ def exercise(lab, credentials, kc, plan, financial):
             click(owner, "Scope")
             owner.locator('input[value="access-policy|app"]').check()
             click(owner, "Authorize plan")
-            click(owner, "Pause")
-            click(owner, "Resume")
-            owner.once("dialog", lambda dialog: dialog.accept())
-            click(owner, "Revoke")
-            expect(owner.locator("#plan")).to_be_visible()
+            confirm_grants = grant_continuity(lab, owner)
             owner.locator("#org").select_option("harbor")
             expect(owner.locator("#screen")).to_contain_text("Security posture")
             analyst = login(browser, lab, kc, "analyst", credentials)
@@ -354,6 +467,7 @@ def exercise(lab, credentials, kc, plan, financial):
                                gap_visible_then_revoked="SN", restart=fs["latest"]["state"], submitted=fs["submitted"], member_denied=403),
                 restart_session=restart,
                 receipts_recovered=2,
+                grant_continuity=confirm_grants(),
                 scope="isolated synthetic browser",
                 identity="Keycloak 26.4.7",
                 second_factor="TOTP",

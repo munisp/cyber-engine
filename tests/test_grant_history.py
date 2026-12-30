@@ -661,6 +661,90 @@ class GrantReview(unittest.TestCase):
         with patch.object(grant_history,'match',later),self.assertRaises(grant_history.GrantMismatch):
             self.review(self.docs)
 
+    def console_command(self, command, enrollment=None):
+        from assurance.service import dispatch, seats
+        session = dict(exp=now()+300, jti='local-owner',
+                       seats=seats(self.cfg, {'harbor':'harbor-owner'}))
+        return dispatch(self.cfg, session, 'harbor', 'assessment-command',
+                        dict(command=command, enrollment=enrollment or self.plan))
+
+    def test_console_pause_breaks_collection_even_when_resumed_before_delivery(self):
+        self.console_command('pause')
+        self.console_command('resume')
+        with self.assertRaises(grant_history.GrantMismatch):
+            self.witness()
+        fresh = self.grants()
+        self.tags = self.tags[-2:] + fresh
+        with self.assertRaises(grant_history.GrantMismatch):
+            self.witness()
+        self.tags = fresh
+        current = self.witness()
+        self.finish()
+        with self.assertRaises(grant_history.GrantMismatch):
+            self.review(self.docs)
+        self.assertEqual(self.review([current])['grant_history']['matched_grants'], 4)
+
+    def test_console_resume_does_not_reauthorize_pending_recovery(self):
+        args = self.interruption()
+        self.console_command('pause')
+        self.act(self.plan, 'resume')
+        with self.assertRaises(grant_history.GrantMismatch):
+            custody.confirm(*args, pending=True, grants=self.grants)
+        with self.assertRaises(grant_history.GrantMismatch):
+            custody.seal(*self.seal_args, pending=True, grants=self.grants)
+
+    def test_console_only_interruption_denies_pending_recovery(self):
+        args = self.interruption()
+        self.console_command('pause')
+        self.console_command('resume')
+        with self.assertRaises(grant_history.GrantMismatch):
+            custody.recover(*args, self.state.parent, pending=True, grants=self.grants)
+
+    def test_console_manual_run_does_not_prove_scheduled_cadence(self):
+        with patch.object(self, 'act', side_effect=lambda plan, op: self.console_command(op, plan)):
+            head, trial = self.cadence_trial(manual=2)
+        with self.assertRaisesRegex(RuntimeError, 'intervening command'):
+            self.replay_trial(head, trial)
+
+    def test_console_withdrawal_preserves_earlier_scheduled_history(self):
+        from scripts import provider_image
+        with patch.object(self, 'act', side_effect=lambda plan, op: self.console_command(op, plan)):
+            head, trial = self.cadence_trial()
+        self.assertEqual(self.replay_trial(head, trial)['matched_status_reads'], 4)
+        self.assertEqual(provider_image.withdrawals(self.cfg, self.binding, head),
+                         dict(revoked_plans=1, result='fail'))
+
+    def test_withdrawal_receipt_requires_exact_surface_owner_and_unique_command(self):
+        import sqlite3
+        from contextlib import closing
+        command = dict(enrollment=self.plan, command='revoke')
+        result = dict(state='revoked')
+        api = ('harbor-owner', 'assessment-command', digest([{}, command, result]))
+        console = ('harbor-owner', 'desk.assessment-command', digest([command, result]))
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.execute('CREATE TABLE audit(seq INTEGER PRIMARY KEY,actor,verb,ref)')
+            for rows in ([api], [console], [api, console], [('summit-owner', *console[1:])],
+                         [(api[0], api[1], console[2])], [(console[0], console[1], api[2])], []):
+                with self.subTest(rows=rows):
+                    db.execute('DELETE FROM audit')
+                    db.executemany('INSERT INTO audit(actor,verb,ref) VALUES(?,?,?)', rows)
+                    if rows in ([api], [console]):
+                        self.assertEqual(grant_history.owner_withdrawal(db, 'harbor', self.plan), 1)
+                    else:
+                        with self.assertRaises(grant_history.GrantMismatch):
+                            grant_history.owner_withdrawal(db, 'harbor', self.plan)
+
+    def test_replaced_tenant_during_attestation_withholds_signature(self):
+        write = custody.sign
+        def replace(*args):
+            doc = write(*args)
+            self.cfg['tenants']['harbor'] = dict(self.scope, assets={})
+            return doc
+        with patch.dict(self.cfg['tenants']), patch.object(custody, 'sign', side_effect=replace):
+            with self.assertRaises(grant_history.GrantMismatch):
+                self.witness()
+        self.assertEqual(self.witness()['body']['tags'], self.tags)
+
     def test_pause_before_delivery_invalidates_prior_collection_window(self):
         self.act(self.plan,'pause')
         self.act(self.plan,'resume')

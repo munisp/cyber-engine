@@ -26,14 +26,22 @@
     "restart": "closed",
     "submitted": false
   },
+  "grant_continuity": {
+    "matched_grants": 3,
+    "paused": 403,
+    "prior_attestation_blocked": true,
+    "prior_seal_blocked": true,
+    "recovered_reports": 1,
+    "revoked": 403
+  },
   "identity": "Keycloak 26.4.7",
   "invalid_code": 401,
   "issuer_start": {
-    "build_ms": 19502,
-    "copy_ms": 2028,
+    "build_ms": 21929,
+    "copy_ms": 2017,
     "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
     "metadata_bound": true,
-    "ready_ms": 47138,
+    "ready_ms": 41080,
     "realm": "assurance",
     "signing_bits": 2048
   },

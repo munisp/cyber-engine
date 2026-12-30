@@ -27,6 +27,13 @@ Use the displayed loopback address only in a private disposable browser profile.
 
 For the automated browser exercise install Playwright 1.62.0 in the test environment, then use `python3 -m playwright install chromium --only-shell` or set `DESK_CHROMIUM` to a reviewed local Chromium binary. Run `make -s desk` on Linux as an unprivileged user. Only a successful run emits the aggregate result. The browser pins the disposable certificate public key and allows page requests only to the local console and Keycloak. This test and `make verify` are separate. The unit suite does not require Java, Playwright or a browser.
 
+The browser drill also exercises a second synthetic tenant with a single
+access-policy binding. A console pause invalidates prior collection evidence.
+After resume, the relay sends one signed synthetic report under three fresh
+collector grants. The drill checks denial after withdrawal and replays the
+completed receipt after restarting the console. This is an HTTPS delivery and
+audit test. The policy result comes from a fixture.
+
 ## Work through an assessment
 
 1. **Establish scope.** Harbor starts with 23 synthetic asset and control pairs selected by the fixture owner. Summit starts with the base assessment disabled and a separate [financial mandate](financial-services.md) for synthetic records. The demonstration owner and reviewer each have seats in both organizations. The portfolio retrieves a separate audited summary per grant. It never computes a combined customer score.

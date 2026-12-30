@@ -61,9 +61,7 @@ def check_retired_copy(db,cfg,head,plans,report,tag):
     require(dict(db.execute('SELECT id,state FROM plan'))==dict.fromkeys(plans,'revoked'),
             'restored plan state')
     for plan in plans:
-        ref=digest([{},dict(enrollment=plan,command='revoke'),dict(state='revoked')])
-        require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-command' AND ref=?",
-                           (ref,)).fetchone()[0]==1,'restored withdrawal receipt')
+        grant_history.owner_withdrawal(db, 'harbor', plan)
     stored=db.execute('SELECT body FROM report_history').fetchall()
     require(len(stored)==1 and json.loads(stored[0][0])==report,'restored provider observation')
     latest=db.execute("""SELECT results FROM assessment WHERE plan=?

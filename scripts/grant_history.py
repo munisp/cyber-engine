@@ -13,6 +13,10 @@ from scripts.signed_queue import GENESIS, POLICIES, check, verified_packet
 PURPOSE = 'cyber-engine/provider-grants/v1'
 FIELDS = {'tenant_scope','scope','sequence','packet','observation','deadline','issued','tags'}
 MAX_GRANTS = 6600
+# API and browser share one tenant database. A command from either surface
+# ends a continuous grant window, including a pause and resume in one second.
+PLAN_ACTIONS = ('assessment-plan', 'assessment-command',
+                'desk.assessment-plan', 'desk.assessment-command')
 
 
 class GrantMismatch(ValueError):
@@ -22,6 +26,18 @@ class GrantMismatch(ValueError):
 def _require(value):
     if not value:
         raise GrantMismatch('provider grant history mismatch')
+
+
+def owner_withdrawal(db, tenant, enrollment):
+    """Match exactly one receipt in the verified ledger using its original wire format."""
+    command = dict(enrollment=enrollment, command='revoke')
+    result = dict(state='revoked')
+    rows = db.execute("""SELECT seq,actor FROM audit WHERE
+        (verb='assessment-command' AND ref=?) OR
+        (verb='desk.assessment-command' AND ref=?) LIMIT 2""",
+        (digest([{},command,result]), digest([command,result]))).fetchall()
+    _require(len(rows)==1 and rows[0][1]==tenant+'-owner')
+    return rows[0][0]
 
 
 def _ledger(db, cfg, binding):
@@ -37,9 +53,9 @@ def _ledger(db, cfg, binding):
     epoch = 0
     for seq, at, who, verb, ref, tag in db.execute(
             """SELECT seq,at,actor,verb,ref,tag FROM audit
-               WHERE verb IN ('assessment-grant','assessment-command','assessment-plan','observation')
-               ORDER BY seq"""):
-        if verb in ('assessment-command','assessment-plan'):
+               WHERE verb IN ('assessment-grant','observation',?,?,?,?)
+               ORDER BY seq""", PLAN_ACTIONS):
+        if verb in PLAN_ACTIONS:
             epoch += 1
         elif who==actor:
             if verb=='assessment-grant':
@@ -92,7 +108,10 @@ def attest(cfg,binding,public,observer,sequence,previous,packet,signature,deadli
             WHERE plan=? AND control=? AND asset=? AND observed>=?''',
             (*binding[1:],obs['observed_at'])).fetchone())
         signed = custody.sign(observer,body)
-        _require(body['issued']<=now()<deadline)
+        finished = now()
+        _require(body['issued'] <= finished < deadline and cfg.get('mode') == 'isolated'
+                 and tenant in cfg['tenants'] and tenant_scope(cfg,tenant)==body['tenant_scope']
+                 and not assessment.invalid(plan,cfg['tenants'][tenant],finished))
         return signed
 
 

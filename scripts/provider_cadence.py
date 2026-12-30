@@ -8,6 +8,7 @@ from cyberengine import checkpoints
 from cyberengine.store import canonical, digest, load, now, txn, verify
 from legacy.defense import unique_keys
 from scripts.lab import require, wait
+from scripts.grant_history import PLAN_ACTIONS, owner_withdrawal
 
 CADENCE = 60
 HOLD_SECONDS = 3
@@ -75,15 +76,17 @@ def withdrawn(last, proof):
     return reconstruct(last | dict(state='revoked', due=None, results=results), last['bindings'], proof)
 
 
+def intervened(db, left, right, allowed=None):
+    """Only a matched final withdrawal may interrupt the last read interval."""
+    return db.execute("""SELECT 1 FROM audit WHERE seq>? AND seq<? AND seq IS NOT ?
+        AND verb IN ('observation','assess',?,?,?,?) LIMIT 1""",
+        (left, right, allowed, *PLAN_ACTIONS)).fetchone()
+
+
 def match_reads(db, active, revoked, positions, cutoff, bindings):
     """Match requests to the original analyst, generation and withdrawal in audit order."""
     enrollment = active[0]['enrollment']
-    ref = digest([{}, dict(command='revoke', enrollment=enrollment), dict(state='revoked')])
-    commands = db.execute("""SELECT seq,actor FROM audit WHERE verb='assessment-command'
-                             AND ref=?""", (ref,)).fetchall()
-    require(len(commands) == 1 and commands[0]['actor'] == 'harbor-owner',
-            'missing owner withdrawal')
-    stop = commands[0]['seq']
+    stop = owner_withdrawal(db, 'harbor', enrollment)
     require(canonical(revoked) == canonical(withdrawn(active[-1], revoked['_read'])),
             'unexpected withdrawn response')
     seen = set()
@@ -102,9 +105,7 @@ def match_reads(db, active, revoked, positions, cutoff, bindings):
         reads.append(rows[0]['seq'])
     require(positions[0] < reads[0] <= cutoff < positions[1] < reads[1]
             < positions[2] < reads[2] < stop < reads[3], 'status outside scheduled interval')
-    require(not db.execute("""SELECT 1 FROM audit WHERE seq>? AND seq<=? AND seq<>?
-            AND verb IN ('assessment-command','assessment-plan','observation','assess')
-            LIMIT 1""", (positions[2], reads[3], stop)).fetchone(), 'intervening enrollment change')
+    require(not intervened(db, positions[2], reads[3], stop), 'intervening enrollment change')
     return len(reads)
 
 
@@ -220,9 +221,7 @@ def confirm(cfg, head, trial, witness):
         require(positions[0] <= start['seq'] < positions[1] < positions[2],
                 'checkpoint outside scheduler receipts')
         for left, right in zip(positions, positions[1:]):
-            require(not db.execute("""SELECT 1 FROM audit WHERE seq>? AND seq<?
-                AND verb IN ('assessment-command','assessment-plan','observation','assess')
-                LIMIT 1""", (left, right)).fetchone(), 'intervening command or new evidence')
+            require(not intervened(db, left, right), 'intervening command or new evidence')
         count = match_reads(db, (before, recovered, following), revoked, positions,
                             start['seq'], json.loads(plan['targets']))
         elapsed = recovered['last_run'] - before['last_run']
