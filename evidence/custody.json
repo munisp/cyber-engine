@@ -30,13 +30,13 @@
         "ordered_references": 31,
         "partial_restart": true,
         "paused_queue": {
-          "failures": 8,
+          "failures": 7,
           "latest_pass_pending": true,
           "next_report": "fail",
-          "unknowns": 4
+          "unknowns": 3
         },
-        "restart_consumed": 3,
-        "restart_pending": 12,
+        "restart_consumed": 5,
+        "restart_pending": 10,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,
@@ -105,7 +105,7 @@
         "waiting_checked": true
       },
       "quality": {
-        "distinct_references": 32,
+        "distinct_references": 33,
         "last_evaluation": {
           "reason": "reported",
           "result": "pass"
@@ -113,18 +113,18 @@
         "outcomes": {
           "deferred": 0,
           "fail": 21,
-          "pass": 1,
+          "pass": 2,
           "unknown": 10
         },
         "pending_latest_pass": false,
         "reasons": {
           "maintenance": 0,
           "missing": 0,
-          "reported": 32,
+          "reported": 33,
           "stale": 0
         },
         "repeat_references": 0,
-        "superseded_passes": 32
+        "superseded_passes": 31
       },
       "restored_next": 33,
       "revoked_before_read": true,
@@ -139,13 +139,13 @@
         "ordered_references": 31,
         "partial_restart": true,
         "paused_queue": {
-          "failures": 8,
+          "failures": 7,
           "latest_pass_pending": true,
-          "next_report": "fail",
+          "next_report": "unknown",
           "unknowns": 4
         },
-        "restart_consumed": 3,
-        "restart_pending": 12,
+        "restart_consumed": 4,
+        "restart_pending": 11,
         "unknowns": 10
       },
       "cross_tenant_rejected": true,

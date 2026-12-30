@@ -15,6 +15,22 @@ Run `make verify` using the environment described in the README. The HTTPS exerc
 5. A first failure or unknown result opens an owned case. Further changes attach evidence to that case. Priority-one failures create a local duty inbox receipt. A fresh passing result is eligible for review. A reviewer verifies the bound evidence and a separate owner closes the case. A replacement report immediately blocks closure against the old evidence, even if both reports pass. After evaluation the reviewer must verify the new pass. A repeated poll of the same passing report preserves verification. Closure requires the matching verification record and its tenant audit receipt. Event freshness checks continue to use the live freshness window. No remediation is executed from a report.
 6. An owner can pause, resume, request a run or revoke the enrollment. Pause blocks the relay, so restart the relay after resuming. Expiry and revocation stop new collection and assessment. Prior history remains visible to authorized reviewers. A new enrollment cannot reuse the previous report records. A maintenance window defers evaluation for its source only.
 
+## When authorization changes during a run
+
+A due worker checks the enrollment after taking the tenant write lock.
+After it writes the final plan receipt, it checks the current in-memory
+policy again before leaving the transaction. An expired plan, lost owner
+access, changed scope, missing tenant, loss of isolated mode or a finish
+time earlier than the evaluation time cancels the entire generation.
+The original report, pending failure and last committed generation remain
+available for review. No provisional case, event or receipt survives.
+
+The worker rechecks the plan on the next attempt. Continued loss of
+authority records the applicable stopped state. A valid plan can run
+again when due after a temporary clock error. This check uses the policy
+loaded by the process. It cannot detect an external policy change the
+process has not received or guarantee the exact time of disk commit.
+
 ## Reviewing passive telemetry
 
 The four reporting checks cover network, database, gateway and storage events already in the tenant store. A pass means recent activity was visible for the approved source and asset. It cannot establish complete delivery or the effectiveness of a security control.

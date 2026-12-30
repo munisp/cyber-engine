@@ -661,6 +661,27 @@ All roles run under one account. The directory separation cannot detect
 rollback of the entire trust store and evidence together. Host loss,
 independent custody and authorization to restart delivery remain open.
 
+#### Comparing full ledger replay
+
+Ingestion and recurring assessment now serialize each event once for its
+stored body, body digest and ingestion receipt. The classified event kind
+can differ from the original report. Both remain covered by the receipt.
+Retirement and offline verification continue to reconstruct that receipt
+independently.
+
+The audit writer still signs canonical JSON. Replay encodes the fixed field
+order with the standard JSON string encoder and checks every predecessor,
+sequence number and authentication tag. The integer and text columns must
+have their original types. No verified rows are cached across full replays.
+Malformed rows block verification. Preserve the source ledger for review
+instead of converting a value to make a record pass.
+
+For timing comparisons run the same two-tenant stream on both revisions
+and keep the complete output for each. Compare the two restart intervals,
+the number of missed 600 ms slots, and both scheduled and send-to-receipt
+latency. A faster local verification step alone cannot establish service
+availability.
+
 #### Live receipt checks on 29 December 2026
 
 The lab compared [the prior report](https://github.com/munisp/cyber-engine/blob/fbd1f777a34f57f2e400e86de7af0f231d086142/evidence/stream.json) with a new run that serialized the live checks and reverified three read receipts per tenant at each restart. Both runs delivered 20,000 synthetic events in 400 batches with no missing or extra rows. The new run matched all 12 reads. Both runs kept the original 600 ms schedule.

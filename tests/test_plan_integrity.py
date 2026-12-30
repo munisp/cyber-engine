@@ -143,3 +143,65 @@ class PlanIntegrity(unittest.TestCase):
         self.assertEqual(self.request('analyst','cases'),[])
         self.assertEqual(cycle(self.cfg,'harbor')[0]['result'],'fail')
         self.assertEqual(self.status()['generation'],1)
+
+    def interrupted_generation(self, change):
+        from fastapi import HTTPException
+        from cyberengine import assessment
+        from copy import deepcopy
+        enrollment = self.enroll()
+        self.report(enrollment)
+        self.act(enrollment, 'run')
+        cfg = deepcopy(self.cfg)
+        start = now()
+        finished = start
+        with txn(cfg, 'harbor', False) as db:
+            head = verify(db, cfg, 'harbor')
+            expires = assessment.current(db)['expires']
+
+        def at_last_receipt(*args):
+            nonlocal finished
+            assessment_writer(*args)
+            finished = change(cfg, start, expires)
+
+        assessment_writer = assessment.record_plans
+        with patch.object(assessment, 'record_plans', side_effect=at_last_receipt) as hook:
+            with self.assertRaises(HTTPException) as rejected:
+                cycle(cfg, 'harbor', lambda: finished)
+            self.assertEqual(rejected.exception.status_code, 409)
+            hook.assert_called_once()
+        with txn(self.cfg, 'harbor', False) as db:
+            self.assertEqual(verify(db, self.cfg, 'harbor'), head)
+            self.assertEqual(assessment.current(db)['generation'], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM assessment').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM event').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM incident').fetchone()[0], 0)
+            self.assertIsNotNone(db.execute('SELECT pending_failure FROM report').fetchone()[0])
+        return cfg, start, finished
+
+    def test_expiry_after_final_plan_receipt_preserves_pending_evidence(self):
+        cfg, _, finished = self.interrupted_generation(lambda cfg, start, end: end)
+        self.assertIsNone(cycle(cfg, 'harbor', lambda: finished))
+        self.assertEqual(self.status()['state'], 'expired')
+
+    def test_replaced_scope_after_last_receipt_cannot_commit_cases(self):
+        def replace(cfg, start, end):
+            scope = cfg['tenants']['harbor']
+            cfg['tenants']['harbor'] = dict(scope, assets={})
+            return start
+        cfg, _, finished = self.interrupted_generation(replace)
+        self.assertIsNone(cycle(cfg, 'harbor', lambda: finished))
+        self.assertEqual(self.status()['state'], 'scope_changed')
+
+    def test_owner_loss_after_last_receipt_blocks_publication(self):
+        def withdraw(cfg, start, end):
+            del cfg['tenants']['harbor']['access']['harbor-owner']
+            return start
+        cfg, _, finished = self.interrupted_generation(withdraw)
+        self.assertIsNone(cycle(cfg, 'harbor', lambda: finished))
+        self.assertEqual(self.status()['state'], 'authorization_lost')
+
+    def test_backward_finish_time_rolls_back_then_allows_one_due_run(self):
+        cfg, start, _ = self.interrupted_generation(lambda cfg, start, end: start-1)
+        self.assertEqual(cycle(cfg, 'harbor', lambda: start)[0]['result'], 'fail')
+        self.assertIsNone(cycle(cfg, 'harbor', lambda: start))
+        self.assertEqual(self.status()['generation'], 1)

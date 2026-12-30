@@ -614,3 +614,75 @@ class SourceIntegrity(TestCase):
                 _event_shape(canonical(dict(e, at=stamp)), *args)
         for uid in ('α', 'a"b', 'a\\b', 'a\nb'):
             self.assertIsNone(_event_shape(canonical(dict(e, uid=uid)), uid, *args[1:]))
+
+    def test_fixed_audit_encoding_matches_independent_json(self):
+        import json
+        from cyberengine.store import _audit_payload
+        labels = ('harbor', '', 'a"b', 'x\\y', '[",[]]', 'α中🙂', 'a\x00b',
+                  ''.join(map(chr, range(32))), 'line\u2028break', 'end\x7f')
+        for i, label in enumerate(labels):
+            for stamp in (0, -1, 1 << 53, (1 << 63)-1):
+                fields = [i+1, stamp, label, labels[-1-i], label*2, 'genesis']
+                expected = json.dumps([label, fields], ensure_ascii=True, allow_nan=False,
+                                      separators=(',', ':')).encode()
+                self.assertEqual(_audit_payload(label, *fields), expected)
+
+    def test_replay_requires_exact_record_types(self):
+        from cyberengine.store import _audit_payload
+        fields = ('harbor', 1, 1, 'actor', 'verb', 'reference', 'genesis')
+        for pos in range(len(fields)):
+            for bad in (None, True, 1.0, b'1', '1' if pos in (1, 2) else 1):
+                with self.subTest(field=pos, value=bad), self.assertRaisesRegex(ValueError, 'audit integrity'):
+                    _audit_payload(*fields[:pos], bad, *fields[pos+1:])
+
+    def test_audit_writer_refuses_ambiguous_storage_types(self):
+        from cyberengine.store import audit
+        with txn(self.cfg, 'harbor') as db:
+            original = verify(db, self.cfg, 'harbor')
+            for args in [(None,'verb','ref'), ('actor',1,'ref'), ('actor','verb',b'ref')]:
+                with self.assertRaisesRegex(ValueError, 'audit integrity'):
+                    audit(db, self.cfg, 'harbor', *args)
+            self.assertEqual(verify(db, self.cfg, 'harbor'), original)
+
+    def test_replay_rechecks_each_field_including_the_ingestion_predecessor(self):
+        from cyberengine.store import verify_sources
+        self.request('inventory','events',dict(events=[base.ev('inventory', str(i)) for i in range(3)]))
+        with txn(self.cfg, 'harbor') as db:
+            head = verify(db, self.cfg, 'harbor')
+            row = db.execute("SELECT seq FROM audit WHERE verb='ingest' ORDER BY seq LIMIT 1 OFFSET 1").fetchone()
+            for column, replacement in [('at',1), ('actor','summit-inventory'), ('verb','metrics'),
+                                        ('ref','1'*64), ('prev','2'*64), ('tag','α'*64),
+                                        ('ref',None), ('tag',None)]:
+                with self.subTest(column=column, replacement=replacement):
+                    db.execute('SAVEPOINT altered')
+                    db.execute(f'UPDATE audit SET {column}=? WHERE seq=?', (replacement, row[0]))
+                    for replay in (verify, verify_sources):
+                        with self.assertRaisesRegex(ValueError, 'audit integrity'):
+                            replay(db, dict(self.cfg, _source_prefixes={}), 'harbor')
+                    db.execute('ROLLBACK TO altered')
+                    db.execute('RELEASE altered')
+            self.assertEqual(verify(db, self.cfg, 'harbor'), head)
+
+    def test_event_witness_preserves_original_json_and_derived_kind(self):
+        from cyberengine.store import audit, canonical, digest, insert_event
+        stamp = now()
+        with txn(self.cfg, 'harbor') as db:
+            for i, (source, kind) in enumerate([('inventory','normalized'), ('assessment','assessment_gap'),
+                                                ('source"\\\n','kind-α')]):
+                event = base.ev('inventory', str(i), at=stamp, principal=None,
+                                note={'v':['α', '\x00', 'x"y', 0, None], 'reported':False})
+                ref = insert_event(db, source, kind, event, stamp)
+                self.assertEqual(ref, digest([source, kind, event, stamp]))
+                audit(db, self.cfg, 'harbor', 'unit', 'ingest', ref)
+                saved = db.execute('SELECT body,hash FROM event WHERE uid=?', (event['uid'],)).fetchone()
+                self.assertEqual(tuple(saved), (canonical(event), digest(event)))
+            verify(db, self.cfg, 'harbor')
+
+    def test_missing_ingestion_receipt_still_blocks_replay(self):
+        from cyberengine.store import insert_event
+        stamp = now()
+        with txn(self.cfg, 'harbor') as db:
+            event = base.ev('inventory', at=stamp, principal=None)
+            insert_event(db, 'inventory', 'inventory', event, stamp)
+            with self.assertRaisesRegex(ValueError, 'event integrity'):
+                verify(db, self.cfg, 'harbor')

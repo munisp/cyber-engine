@@ -3,6 +3,7 @@ import ctypes
 import tempfile
 import base64, hashlib, hmac, sqlite3, json, time, os, secrets
 from contextlib import contextmanager
+from json.encoder import encode_basestring_ascii as _quote
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .private_files import read_file
@@ -166,7 +167,10 @@ def rows(db, sql, *params):
 def audit(db, cfg, t, actor, verb, ref):
     prev = db.execute('SELECT seq,tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
     seq, prev = (prev[0] + 1, prev[1]) if prev else (1, 'genesis')
-    data = [seq, now(), actor, verb, ref, prev]
+    stamp = now()
+    if type(stamp) is not int or any(type(x) is not str for x in (actor, verb, ref, prev)):
+        raise ValueError('audit integrity')
+    data = [seq, stamp, actor, verb, ref, prev]
     tag = hmac.digest(_audit_key(db, cfg, t), canonical([t, data]).encode(), 'sha256').hex()
     db.execute('INSERT INTO audit VALUES(?,?,?,?,?,?,?)', data + [tag])
     return tag
@@ -244,11 +248,42 @@ def record_sources(db, cfg, t, actor):
     audit(db,cfg,t,actor,'source_state',ref)
 
 
+def _audit_payload(tenant, seq, stamp, actor, verb, ref, prev):
+    """Encode the fixed audit tuple exactly as canonical([tenant, fields]).
+
+    The writer still uses the general encoder. Only replay uses this fixed
+    layout. Quote every string with the standard JSON encoder, even hashes.
+    Never coerce a timestamp, identifier or SQLite blob into another type.
+    """
+    if (type(seq) is not int or type(stamp) is not int or type(tenant) is not str
+            or type(actor) is not str or type(verb) is not str
+            or type(ref) is not str or type(prev) is not str):
+        raise ValueError('audit integrity')
+    return (f'[{_quote(tenant)},[{seq},{stamp},{_quote(actor)},{_quote(verb)},'
+            f'{_quote(ref)},{_quote(prev)}]]').encode('ascii')
+
+
 def check_audit_row(secret, tenant, values, seq, prev):
-    tag = hmac.digest(secret, canonical([tenant, values[:-1]]).encode(), 'sha256').hex()
-    if values[0] != seq or prev != values[-2] or not hmac.compare_digest(tag, values[-1]):
+    number, stamp, actor, verb, ref, parent, saved = values
+    if (number != seq or parent != prev or type(saved) is not str
+            or len(saved) != 64 or not saved.isascii()):
+        raise ValueError('audit integrity')
+    payload = _audit_payload(tenant, number, stamp, actor, verb, ref, parent)
+    tag = hmac.digest(secret, payload, 'sha256').hex()
+    if not hmac.compare_digest(tag, saved):
         raise ValueError('audit integrity')
     return tag
+
+
+def insert_event(db, source, kind, event, received):
+    """Persist a normalized event and return the witness for this exact body."""
+    if type(received) is not int or type(source) is not str or type(kind) is not str:
+        raise ValueError('event integrity')
+    body = canonical(event)
+    db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)',
+               (event['uid'], event['at'], event['asset'], event['principal'],
+                kind, source, received, body, digest_canonical(body)))
+    return digest_canonical(f'[{_quote(source)},{_quote(kind)},{body},{received}]')
 
 
 def check_sources(db, ref, seen):
@@ -375,6 +410,10 @@ def verify(db, cfg, t, *, workflow_only=False):
             if ref in signed_events:
                 raise ValueError('duplicate ingestion record')
             signed_events.add(ref)
+            # Only ingestion witnesses have this verb. Advance the chain
+            # before skipping unrelated register and workflow branches.
+            prev = tag
+            continue
         elif verb == 'hold':
             if ref not in holds:
                 raise ValueError('invalid hold receipt')

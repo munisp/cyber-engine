@@ -9,7 +9,7 @@ from collections import Counter
 from .engine import check, open_case
 from . import posture
 from .reports import POLICIES
-from .store import audit, canonical, digest, now, rows, txn, verify, record_plans, record_case_state
+from .store import audit, canonical, digest, insert_event, now, rows, txn, verify, record_plans, record_case_state
 from .types import Event
 
 LOG = logging.getLogger(__name__)
@@ -231,9 +231,8 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
     for field in ('report_ref','signal_ref'):
         if field in item:
             event[field]=item[field]
-    db.execute('INSERT INTO event VALUES(?,?,?,?,?,?,?,?,?)',
-               (uid,at,asset,None,kind,'assessment',at,canonical(event),digest(event)))
-    audit(db,cfg,t,'scheduler','ingest',digest(['assessment',kind,event,at]))
+    witness = insert_event(db, 'assessment', kind, event, at)
+    audit(db,cfg,t,'scheduler','ingest',witness)
     if not live:
         case = open_case(db,cfg['tenants'][t],event,[uid],priority,'Assessment / '+control)
     else:
@@ -301,6 +300,13 @@ def cycle(cfg, t, clock=now):
         if any(item['incident'] is not None for item in results):
             record_case_state(db,cfg,t,'scheduler')
         record_plans(db,cfg,t,'scheduler')
+        # Generation, case, evidence and receipt writes are still provisional.
+        # Re-read the active policy after that work, even if the scope object
+        # was replaced. Never publish a generation across a clock rollback.
+        finished = clock()
+        active_scope = cfg.get('tenants', {}).get(t)
+        check(cfg.get('mode') == 'isolated' and active_scope is not None
+              and finished >= at and not invalid(plan, active_scope, finished), 409)
         return results
 
 async def scheduler(cfg, status, stop):
