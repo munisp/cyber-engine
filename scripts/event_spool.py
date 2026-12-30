@@ -7,6 +7,7 @@ import os
 import re
 import stat
 from threading import Event
+from typing import NamedTuple
 
 from cyberengine.relay import read_file
 from cyberengine.store import canonical, digest
@@ -170,6 +171,12 @@ class Outbox:
                 raise ReviewRequired('unconfirmed inventory delivery')
 
 
+class CaptureStamp(NamedTuple):
+    """Kept only by the running supervisor, never taken from a recovered sender."""
+    at: int
+    identity: tuple
+
+
 @contextmanager
 def capture_windows(boxes, exports, interval_us, clock):
     """Keep staging at the original pace while the API and its readers are offline."""
@@ -184,8 +191,12 @@ def capture_windows(boxes, exports, interval_us, clock):
                         return
                 if stop.is_set():
                     return
-                box.capture(i, batch)
-                ready[tenant][i].set_result(clock())
+                identity = box.capture(i, batch)
+                at = clock()
+                if isinstance(box, WitnessedOutbox) and box.captures is not None:
+                    require(identity is not None)
+                    at = CaptureStamp(at, identity)
+                ready[tenant][i].set_result(at)
         except BaseException as exc:
             for slot in ready[tenant]:
                 if not slot.done():
@@ -206,7 +217,7 @@ WITNESS = 'cyber-engine/inventory-witness/v1'
 
 
 def revision(path):
-    info = path.lstat()
+    info = os.lstat(path)
     require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
             and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
@@ -360,6 +371,19 @@ class WitnessedOutbox:
         require(self.identities == self._identities())
         publish_capture(self.pins, self.key, self.pin, index, ref)
 
+        return self.capture_identity(index)
+
+    def capture_identity(self, index):
+        """Bind one published batch to the original capture store and tenant."""
+        require(self.captures is not None and type(index) is int and 0 <= index < len(self.box.entries))
+        require(self.identities == self._identities())
+        return (self.tenant, self.pin, index, tuple(self.identities),
+                revision(self.box.folder / f'{index}.batch'),
+                revision(self.captures / f'{index}.pin'), revision(self.pins / f'{index}.seal'))
+
+    def confirm_capture(self, index, stamp):
+        require(type(stamp) is CaptureStamp and self.capture_identity(index) == stamp.identity)
+
     def backlog_revisions(self, stop):
         """Compare unsent captures only. The signed restart boundary covers the prior files."""
         first = self.position[0]
@@ -381,13 +405,16 @@ class WitnessedOutbox:
         require(self.box.position == self.position and self.sequence == 2*n+1)
         require(n <= self.capture_floor <= len(self.box.entries))
         folder = self.box.folder
+        # Avoid constructing thousands of temporary Path objects on each pass.
+        # Every call still obtains fresh no-follow metadata for every file.
+        data, captures, pins, journal = map(str, (folder, self.captures, self.pins, self.journal))
         paths = [self.manifest, folder/'manifest.pin', self.captures/'manifest.pin']
         for i in range(self.capture_floor):
-            paths.extend((folder/f'{i}.batch', self.captures/f'{i}.pin', self.pins/f'{i}.seal'))
+            paths.extend((f'{data}/{i}.batch', f'{captures}/{i}.pin', f'{pins}/{i}.seal'))
         for i in range(n):
-            paths.extend((folder/f'{i}.claim', folder/f'{i}.tag'))
+            paths.extend((f'{data}/{i}.claim', f'{data}/{i}.tag'))
         for i in range(self.sequence):
-            paths.extend((self.journal/f'{i}.witness', self.pins/f'{i}.pin'))
+            paths.extend((f'{journal}/{i}.witness', f'{pins}/{i}.pin'))
         # Do not fingerprint directory timestamps. An independent capture
         # legitimately adds batches, pins and signatures during this interval.
         require({p.name for p in self.journal.iterdir()} ==

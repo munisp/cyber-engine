@@ -1786,6 +1786,12 @@ class PreflightTests(unittest.TestCase):
                 changes.extend((path,value) for value in (None,True,float(count),count+1,count-1))
         self.assert_evidence_rejected('stream', changes)
 
+    def test_original_capture_evidence_requires_both_complete_tenants(self):
+        key = ['witness', 'original_captures']
+        self.assert_evidence_rejected('stream', [
+            (key, {}), (key, {'harbor':400}), (key+['summit'],199),
+            (key+['harbor'],200.0), (key+['summit'], True)])
+
     def test_resealed_witness_counts_cannot_authorize_replay_or_claim_custody(self):
         partial = ['interrupted_senders','tenants','harbor']
         complete = ['crash_recovery','sender_history','summit']

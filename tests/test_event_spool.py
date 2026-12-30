@@ -11,7 +11,7 @@ from cyberengine.store import digest
 from cyberengine.types import Batch
 from scripts.anchor import save
 from scripts.event_review import manifest
-from scripts.event_spool import Outbox, ReviewRequired, capture_windows
+from scripts.event_spool import Outbox, ReviewRequired, capture_windows, CaptureStamp
 from scripts.release import check_source
 from tests.test_service import ev
 
@@ -364,13 +364,118 @@ class CaptureRecovery(unittest.TestCase):
         staged = {t:[Future() for _ in self.export] for t in boxes}
         for t in boxes:
             boxes[t].capture(2,self.export[2])
-            for item in staged[t][:3]:
-                item.set_result(0)
+            for i, item in enumerate(staged[t][:3]):
+                item.set_result(CaptureStamp(0, boxes[t].capture_identity(i)))
         restored = {t:reopen(t) for t in boxes}
 
         def verify(callback, at=1_200_000):
             return review_backlog(restored, staged, observed, 1, at, callback)
         return boxes, restored, staged, verify
+
+    def replace_capture_file(self, path):
+        copy = self.root/'same-bytes'
+        copy.write_bytes(path.read_bytes())
+        copy.chmod(0o600)
+        copy.replace(path)
+
+    def test_original_capture_required_before_either_tenant_resumes(self):
+        _, restored, _, verify = self.due_pair()
+        box = restored['summit']
+        self.replace_capture_file(box.box.folder/'2.batch')
+        with self.assertRaises(ValueError):
+            verify(self.fail)
+        for peer in restored.values():
+            self.assertEqual(peer.position[0], 1)
+            self.assertFalse(peer.pending)
+
+    def test_capture_worker_retains_original_identity_across_fresh_sender(self):
+        from scripts.event_spool import WitnessedOutbox
+        from scripts.stream import deliver_capture
+        paths = [self.root/name for name in ('store', 'signatures', 'witness', 'history')]
+        for path in paths:
+            path.mkdir(mode=0o700)
+
+        def sender(create=False):
+            return WitnessedOutbox(*paths[:3], self.cfg, 'harbor', self.sender, self.key,
+                                   captures=paths[3], create=create)
+
+        with capture_windows({'harbor': sender(True)}, {'harbor': self.export}, 1, lambda: 20) as slots:
+            last = slots['harbor'][-1].result(timeout=5)
+            self.assertEqual(last.at, 20)
+        stamps = [slot.result() for slot in slots['harbor']]
+        restored = sender()
+        restored.confirm_capture(3, last)
+        self.replace_capture_file(paths[3]/'0.pin')
+        with self.assertRaises(ValueError):
+            deliver_capture(restored, 0, stamps[0], self.fail)
+        self.assertEqual(sender().position[0], 0)
+        self.assertFalse((paths[0]/'0.claim').exists())
+
+    def test_capture_stamp_survives_sender_reopen_and_later_append(self):
+        from scripts.stream import deliver_capture
+        box = self.open()
+        stamp = CaptureStamp(12, box.capture_identity(1))
+        box.capture(2, self.export[2])
+        restored = self.open()
+        def submit(events):
+            self.assertEqual(len(events), 1)
+            return dict(accepted=1, dropped=0), digest('second')
+        deliver_capture(restored, 1, stamp, submit)
+        self.assertEqual(self.open().position[0], 2)
+
+    def test_peer_or_different_index_never_creates_intent(self):
+        from scripts.stream import deliver_capture
+        _, restored, staged, _ = self.due_pair()
+        box = restored['harbor']
+        for stamp in (staged['summit'][1].result(), staged['harbor'][2].result(), None):
+            with self.assertRaises(ValueError):
+                deliver_capture(box, 1, stamp, self.fail)
+        self.assertFalse(box.pending)
+        self.assertFalse((self.data/'1.claim').exists())
+
+    def test_same_bytes_after_review_never_reach_submit(self):
+        from scripts.stream import deliver_capture
+        _, restored, staged, verify = self.due_pair()
+        verify(lambda: None)
+        box = restored['harbor']
+        for path in (self.captures/'1.pin', self.pins/'1.seal', self.data/'1.batch'):
+            with self.subTest(path=path.name):
+                stamp = CaptureStamp(10, box.capture_identity(1))
+                self.replace_capture_file(path)
+                with self.assertRaises(ValueError):
+                    deliver_capture(box, 1, stamp, self.fail)
+                self.assertFalse(box.pending)
+
+    def test_replacement_after_reservation_stops_before_send(self):
+        from scripts.stream import deliver_capture
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        reserve = box.reserve
+        def changed(index):
+            events = reserve(index)
+            self.replace_capture_file(self.pins/'1.seal')
+            return events
+        box.reserve = changed
+        with self.assertRaises(ValueError):
+            deliver_capture(box, 1, stamp, self.fail)
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_changed_capture_while_waiting_for_reply_requires_review(self):
+        from scripts.stream import deliver_capture
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        calls = []
+        def submit(events):
+            calls.append(len(events))
+            self.replace_capture_file(self.data/'1.batch')
+            return dict(accepted=1, dropped=0), digest('uncertain')
+        with self.assertRaises(ValueError):
+            deliver_capture(box, 1, stamp, submit)
+        self.assertEqual(calls, [1])
+        self.assertFalse((self.data/'1.tag').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
 
     def test_due_captures_verified_without_claiming_or_blocking_later_append(self):
         boxes, restored, _, verify = self.due_pair()

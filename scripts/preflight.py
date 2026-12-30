@@ -256,6 +256,7 @@ def check_stream(report):
                   offline_deletions_rejected=2,source_edits_rejected=6,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
     exact(stream.pop('witness', None), dict(verified_records={t:[133,267,401] for t in ('harbor','summit')},
+                                            original_captures=dict(harbor=200, summit=200),
                                             independent_custody=False))
     interruptions = {}
     for tenant, code, count, status in [('harbor',74,2,'committed'), ('summit',73,1,'absent_at_checkpoint')]:

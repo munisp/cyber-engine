@@ -335,3 +335,24 @@ In `make stream`, capture continues while both inventory senders pause after bat
 Before either sender resumes, read the unsent batches through that cutoff from both private stores. Check the producer manifest, scoped inventory fields, digest and signature of each capture. Compare file identities across the ledger and handoff review. Any disagreement stops both senders. Preserve the private evidence and investigate before retrying. Later captures may append while review runs. The normal reservation checks still run for each send.
 
 The per-tenant counts in `release_checks[].verified_backlog` describe work verified at each pause. They grant no delivery credit. A long pause can cause a future window to be checked twice. Use ledger receipts for delivered totals. The final review duration includes any wait for local capture and does not establish an availability target.
+
+### File continuity from capture to acknowledgement
+
+The paced inventory drill keeps a private in-memory record when the capture worker finishes publishing each batch, digest pin and signature. The record binds the tenant, manifest, batch number, store directories and file revisions. Recovery compares each due capture to this original record before either tenant resumes. A sender checks again before reserving, after reservation and on receipt of the API reply. A replacement can have identical bytes and still fail the comparison.
+
+If a check fails after intent, keep the signed intent open and use the stopped sender review. A missing local tag cannot establish whether the API committed the batch. Do not retry automatically. The original file comparisons require a surviving supervisor. They cannot establish independent custody, detect every change between observations or reconstruct file identities after supervisor loss. The separate crash drill uses retained signatures and ledger receipts.
+
+The aggregate `witness.original_captures` counts batches checked again at the end of both streams. Release review requires 200 per tenant and verifies the delivery and recovery totals separately. The durable receipt check still uses the signed history. File metadata remains private.
+
+#### 30 December staging measurements
+
+The two trials used the same executable inputs, two planned API stops and 400 batches of 50 synthetic events. Both verified all original captures, recorded zero late local captures and reconciled 20,000 events without missing or extra rows. The deadline is 600 ms from the scheduled slot to the receipt. The send measurement excludes time waiting to send.
+
+| Trial | Late receipts per tenant (Harbor / Summit) | Send to receipt p95 | Report SHA-256 |
+|---|---|---|---|
+| Concurrent setup and local checks | 11 / 13 | 287.99 ms | `f1abb4a8841d13fb15197953e8e0788c6e328b37d94e68745432878c795d9a60` |
+| Standalone stream | 8 / 8 | 161.38 ms | `59c867e221e396b23ee01f57c3b59e167add4c97f3d9a7e71fbb6aa813b49b2b` |
+
+The [stream report](../evidence/stream.json) records the standalone trial. The concurrent trial supplied the first regression input. Neither single observation establishes a performance trend. The availability gate remains open.
+
+This checkpoint reran the provider, cluster audit, detection, framework, financial, custody, stream and local API exercises. The general service, browser desk and full resilience reports remain [previous evidence](https://github.com/munisp/cyber-engine/tree/7d21f89285bba278beff6b67d37f83f8903ff330/evidence). The separate API monitor check covers only local outage and recovery.

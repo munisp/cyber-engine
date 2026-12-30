@@ -56,6 +56,17 @@ def latency_summary(timings):
                 interval_ms=INTERVAL_MS, latency_windows=windows)
 
 
+def deliver_capture(box, index, stamp, submit):
+    """A changed file after intent leaves an unresolved send for offline review."""
+    box.confirm_capture(index, stamp)
+    events = box.reserve(index)
+    box.confirm_capture(index, stamp)
+    result, tag = submit(events)
+    require(result == dict(accepted=len(events), dropped=0), 'batch delivery')
+    box.confirm_capture(index, stamp)
+    box.record(index, tag)
+
+
 def publish_window(pool, publish, first, end, clock, interval_us, ready=None):
     """Each tenant has a sequential sender. Only the restart boundary joins them."""
     stop = Event()
@@ -248,6 +259,7 @@ def review_backlog(boxes, staged, observed, first, cutoff, review):
         box = boxes[t]
         events = 0
         for i in range(first, stop):
+            box.confirm_capture(i, staged[t][i].result(timeout=30))
             events += len(box.box.read(i, captures=box.captures))
         checked[t] = dict(batches=stop-first, events=events)
     review()
@@ -826,10 +838,10 @@ def exercise(lab):
     boxes={t:reopen(t,create=True) for t in TENANTS}
     verified={t:[] for t in TENANTS}
     def publish(t,n):
-        result,tag=submit_batch(lab.client,f'{lab.api}/v1/{t}/events',
-                                tokens[t,'inventory'],boxes[t].reserve(n))
-        require(result==dict(accepted=SIZE,dropped=0),'batch delivery')
-        boxes[t].record(n,tag)
+        def submit(events):
+            require(len(events) == SIZE, 'incomplete inventory batch')
+            return submit_batch(lab.client, f'{lab.api}/v1/{t}/events', tokens[t,'inventory'], events)
+        deliver_capture(boxes[t], n, staged[t][n].result(timeout=30), submit)
 
     timings = {t:[] for t in TENANTS}
     restart_rows=[]
@@ -995,7 +1007,13 @@ def exercise(lab):
             while (remaining := target-clock()) > 0:
                 time.sleep(remaining/1_000_000)
     elapsed = clock()
-    captures={t:[slot.result() for slot in staged[t]] for t in TENANTS}
+    captures = {}
+    for t in TENANTS:
+        captures[t] = []
+        for i, slot in enumerate(staged[t]):
+            stamp = slot.result()
+            boxes[t].confirm_capture(i, stamp)
+            captures[t].append(stamp.at)
     for t in TENANTS:
         require(boxes[t].position[0]==ROUNDS,'incomplete outbox')
         checked=reopen(t)
@@ -1015,7 +1033,8 @@ def exercise(lab):
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
     return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
-        witness=dict(verified_records=verified, independent_custody=False),
+        witness=dict(verified_records=verified, independent_custody=False,
+                     original_captures={t:len(times) for t,times in captures.items()}),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
         refusal_checks=refusals, planned_imports_us=preparations,
         signed_handoffs=handoffs, release_checks=release_checks,
