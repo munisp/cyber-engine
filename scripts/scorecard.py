@@ -169,6 +169,10 @@ def main(target):
     html_out += f'''</tbody></table>
     <p>The local API stayed offline across a scheduled deadline. Two signed checkpoints showed the same audit head. Recovery time starts at the second checkpoint. The next review was due 60 seconds after recovery. Missing counts show runs before the first report arrived. Repeat references use the original observation time and add no independent evidence. Each case remained open for review.</p>
     <p>After withdrawal, a fresh process matched three scheduled evaluations and four analyst status receipts per provider against a quarantined ledger. It rejected a replacement enrollment, exchanged keys, an incorrect archive digest and a newly signed archive with the last two receipts exchanged. One operator controlled the keys. The copies stayed offline.</p>
+    <p>For the same four providers a separate offline review matched
+    {sum(row['cadence']['offline_replay']['provenance']['matched_grants'] for row in providers['checks'].values())}
+    authorization receipts to four signed deliveries and their evaluation histories. No live journal was needed.
+    One local operator controlled the verification inputs. Independent custody remains pending.</p>
     <p>Fresh processes reopened the encrypted MISP export {providers['checks']['misp']['provider']['recovery']['export_opens']} times.
     The lab discarded one response after its headers and restarted the local importer.
     Two verified imports produced one assessment observation. The supervisor retained the recovery key.</p>

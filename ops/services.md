@@ -176,6 +176,22 @@ python -m scripts.review_cadence "$CONFIG" harbor "$PLAN" host-configuration app
 
 The reviewer requires the exact final audit head, one withdrawn enrollment with a single target, one report and three matching consecutive evaluations. It needs neither the original inbox nor a relay token. The provider drill checks that a changed enrollment, transposed keys and a different digest each cause a refusal. Keep the restored copy quarantined. A refusal calls for investigation of the retained inputs. Never replace the expected digest from an unverified archive. This local check supplies no independent witness and cannot promote a backup or reopen an enrollment.
 
+#### Reconcile authorization, delivery and scheduling after withdrawal
+
+The provider drill also retains one private recovery bundle for each enrollment. It supports a single drained delivery. The producer manifest, custodian backup, grant observer record, auditor schedule and clock checkpoints require five distinct public keys. The staging operator controls all five roles. This exercise cannot demonstrate independent custody.
+
+Before removing the original inputs, pass the three signed records and their previously retained digests to `scripts.review_provider.retain`. It verifies the records and publishes one canonical file without replacing an existing copy. Keep the returned digest separately from the bundle. Treat both as private. Never derive a replacement trusted digest from a recovered file.
+
+On a private, quarantined copy with the original synthetic tenant policy and audit key, use the original binding and the separately retained digest.
+
+```sh
+python -m scripts.review_provider "$CONFIG" harbor "$PLAN" host-configuration app "$BUNDLE" --expected "$BUNDLE_PIN"
+```
+
+The reviewer checks that all grant receipts form one ordered authorization window, that the signed delivery matches the stored observation and acknowledgement, and that the four analyst responses match the three evaluations and withdrawal. Both reviews must agree on the exact terminal audit head. A newer ledger requires a separately reviewed checkpoint. No live journal, relay token, provider connection or original inbox is needed. A successful review leaves the enrollment revoked and release held. On exit 2, preserve the private files for review.
+
+In the native drill a fresh process must reject missing grants, transposed status reads, a real grant receipt substituted for a delivery acknowledgement, and a reordered grant trail signed again by the observer and custodian. Each negative case has a recomputed bundle digest. Only counts and rejection categories enter public evidence. The laboratory destroys its temporary recovery files after the exercise. Long-term retention policy and external key custody remain open.
+
 The report uses integer seconds on one local clock. `late_seconds` includes both the deliberate delay through the second checkpoint (`offline_past_due_seconds`) and the subsequent wait for the recovered evaluation (`recovery_seconds`). `following_seconds` measures the interval from recovery to the next committed evaluation. Checkpoint times bound two observations of the same audit head. They cannot independently prove continuous downtime or wall-clock accuracy. No independent custody or production availability claim follows. The Velero result stays unknown without restore evidence.
 
 | Local connection | Observed synthetic evidence | Boundary |

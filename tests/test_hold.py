@@ -291,6 +291,7 @@ class PreflightTests(unittest.TestCase):
         report=json.loads(self.data[path])
         row=report['checks']['opencti']
         row['bound_grants']=116
+        row['cadence']['offline_replay']['provenance']['matched_grants']=116
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
             item['grant_history']['matched_grants']=116
         self.data[path]=json.dumps(report).encode()
@@ -446,6 +447,7 @@ class PreflightTests(unittest.TestCase):
             report=json.loads(original)
             row=report['checks']['misp']
             row['bound_grants']=count
+            row['cadence']['offline_replay']['provenance']['matched_grants']=count
             for item in [row['chain'],*row['signed_queue']['interruptions']]:
                 item['grant_history']['matched_grants']=count
             self.data[path]=json.dumps(report).encode()
@@ -524,6 +526,7 @@ class PreflightTests(unittest.TestCase):
         report=json.loads(self.data[path])
         row=report['checks']['velero']
         row['bound_grants']=244
+        row['cadence']['offline_replay']['provenance']['matched_grants']=244
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
             item['grant_history']['matched_grants']=244
         self.data[path]=json.dumps(report).encode()
@@ -1197,6 +1200,14 @@ class PreflightTests(unittest.TestCase):
             (['checks', name, 'cadence', 'matched_status_reads'], count)
             for name in ('misp', 'opencti', 'velero', 'wazuh')
             for count in (None, True, 3, 4.0, 5)])
+
+    def test_offline_provider_review_must_match_original_authority_and_delivery(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'cadence','offline_replay','provenance',field],bad)
+            for name in ('misp','opencti','velero','wazuh')
+            for field,bad in [('distinct_keys',4),('matched_grants',0),('deliveries',True),
+                              ('same_terminal_head',False),('journal_required',True),
+                              ('independent_custody',True),('rejected',[])]])
 
     def test_resealed_provider_cadence_requires_quarantined_review(self):
         self.assert_evidence_rejected('providers',[

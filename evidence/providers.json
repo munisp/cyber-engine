@@ -6,7 +6,7 @@
       "bound_grants": 201,
       "cadence": {
         "before_due_seconds": 53,
-        "elapsed_seconds": 66,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
         "generation": 4,
         "guard": {
@@ -21,7 +21,7 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 6,
+        "late_seconds": 4,
         "manual_run": false,
         "matched_status_reads": 4,
         "new_observations": 0,
@@ -31,6 +31,20 @@
           "independent_custody": false,
           "matched_generations": 3,
           "promoted": false,
+          "provenance": {
+            "deliveries": 1,
+            "distinct_keys": 5,
+            "independent_custody": false,
+            "journal_required": false,
+            "matched_grants": 201,
+            "rejected": [
+              "missing_grants",
+              "swapped_status",
+              "grant_as_delivery",
+              "resigned_order"
+            ],
+            "same_terminal_head": true
+          },
           "rejected": [
             "different_enrollment",
             "swapped_keys",
@@ -39,7 +53,7 @@
           ],
           "release": "held"
         },
-        "recovery_seconds": 3,
+        "recovery_seconds": 1,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -342,10 +356,10 @@
       "before_opt_in": 403,
       "bound_grants": 117,
       "cadence": {
-        "before_due_seconds": 53,
+        "before_due_seconds": 55,
         "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 10,
+        "generation": 9,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -368,6 +382,20 @@
           "independent_custody": false,
           "matched_generations": 3,
           "promoted": false,
+          "provenance": {
+            "deliveries": 1,
+            "distinct_keys": 5,
+            "independent_custody": false,
+            "journal_required": false,
+            "matched_grants": 117,
+            "rejected": [
+              "missing_grants",
+              "swapped_status",
+              "grant_as_delivery",
+              "resigned_order"
+            ],
+            "same_terminal_head": true
+          },
           "rejected": [
             "different_enrollment",
             "swapped_keys",
@@ -431,12 +459,12 @@
               "deferred": 0,
               "fail": 0,
               "pass": 3,
-              "unknown": 7
+              "unknown": 6
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 7,
+              "missing": 6,
               "reported": 3,
               "stale": 0
             },
@@ -491,21 +519,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 113076
+            "ready_ms": 88110
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 31303
+            "ready_ms": 22751
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 20682
+            "ready_ms": 21600
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 21563,
+        "recovered_ms": 22322,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -694,9 +722,9 @@
       "before_opt_in": 403,
       "bound_grants": 246,
       "cadence": {
-        "before_due_seconds": 53,
-        "elapsed_seconds": 66,
-        "following_seconds": 61,
+        "before_due_seconds": 51,
+        "elapsed_seconds": 65,
+        "following_seconds": 60,
         "generation": 4,
         "guard": {
           "checkpoint_tenants": 2,
@@ -710,7 +738,7 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 6,
+        "late_seconds": 5,
         "manual_run": false,
         "matched_status_reads": 4,
         "new_observations": 0,
@@ -720,6 +748,20 @@
           "independent_custody": false,
           "matched_generations": 3,
           "promoted": false,
+          "provenance": {
+            "deliveries": 1,
+            "distinct_keys": 5,
+            "independent_custody": false,
+            "journal_required": false,
+            "matched_grants": 246,
+            "rejected": [
+              "missing_grants",
+              "swapped_status",
+              "grant_as_delivery",
+              "resigned_order"
+            ],
+            "same_terminal_head": true
+          },
           "rejected": [
             "different_enrollment",
             "swapped_keys",
@@ -728,7 +770,7 @@
           ],
           "release": "held"
         },
-        "recovery_seconds": 3,
+        "recovery_seconds": 2,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -870,7 +912,7 @@
             "kubernetes": -9
           },
           "peer_denials": 2,
-          "recovery_ms": 11464
+          "recovery_ms": 9013
         },
         "isolation": {
           "closing_metadata_checks": 6,
@@ -1063,10 +1105,10 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 53,
-        "elapsed_seconds": 64,
+        "before_due_seconds": 55,
+        "elapsed_seconds": 65,
         "following_seconds": 60,
-        "generation": 8,
+        "generation": 7,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -1079,7 +1121,7 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 4,
+        "late_seconds": 5,
         "manual_run": false,
         "matched_status_reads": 4,
         "new_observations": 0,
@@ -1089,6 +1131,20 @@
           "independent_custody": false,
           "matched_generations": 3,
           "promoted": false,
+          "provenance": {
+            "deliveries": 1,
+            "distinct_keys": 5,
+            "independent_custody": false,
+            "journal_required": false,
+            "matched_grants": 156,
+            "rejected": [
+              "missing_grants",
+              "swapped_status",
+              "grant_as_delivery",
+              "resigned_order"
+            ],
+            "same_terminal_head": true
+          },
           "rejected": [
             "different_enrollment",
             "swapped_keys",
@@ -1097,7 +1153,7 @@
           ],
           "release": "held"
         },
-        "recovery_seconds": 1,
+        "recovery_seconds": 2,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -1152,12 +1208,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 5
+              "unknown": 4
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 5,
+              "missing": 4,
               "reported": 3,
               "stale": 0
             },
@@ -1244,7 +1300,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 16796,
+          "cutover_ms": 17825,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1255,9 +1311,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 41121,
+          "restart_ms": 38072,
           "scoped_reads": 2,
-          "withdrawn_ms": 52785
+          "withdrawn_ms": 43352
         }
       },
       "quarantine": {

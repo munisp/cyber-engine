@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cyberengine.assessment import cycle
 from cyberengine.store import now, digest, txn
-from scripts import anchor, grant_history, review_cadence, queue_custody as custody
+from scripts import anchor, grant_history, review_cadence, review_provider, queue_custody as custody
 from scripts.release import check_document
 from scripts.review_delivery import review_chain
 from tests import test_signed_queue as queue
@@ -121,6 +121,106 @@ class GrantReview(unittest.TestCase):
         pin = review_cadence.retain(archive, self.binding, trial, terminal, signer, witness)
         return head, trial, signer, archive, (self.cfg, self.binding, json.loads(archive.read_bytes()),
                                              pin, signer.public_key().public_bytes_raw(), witness)
+
+    def recovery_inputs(self):
+        _, _, _, _, args = self.retained()
+        manifest = custody.attest(self.binding,self.key,self.packets())
+        custodian = Ed25519PrivateKey.generate()
+        producer = self.pin.read_bytes()
+        backup = custody.seal(self.cfg,self.binding,producer,manifest,self.state,custodian,
+                              grants=(self.reader,self.docs,digest(self.docs)))
+        keys = dict(producer=producer,observer=self.reader,auditor=args[4],clock=args[5],
+                    custodian=custodian.public_key().public_bytes_raw())
+        return (self.inbox.parent/'recovery',self.cfg,self.binding,keys,args[2:4],
+                (backup,digest(backup)),(self.docs,digest(self.docs)))
+
+    def test_combined_review_after_original_journal_and_inputs_removed(self):
+        import shutil
+        args = self.recovery_inputs()
+        pin = review_provider.retain(*args)
+        path = args[0]
+        self.auth.unlink()
+        shutil.rmtree(self.inbox)
+        shutil.rmtree(self.state)
+        result = review_provider.review(self.cfg,self.binding,path,pin)
+        self.assertEqual(result['provenance'],dict(matched_grants=4,distinct_keys=5,deliveries=1,
+                         same_terminal_head=True,journal_required=False,independent_custody=False))
+        self.assertEqual(result['cadence']['matched_status_reads'],4)
+        self.assertEqual((result['release'],result['customer_acceptance']),('held','pending'))
+        self.request('analyst','assessment-status')
+        with self.assertRaises(ValueError):
+            review_provider.review(self.cfg,self.binding,path,pin)
+
+    def test_recovery_requires_each_original_pin_and_separate_roles(self):
+        args = self.recovery_inputs()
+        for i in (4,5,6):
+            with self.subTest(input=i),self.assertRaises(ValueError):
+                review_provider.retain(*args[:i],(args[i][0],'0'*64),*args[i+1:])
+            self.assertFalse(args[0].exists())
+        keys = args[3]
+        for role in keys:
+            changed = keys | {role:keys['clock' if role!='clock' else 'observer']}
+            with self.subTest(role=role),self.assertRaises(ValueError):
+                review_provider.retain(*args[:3],changed,*args[4:])
+            self.assertFalse(args[0].exists())
+
+    def test_recovery_refuses_resigned_grant_order_even_with_matching_archive(self):
+        args = self.recovery_inputs()
+        self.signer = Ed25519PrivateKey.generate()
+        keys = args[3] | dict(custodian=self.signer.public_key().public_bytes_raw())
+        altered = [custody.sign(self.observer,self.docs[0]['body'] | dict(tags=self.tags[::-1]))]
+        grant_pin = digest([custody.DRAINED,self.reader.hex(),digest(altered)])
+        backup = custody.sign(self.signer,args[5][0]['body'] | dict(grant_pin=grant_pin))
+        with self.assertRaises(grant_history.GrantMismatch):
+            review_provider.retain(*args[:3],keys,args[4],(backup,digest(backup)),(altered,digest(altered)))
+        self.assertFalse(args[0].exists())
+
+    def test_new_audit_entry_between_schedule_and_delivery_blocks_review(self):
+        args = self.recovery_inputs()
+        path = args[0]
+        pin = review_provider.retain(*args)
+        original = review_cadence.reconcile
+        def advance(*inputs):
+            result = original(*inputs)
+            self.request('analyst','assessment-status')
+            return result
+        with patch.object(review_cadence,'reconcile',advance),self.assertRaises(ValueError):
+            review_provider.review(self.cfg,self.binding,path,pin)
+
+    def test_signed_delivery_cannot_use_an_authentic_grant_as_its_receipt(self):
+        args = self.recovery_inputs()
+        signer = Ed25519PrivateKey.generate()
+        keys = args[3] | dict(custodian=signer.public_key().public_bytes_raw())
+        body = args[5][0]['body']
+        entry, = body['entries']
+        changed = entry.copy()
+        changed[3] = self.tags[-1]
+        backup = custody.sign(signer,body | dict(entries=[changed]))
+        with self.assertRaises(ValueError):
+            review_provider.retain(*args[:3],keys,args[4],(backup,digest(backup)),args[6])
+        self.assertFalse(args[0].exists())
+
+    def test_recovery_bundle_is_exclusive_canonical_and_private(self):
+        args = self.recovery_inputs()
+        path = args[0]
+        pin = review_provider.retain(*args)
+        with self.assertRaises(FileExistsError):
+            review_provider.retain(*args)
+        raw = path.read_bytes()
+        with self.assertRaises(ValueError):
+            check_document(dict(purpose=review_provider.PURPOSE))
+        with self.assertRaises(ValueError):
+            review_provider.review(self.cfg,self.binding,path,'0'*64)
+        with self.assertRaises(ValueError):
+            review_provider.review(self.cfg,['summit',*self.binding[1:]],path,pin)
+        for bad in (raw+b' ',raw[:-1],b'{"keys":{},'+raw[1:]):
+            path.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                review_provider.review(self.cfg,self.binding,path,pin)
+        path.write_bytes(raw)
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            review_provider.review(self.cfg,self.binding,path,pin)
 
     def test_offline_schedule_matches_history_after_removing_inputs(self):
         head, trial, signer, archive, args = self.retained()

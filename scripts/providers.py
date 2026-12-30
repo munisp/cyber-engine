@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged,ScopeChanged,review_journal
 from scripts.receipt_review import reconcile
 from scripts.review_delivery import compare,review_chain
-from scripts import anchor,grant_history,provider_cadence,review_cadence
+from scripts import anchor,grant_history,provider_cadence,review_cadence,review_provider
 from scripts.signed_intake import deliver
 from scripts.publish_report import publish
 from scripts import queue_custody as custody
@@ -89,7 +89,36 @@ def check_retired_copy(db,cfg,head,plans,report,tag):
                        (tag,ref)).fetchone()[0]==1,'restored delivery receipt')
 
 
-def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin, timing, transposed):
+def replay_bundle(lab, root, binding, timing, bundle, pin, expected_count, changes):
+    """Exercise the offline reviewer against a recovered ledger and no queue inputs."""
+    def run(path, expected):
+        return subprocess.run([sys.executable,'-m','scripts.review_provider',root/'settings',
+                               *binding,path,'--expected',expected],
+                              capture_output=True,env=lab.env,timeout=40)
+
+    original = root/'provider.json'
+    write_private(original,read_file(bundle,review_provider.LIMIT))
+    doc = json.loads(original.read_bytes())
+    rejected = []
+    for label,change in changes:
+        edited = root/label
+        new_pin = custody.save(edited,doc | change)
+        result = run(edited,new_pin)
+        require(result.returncode==2 and not result.stdout and
+                result.stderr.startswith(b'Review blocked.'),'unexpected provenance refusal')
+        rejected.append(label)
+    result = run(original,pin)
+    require(result.returncode==0,'provider provenance unavailable')
+    matched = json.loads(result.stdout)
+    expected = dict(matched_grants=expected_count,deliveries=1,distinct_keys=5,
+                    same_terminal_head=True,journal_required=False,independent_custody=False)
+    require(canonical(matched)==canonical(dict(cadence=timing,provenance=expected,
+            release='held',customer_acceptance='pending')),'recovered provider provenance differs')
+    return dict(**matched['provenance'],rejected=rejected)
+
+
+def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin, timing, transposed,
+                              bundle, bundle_pin, grant_checks, changes):
     """A new process gets a standalone quarantined ledger and public verification inputs."""
     cfg = load(lab.path)
     with tempfile.TemporaryDirectory(dir=lab.root) as tmp:
@@ -126,7 +155,8 @@ def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin
         require(result.returncode == 0 and json.loads(result.stdout) ==
                 dict(cadence=timing,release='held',customer_acceptance='pending'),
                 'recovered provider schedule differs')
-        return dict(rejected=rejected, matched_generations=3, promoted=False,
+        provenance = replay_bundle(lab,root,binding,timing,bundle,bundle_pin,grant_checks,changes)
+        return dict(rejected=rejected, matched_generations=3, promoted=False, provenance=provenance,
                     independent_custody=False, release='held', customer_acceptance='pending')
 
 
@@ -751,10 +781,23 @@ def exercise(lab,home,service,control,asset,expected):
     witness=clock_witness.public_key().public_bytes_raw()
     schedule_pin=review_cadence.retain(schedule,binding,trial,receipt,auditor,witness)
     # A matching signature and pin cannot move a withdrawal receipt into the active window.
-    original = json.loads(read_file(schedule,8192))['body']
+    packet_copy = json.loads(read_file(schedule,8192))
+    bundle = lab.root/'provider-recovery.json'
+    keys = dict(producer=public,custodian=inputs[3],observer=observer_public,auditor=inputs[7],clock=witness)
+    bundle_pin = review_provider.retain(bundle,cfg,binding,keys,(packet_copy,schedule_pin),
+                                        (inputs[4],expected_digest),(documents,grant_digest))
+    original = packet_copy['body']
     reads = original['status_reads']
     transposed = custody.sign(auditor, original | dict(status_reads=reads[:2]+reads[2:][::-1]))
     del trial,clock_witness,auditor
+    # Recompute the outer pin even for mismatched, correctly signed inner records.
+    entry, = backup['body']['entries']
+    wrong = entry.copy()
+    wrong[3] = trail[-1]  # a genuine grant receipt cannot stand in for a delivery
+    substituted = custody.sign(custodian,backup['body'] | dict(entries=[wrong]))
+    changes = [('missing_grants',dict(grants=[])),
+               ('swapped_status',dict(schedule=transposed)),
+               ('grant_as_delivery',dict(delivery=substituted))]
     chain=review_chain(*inputs,grants=grants,quality=True)
     require(chain['grant_bound'] and chain==review_chain(*inputs[:6],restored,*inputs[7:],grants=grants,quality=True),
             'post-withdrawal restore differs')
@@ -774,6 +817,8 @@ def exercise(lab,home,service,control,asset,expected):
             review_chain(*inputs[:4],forged,digest(forged),*inputs[6:],grants=altered_grants)
         except grant_history.GrantMismatch:
             blocked.append(label)
+            if label=='reordered':
+                changes.append(('resigned_order',dict(grants=altered,delivery=forged)))
         else:
             raise RuntimeError('accepted a changed provider grant history')
     quality=chain['history']['quality']
@@ -785,7 +830,8 @@ def exercise(lab,home,service,control,asset,expected):
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     cadence['offline_replay']=replay_recovered_cadence(lab,binding,fresh,inputs[7],witness,
-                                                       schedule,schedule_pin,cadence,transposed)
+                                                       schedule,schedule_pin,cadence,transposed,
+                                                       bundle,bundle_pin,grant_checks,changes)
     _,scope_fault=interrupted_scope(lab,previous,api,actor,report)
     return dict(provider=facts,cadence=cadence | dict(guard=guard),drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
                 bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
