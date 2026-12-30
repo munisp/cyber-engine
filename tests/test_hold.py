@@ -1340,6 +1340,14 @@ class PreflightTests(unittest.TestCase):
                     changes.append((path+[field],value))
             self.assert_evidence_rejected(name, changes)
 
+    def test_resealed_interruption_requires_original_sender_files(self):
+        self.assert_evidence_rejected('stream', [
+            ([section, 'tenants', tenant, 'handoff', field], bad)
+            for section in ('interrupted_senders', 'partial_senders')
+            for tenant in ('harbor','summit')
+            for field, bad in [('copy_exit', 0), ('copy_exit', 74), ('copy_unchanged', 1),
+                               ('copy_unchanged', False), ('prefix_matched', False)]])
+
     def test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix(self):
         self.assert_evidence_rejected('stream', [
             ([section, 'tenants', tenant, 'archive', field], value)

@@ -339,7 +339,7 @@ def state_paths(root, tenant, *, create=False):
     return paths
 
 
-def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witness, batches, stage, partial):
+def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witness, batches, stage, partial, reviewed):
     """Stop a disposable sender without saving a second acknowledgement."""
     def before(request):
         if stage == 'before_send':
@@ -353,6 +353,14 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
     box = WitnessedOutbox(*paths, load(config), tenant, sender,
                           Ed25519PrivateKey.from_private_bytes(witness),
                           captures=paths[0].parent/(tenant+'.captures'))
+    if stage != 'after_receipt':
+        # Only the digest crosses the private supervisor channel. Reconstruct
+        # the position independently before touching the suffix or using TLS.
+        try:
+            box.check_prefix(reviewed, stopped=True)
+        except ReviewRequired:
+            os._exit(75)
+        require(stage != 'copy_check', 'accepted a copied sender')
     url = f'{api}/v1/{tenant}/events'
     context = ssl.create_default_context(cafile=str(ca))
     with httpx.Client(verify=context, trust_env=False, timeout=10) as client:
@@ -369,9 +377,10 @@ def interrupted_sender(api, ca, tenant, token, paths, config, source, pin, witne
             # Resume the producer for one more batch only, leaving one unverified.
             box.capture(2, batches[2])
         else:
-            require(box.resume_capture(batches) == 2, 'wrong captured prefix')
+            require(box.resume_capture(batches, reviewed=reviewed) == 2, 'wrong captured prefix')
         require(box.position[0] == 1, 'capture changed the acknowledged prefix')
         client.event_hooks = {'request': [before], 'response': [after]}
+        box.check_prefix(reviewed, stopped=False)
         pending = box.reserve(1)
         if partial:
             record_tag(paths[0].parent/(tenant+'.intent.pin'), box.tip)
@@ -502,6 +511,7 @@ def interruption_drill(lab, *, partial=False):
     preserved = {}
     floors = {}
     prefixes = {}
+    handoffs = {}
     rollbacks = {}
     archives = {}
     planned = 4 if partial else 3
@@ -526,10 +536,12 @@ def interruption_drill(lab, *, partial=False):
         # Only trust inputs and the frozen export cross the process boundary. No position or receipt
         # is copied from the first writer to its replacement.
         source = (sender[0], sender[1].public_bytes_raw())
-        args = (lab.api,lab.ca,tenant,token,paths,lab.path,source,sender[2],witness.private_bytes_raw(),batches)
         saved = {}
-        for stop, expected in [('after_receipt',72),(stage,code)]:
-            child = ctx.Process(target=interrupted_sender, args=(*args,stop,partial))
+        reviewed = None
+
+        def interrupt(locations, stop, expected):
+            args = (lab.api,lab.ca,tenant,token,locations,lab.path,source,sender[2],witness.private_bytes_raw(),batches)
+            child = ctx.Process(target=interrupted_sender, args=(*args,stop,partial,reviewed))
             child.start()
             try:
                 child.join(30)
@@ -539,6 +551,9 @@ def interruption_drill(lab, *, partial=False):
                     child.kill()
                     child.join()
                 child.close()
+
+        for stop, expected in [('after_receipt',72),(stage,code)]:
+            interrupt(paths, stop, expected)
             if stop == 'after_receipt':
                 stored = set(folder.glob('*.batch'))
                 retained = set(captures.iterdir()) - {captures/'manifest.pin'}
@@ -547,11 +562,20 @@ def interruption_drill(lab, *, partial=False):
                 seals = set(paths[2].glob('*.seal'))
                 require(seals == {paths[2]/'0.seal', paths[2]/'1.seal'}, 'wrong signed prefix')
                 saved = {path: identity(path) for path in stored | retained | seals}
+                stopped_box = WitnessedOutbox(*paths,cfg,tenant,sender,witness,captures=captures)
+                reviewed = stopped_box.prefix_pin(stopped=True)
                 prefixes[tenant], rollbacks[tenant], archives[tenant] = review_saved_prefix(
                     cfg, tenant, sender, paths, witness.public_key(), captures, planned)
+                stopped_box.check_prefix(reviewed, stopped=True)
                 # Exercise loss on a stopped copy without touching the original evidence.
                 with tempfile.TemporaryDirectory() as scratch:
                     copies = [shutil.copytree(p, Path(scratch)/p.name) for p in (*paths, captures)]
+                    def revisions():
+                        return {p: identity(p) for directory in copies for p in directory.iterdir()}
+                    original = revisions()
+                    interrupt(copies[:3], 'copy_check', 75)
+                    require(revisions() == original, 'copied stores changed')
+                    handoffs[tenant] = dict(copy_exit=75, copy_unchanged=True, prefix_matched=True)
                     (copies[0]/'1.batch').unlink()
                     (copies[3]/'1.pin').unlink()
                     damaged = WitnessedOutbox(*copies[:3],cfg,tenant,sender,witness,captures=copies[3])
@@ -619,7 +643,7 @@ def interruption_drill(lab, *, partial=False):
                     'ambiguous partial capture was miscounted')
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
-        outcomes[tenant] = dict(archive=archives[tenant], key_rollback=rollbacks[tenant], sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
+        outcomes[tenant] = dict(handoff=handoffs[tenant], archive=archives[tenant], key_rollback=rollbacks[tenant], sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
                                 first_exit=72, recovered_prefix=1, position_handoff=False,
                                 preserved_captures=preserved[tenant], paired_loss_rejected=True,
                                 capture_floor_before_restart=floors[tenant], triple_loss_rejected=True,

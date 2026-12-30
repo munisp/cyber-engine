@@ -41,6 +41,25 @@ class InventorySpool(unittest.TestCase):
         self.box.reserve(i)
         self.box.record(i, digest(['synthetic receipt', i]))
 
+    def test_saved_batch_requires_exact_envelope_and_nested_encoding(self):
+        self.box.capture(0, self.batches[0])
+        path = self.folder/'0.batch'
+        raw = path.read_bytes()
+        self.assertEqual(self.box.read(0), Batch.model_validate(self.batches[0]).model_dump()['events'])
+        for old, new in [(b'"index":0', b'"index":0,"index":0'),
+                         (b'"index":0', b'"index":false'),
+                         (b'"index":0', b'"index":1'),
+                         (b'"dropped":0', b'"dropped":0,"dropped":0'),
+                         (b'"kind":"inventory"', b'"kind":"other","kind":"inventory"'),
+                         (b'"asset":"app"', b'"asset":"other"'),
+                         (b'"asset":"app"', b'"asset": "app"')]:
+            with self.subTest(change=new):
+                self.assertIn(old, raw)
+                path.write_bytes(raw.replace(old, new, 1))
+                with self.assertRaises(ValueError):
+                    self.box.reserve(0)
+                self.assertFalse((self.folder/'0.claim').exists())
+
     def test_capture_can_finish_before_first_send_and_reopen_each_step(self):
         with capture_windows({'harbor': self.box}, {'harbor': self.batches}, 1, lambda: 20) as slots:
             self.assertEqual(slots['harbor'][-1].result(timeout=3), 20)
@@ -292,6 +311,68 @@ class CaptureRecovery(unittest.TestCase):
         options.setdefault('captures', self.captures)
         return WitnessedOutbox(self.data, self.journal, self.pins, self.cfg,
                                'harbor', self.sender, self.key, **options)
+
+    def test_stopped_prefix_survives_reopen_and_permitted_refill(self):
+        pin = self.open().prefix_pin(stopped=True)
+        recovered = self.open()
+        self.assertEqual(recovered.resume_capture(self.export, reviewed=pin), 2)
+        recovered.check_prefix(pin, stopped=False)
+        with self.assertRaises(ValueError):
+            recovered.check_prefix(pin, stopped=True)
+        self.assertEqual(recovered.position[0], 1)
+        self.assertFalse((self.data/'1.claim').exists())
+
+    def test_reviewed_prefix_refuses_identical_replacement_in_each_store(self):
+        for path in (self.sender[0], self.data/'0.tag', self.journal/'1.witness',
+                     self.pins/'1.seal', self.captures/'1.pin', self.data/'1.batch'):
+            with self.subTest(file=path.name):
+                pin = self.open().prefix_pin(stopped=True)
+                replacement = self.root/'copy'
+                replacement.write_bytes(path.read_bytes())
+                replacement.chmod(0o600)
+                replacement.replace(path)
+                reopened = self.open()
+                with self.assertRaises(ReviewRequired):
+                    reopened.resume_capture(self.export, reviewed=pin)
+                self.assertFalse((self.data/'2.batch').exists())
+
+    def test_changed_journal_during_source_review_prevents_refill(self):
+        from unittest.mock import patch
+        box = self.open()
+        pin = box.prefix_pin(stopped=True)
+        validate = box.box.checked
+
+        def change(index, batch):
+            if index == 3:
+                path = self.journal/'0.witness'
+                replacement = self.root/'copy'
+                replacement.write_bytes(path.read_bytes())
+                replacement.chmod(0o600)
+                replacement.replace(path)
+            return validate(index, batch)
+
+        with patch.object(box.box, 'checked', side_effect=change), self.assertRaises(ReviewRequired):
+            box.resume_capture(self.export, reviewed=pin)
+        self.assertFalse((self.data/'2.batch').exists())
+
+    def test_changed_prefix_after_refill_stops_before_intent(self):
+        box = self.open()
+        pin = box.prefix_pin(stopped=True)
+        box.resume_capture(self.export, reviewed=pin)
+        (self.data/'0.tag').unlink()
+        with self.assertRaisesRegex(ValueError, "unconfirmed inventory outbox"):
+            box.check_prefix(pin, stopped=False)
+        self.assertFalse((self.journal/'3.witness').exists())
+
+    def test_unreviewed_extension_and_wrong_pin_prevent_refill(self):
+        box = self.open()
+        pin = box.prefix_pin(stopped=True)
+        with self.assertRaises(ReviewRequired):
+            box.resume_capture(self.export, reviewed=digest('peer'))
+        box.capture(2, self.export[2])
+        with self.assertRaises(ValueError):
+            self.open().resume_capture(self.export, reviewed=pin)
+        self.assertFalse((self.data/'3.batch').exists())
 
     def test_planned_restart_allows_independent_later_capture(self):
         active = self.open()

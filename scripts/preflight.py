@@ -276,7 +276,8 @@ def check_stream(report):
                         unchanged_head=True, unchanged_health=True)
         archive = dict(archive_preserved=True, empty_target_preserved=True, invalid_ledger_hidden=True,
                        restored_events=1, promoted=False)
-        interruptions[tenant] = dict(archive=archive, key_rollback=rollback, sender_exit=code, review=review, prefix_review=prefix, replay_blocked=True, revoked_status=401,
+        interruptions[tenant] = dict(handoff=dict(copy_exit=75,copy_unchanged=True,prefix_matched=True),
+                                      archive=archive, key_rollback=rollback, sender_exit=code, review=review, prefix_review=prefix, replay_blocked=True, revoked_status=401,
                                       first_exit=72, recovered_prefix=1, position_handoff=False,
                                       capture_floor_before_restart=2, triple_loss_rejected=True,
                                       paired_loss_rejected=True, preserved_captures=2, appended_after_restart=1,

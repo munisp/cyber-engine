@@ -556,6 +556,33 @@ Keep handoffs inside private lab storage. The supervisor holds the trusted diges
 
 The stream records elapsed microseconds for the initial snapshot, client drain and shutdown, stale checkpoint refusal, checkpoint signing and review, changed reviewer refusal, guarded startup and validation of both tenants. Both refusal durations must be zero on the initial checkpoint and positive on renewal. The seven durations must sum to the observed pause. Each worker records the start and finish of file replay and the start and finish of ledger reconciliation. Offline review rejects replay before checkpoint signing completes or ledger access before checkpoint review ends. It recomputes the intersection of these intervals with the reviewer refusal and startup separately. Time spent waiting between file replay and reconciliation contributes to the total pause only. Validation includes any wait for unfinished workers. Overlapping checks count once in elapsed time. The senders keep the original 600 ms schedule throughout. A late receipt includes time spent waiting to send and storing the acknowledgement. The full pause includes deliberate refusals and post-start validation, so it cannot establish a service outage objective.
 
+#### Replacing a stopped inventory sender
+
+In both interruption drills the supervisor freezes the sender after its first
+receipt, with a second batch captured but unsent. It keeps a digest of the
+tenant, manifest, journal tip, signed capture count, positions, directories
+and file revisions before the offline ledger review. It compares the same
+digest again afterwards. The replacement receives only that digest in
+addition to the original inputs. It rebuilds its own position from signed
+records and refuses a different prefix before opening the client.
+
+Use this check only with exclusive access to a stopped capture writer. The
+initial file inventory must match the signed count exactly. A full refill
+checks it again after validating the frozen export. After appending, both
+drills check the original prefix before reserving the next batch. A copy
+with identical contents has different local file identities. The copy
+trial requires exit 75 and no file changes. The digest stays private.
+
+This comparison requires a surviving supervisor and a stable filesystem.
+It cannot approve delivery, resolve an outstanding intent or make the
+file checks and the next write atomic. Preserve changed stores for review.
+A deliberate relocation needs a separate recovery decision.
+
+Saved batches use strict JSON schema decoding and a full comparison against
+the canonical envelope reconstructed with the expected manifest and index.
+The signature, capture digest, asset scope and request digest checks remain
+mandatory on witnessed replay. Duplicate fields do not round-trip.
+
 #### Live receipt checks on 29 December 2026
 
 The lab compared [the prior report](https://github.com/munisp/cyber-engine/blob/fbd1f777a34f57f2e400e86de7af0f231d086142/evidence/stream.json) with a new run that serialized the live checks and reverified three read receipts per tenant at each restart. Both runs delivered 20,000 synthetic events in 400 batches with no missing or extra rows. The new run matched all 12 reads. Both runs kept the original 600 ms schedule.

@@ -5,8 +5,8 @@
       "before_opt_in": 403,
       "bound_grants": 201,
       "cadence": {
-        "before_due_seconds": 54,
-        "elapsed_seconds": 65,
+        "before_due_seconds": 56,
+        "elapsed_seconds": 64,
         "following_seconds": 60,
         "generation": 4,
         "guard": {
@@ -21,11 +21,11 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 5,
+        "late_seconds": 4,
         "manual_run": false,
         "matched_status_reads": 4,
         "new_observations": 0,
-        "offline_past_due_seconds": 4,
+        "offline_past_due_seconds": 3,
         "offline_replay": {
           "customer_acceptance": "pending",
           "independent_custody": false,
@@ -372,7 +372,7 @@
         "before_due_seconds": 54,
         "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 10,
+        "generation": 7,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -485,12 +485,12 @@
               "deferred": 0,
               "fail": 0,
               "pass": 3,
-              "unknown": 7
+              "unknown": 4
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 7,
+              "missing": 4,
               "reported": 3,
               "stale": 0
             },
@@ -545,21 +545,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 109952
+            "ready_ms": 65451
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 27970
+            "ready_ms": 15298
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 24480
+            "ready_ms": 16956
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 25279,
+        "recovered_ms": 17687,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -748,7 +748,7 @@
       "before_opt_in": 403,
       "bound_grants": 246,
       "cadence": {
-        "before_due_seconds": 53,
+        "before_due_seconds": 55,
         "elapsed_seconds": 64,
         "following_seconds": 60,
         "generation": 3,
@@ -951,7 +951,7 @@
             "kubernetes": -9
           },
           "peer_denials": 2,
-          "recovery_ms": 7748
+          "recovery_ms": 5933
         },
         "isolation": {
           "closing_metadata_checks": 6,
@@ -1144,10 +1144,10 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 55,
+        "before_due_seconds": 56,
         "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 7,
+        "generation": 5,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -1260,12 +1260,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 4
+              "unknown": 2
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 4,
+              "missing": 2,
               "reported": 3,
               "stale": 0
             },
@@ -1352,7 +1352,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 19149,
+          "cutover_ms": 11394,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1363,9 +1363,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 32175,
+          "restart_ms": 18930,
           "scoped_reads": 2,
-          "withdrawn_ms": 53726
+          "withdrawn_ms": 16318
         }
       },
       "quarantine": {

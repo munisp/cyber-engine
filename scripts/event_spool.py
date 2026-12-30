@@ -11,13 +11,20 @@ from typing import NamedTuple
 
 from cyberengine.relay import read_file
 from cyberengine.store import canonical, digest
-from cyberengine.types import Batch
+from cyberengine.types import Batch, Strict
 from legacy.defense import unique_keys
 from scripts.anchor import save
 from scripts.event_review import LIMIT, record_tag, scope
 
 
 PURPOSE = 'cyber-engine/private-inventory-batch/v1'
+
+
+class SavedBatch(Strict):
+    purpose: str
+    pin: str
+    index: int
+    request: Batch
 
 
 class ReviewRequired(ValueError):
@@ -114,8 +121,11 @@ class Outbox:
 
     def _validated(self, index, captures):
         raw = self._snapshot(index, captures)
-        item = json.loads(raw, object_pairs_hook=unique_keys)
-        request = self.checked(index, item['request'])
+        require(type(index) is int and 0 <= index < len(self.entries))
+        # Decode and validate in one pass. The exact canonical comparison below
+        # also rejects repeated keys, aliases and noncanonical encodings.
+        item = SavedBatch.model_validate_json(raw)
+        request = self.checked(index, item.request)
         require(raw == canonical(dict(purpose=PURPOSE, pin=self.pin, index=index, request=request)).encode())
         if self.seals is not None:
             verify_capture(*self.seals, self.pin, index, sha256(raw).hexdigest())
@@ -438,7 +448,37 @@ class WitnessedOutbox:
             self.box.read(i, captures=self.captures)
         require(self.restart_boundary() == expected)
 
-    def resume_capture(self, export):
+    def _capture_inventory(self, count):
+        folder = self.box.folder
+        confirmed = self.position[0]
+        require(self.identities == self._identities())
+        expected = {'manifest.pin'} | {f'{i}.pin' for i in range(count)}
+        require({p.name for p in self.captures.iterdir()} == expected)
+        require(read_file(self.captures / 'manifest.pin', 64) == self.pin.encode())
+        files = {'manifest.pin'} | {f'{i}.batch' for i in range(count)}
+        files.update(f'{i}.{kind}' for i in range(confirmed) for kind in ('claim','tag'))
+        require({p.name for p in folder.iterdir()} == files)
+        require(read_file(folder / 'manifest.pin', 64) == self.pin.encode())
+        require({p.name for p in self.journal.iterdir()} ==
+                {f'{i}.witness' for i in range(self.sequence)})
+        require({p.name for p in self.pins.iterdir()} ==
+                {f'{i}.pin' for i in range(self.sequence)} | {f'{i}.seal' for i in range(count)})
+
+    def prefix_pin(self, *, stopped):
+        """Bind the signed capture floor to local files, without granting permission to send."""
+        require(type(stopped) is bool)
+        boundary = self.restart_boundary()
+        if stopped:
+            # This handoff requires exclusive capture access. Refuse an extra
+            # unsigned suffix as well as a missing file before any refill.
+            self._capture_inventory(self.capture_floor)
+        return digest(['cyber-engine/stopped-prefix/v1', boundary])
+
+    def check_prefix(self, expected, *, stopped):
+        if self.prefix_pin(stopped=stopped) != expected:
+            raise ReviewRequired('reviewed inventory prefix changed')
+
+    def resume_capture(self, export, *, reviewed=None):
         """Recover a stopped writer from the original frozen export, without sending.
 
         Require a fresh, successfully recovered sender and exclusive capture
@@ -446,33 +486,27 @@ class WitnessedOutbox:
         """
         require(self.captures is not None and not self.pending)
         require(type(export) is list and len(export) == len(self.box.entries))
-        folder = self.box.folder
         count = sum(1 for _ in self.captures.iterdir()) - 1
         confirmed = self.position[0]
         require(confirmed <= self.capture_floor <= count <= len(export))
 
-        def inventory():
-            require(self.identities == self._identities())
-            expected = {'manifest.pin'} | {f'{i}.pin' for i in range(count)}
-            require({p.name for p in self.captures.iterdir()} == expected)
-            require(read_file(self.captures / 'manifest.pin', 64) == self.pin.encode())
-            files = {'manifest.pin'} | {f'{i}.batch' for i in range(count)}
-            files.update(f'{i}.{kind}' for i in range(confirmed) for kind in ('claim','tag'))
-            require({p.name for p in folder.iterdir()} == files)
-            require(read_file(folder / 'manifest.pin', 64) == self.pin.encode())
-            require({p.name for p in self.journal.iterdir()} ==
-                    {f'{i}.witness' for i in range(self.sequence)})
-            require({p.name for p in self.pins.iterdir()} ==
-                    {f'{i}.pin' for i in range(self.sequence)} | {f'{i}.seal' for i in range(count)})
-
-        inventory()
+        if reviewed is not None:
+            require(count == self.capture_floor)
+            self.check_prefix(reviewed, stopped=True)
+        else:
+            self._capture_inventory(count)
         for i, batch in enumerate(export):
             self.box.checked(i, batch)
             if i < count:
                 self.box.read(i, captures=self.captures)
-        inventory()
+        if reviewed is not None:
+            self.check_prefix(reviewed, stopped=True)
+        else:
+            self._capture_inventory(count)
         for i in range(count, len(export)):
             self.capture(i, export[i])
+        if reviewed is not None:
+            self.check_prefix(reviewed, stopped=False)
         return count
 
     def reserve(self, index):
