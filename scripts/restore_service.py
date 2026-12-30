@@ -3,7 +3,9 @@ from collections import Counter
 import datetime
 import json
 import os
+import signal
 import ssl
+import time
 import stat
 
 import httpx
@@ -168,6 +170,22 @@ def reader_identity(ca,certificate,config,key):
     hashes=[sha256(read_file(path,16384)).hexdigest() for path in (ca,certificate,config)]
     require(before==snapshot(),'reader inputs changed')
     return digest(['local-velero-reader-v2',before,hashes])
+
+
+def interrupt_plane(jobs):
+    """Stop only the two running child servers created by this disposable lab."""
+    servers={name:jobs[name] for name in ('kubernetes','etcd')}
+    require(len(set(servers.values()))==2 and
+            all(p.poll() is None and os.getsid(p.pid)==p.pid for p in servers.values()),
+            'expected two isolated running servers')
+    for proc in servers.values():
+        proc.kill()
+    exits={}
+    for name,proc in servers.items():
+        exits[name]=proc.wait(15)
+        del jobs[name]
+        require(exits[name]==-signal.SIGKILL,'unexpected server exit')
+    return exits
 
 
 def observe(lab,home,authorized):
@@ -363,13 +381,15 @@ def observe(lab,home,authorized):
             counts['closing_metadata_checks']+=1
             return result
 
-        def restart():
+        def restart(*,stopped=False):
             authorized()
             # Do not recover identities from the live objects or a cached response.
             pins.clear()
             backup_pins.clear()
-            lab.stop('kubernetes')
-            lab.stop('etcd')
+            if not stopped:
+                lab.stop('kubernetes')
+                lab.stop('etcd')
+            require('kubernetes' not in lab.jobs and 'etcd' not in lab.jobs,'plane still running')
             boot()
             lab.ready('kubernetes',lambda:owner.get('/readyz').is_success)
             counts['restarts']+=1
@@ -572,6 +592,40 @@ def observe(lab,home,authorized):
         withdrawn('control',replacement,new_backup,after_restart=True)
         result=scoped('default')
         require(result==original['default'],'peer revision changed after withdrawal')
+        # Lose both servers after a real CLI result, before its closing GET.
+        # Only failure of that specific GET counts as an interrupted read.
+        del result
+        exits={}
+        started=None
+        def lose_servers(ns):
+            nonlocal started
+            require(ns=='default' and started is None,'interruption scope')
+            started=time.monotonic_ns()
+            exits.update(interrupt_plane(lab.jobs))
+            return confirm(ns)
+
+        before=recovery['cli_reads_checked']
+        try:
+            paired_read('default',pins['default'],backup_pins['default'],fetch,read,
+                        authorized,confirm=lose_servers)
+        except httpx.TransportError as exc:
+            request=exc.request
+            require(len(exits)==2 and request.method=='GET' and
+                    request.url==httpx.URL(base+path.format('default')+'/review') and
+                    request.headers.get('Accept')==METADATA,'unexpected interruption')
+        else:
+            raise RuntimeError('unconfirmed restore escaped interruption')
+        lost=recovery['cli_reads_checked']-before
+        require(lost==1,'expected one interrupted CLI result')
+        restart(stopped=True)
+        empty()
+        prior=counts['retired_denials']+lineage['retired_denials']
+        withdrawn('control',replacement,new_backup,after_restart=True)
+        denied=counts['retired_denials']+lineage['retired_denials']-prior
+        result=scoped('default')
+        require(denied==2 and result==original['default'],'interruption recovery changed scope or projection')
+        interruption=dict(exits=exits,discarded_reads=lost,peer_denials=denied,
+                          recovery_ms=(time.monotonic_ns()-started)//1_000_000)
         owner.delete(role_path.format('default')+'rolebindings/reader').raise_for_status()
         withdrawn('default',pins['default'],backup_pins['default'])
         authorized()
@@ -580,6 +634,7 @@ def observe(lab,home,authorized):
                            before_restart=failure_reads.count(0),after_restart=failure_reads.count(1)),
                            phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,
+                           interruption=interruption,
                            receipts=dict(independent_custody=False,**recovery),
                            backup=dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
                                        **lineage),

@@ -141,6 +141,34 @@ class ReaderFilesTests(unittest.TestCase):
         self.assertEqual(calls,self.inputs[:3])
 
 
+class ServerInterruptionTests(unittest.TestCase):
+    def child(self,isolated=True):
+        import sys
+        proc=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'],
+                              start_new_session=isolated)
+        self.addCleanup(proc.wait,10)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def test_only_selected_disposable_children_are_interrupted(self):
+        from scripts.restore_service import interrupt_plane
+        jobs={key:self.child() for key in ('kubernetes','etcd','engine')}
+        self.assertEqual(interrupt_plane(jobs),dict(kubernetes=-9,etcd=-9))
+        self.assertEqual(list(jobs),['engine'])
+        self.assertIsNone(jobs['engine'].poll())
+
+    def test_validate_both_children_before_stopping_either(self):
+        from scripts.restore_service import interrupt_plane
+        first=self.child()
+        exited=self.child()
+        exited.terminate()
+        exited.wait(10)
+        for other in (exited,first,self.child(isolated=False)):
+            with self.assertRaisesRegex(RuntimeError,'two isolated'):
+                interrupt_plane(dict(kubernetes=first,etcd=other))
+            self.assertIsNone(first.poll())
+
+
 class PinnedRestoreTests(unittest.TestCase):
     def setUp(self):
         self.pin=dict(namespace='default',name='review',creationTimestamp='2026-12-01T00:00:00Z',resourceVersion='123',
@@ -227,6 +255,23 @@ class PinnedRestoreTests(unittest.TestCase):
                 paired_read('control',self.pin,self.backup,lambda ns:json.dumps(self.document),
                             lambda ns:self.record,authorize,confirm=confirm,failure_control=True)
             self.assertEqual(len(grants),10 if revoke else 8)
+
+    def test_lost_confirmation_propagates_without_releasing_the_cli_result(self):
+        from scripts.restore_service import paired_read
+        self.prepare_backup()
+        calls=[]
+        def fetch(ns):
+            calls.append('backup')
+            return json.dumps(self.document)
+        def read(ns):
+            calls.append('cli')
+            return self.record
+        def lost(ns):
+            calls.append('confirm')
+            raise ConnectionError('confirmation interrupted')
+        with self.assertRaisesRegex(ConnectionError,'confirmation interrupted'):
+            paired_read('default',self.pin,self.backup,fetch,read,lambda:None,confirm=lost)
+        self.assertEqual(calls,['backup','cli','backup','confirm'])
 
     def test_pair_reads_pinned_backup_on_both_sides_and_minimizes_result(self):
         from scripts.restore_service import paired_read

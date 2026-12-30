@@ -446,10 +446,10 @@ def check_providers(report):
     # Two outer confirmations plus mandatory checks inside each adapter.
     # Polling can add checks. The 600-second grant intersects at most 11
     # minute windows, each limited to 600 requests by the staging API.
-    # Velero adds 19 receipt checks to 160 mandatory exchanges. Two
-    # seals and a scope control, ten paired fences and six restart grants.
-    # Two additional grants bracket the initializer's control status write.
-    minimum = {'misp':201,'opencti':117,'wazuh':156,'velero':209}
+    # Velero adds 36 to the previous 209 exchanges. Nine precede the lost
+    # confirmation, one authorizes reboot, three cover the retired reader
+    # and 23 verify the surviving reader from its signed receipt.
+    minimum = {'misp':201,'opencti':117,'wazuh':156,'velero':245}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -590,19 +590,24 @@ def check_providers(report):
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
-                           'workloads','isolation','backup','receipts','failure_control'})
+                           'workloads','isolation','backup','receipts','failure_control','interruption'})
+    outage=restore['interruption']
+    require(type(outage) is dict and type(outage.get('recovery_ms')) is int and
+            0 < outage['recovery_ms'] < 600000)
+    exact(outage,dict(exits=dict(kubernetes=-9,etcd=-9),discarded_reads=1,peer_denials=2,
+                      recovery_ms=outage['recovery_ms']))
     exact(restore['failure_control'],dict(phase='Failed',result='fail',before_restart=1,after_restart=1))
-    exact(restore['receipts'],dict(sealed=2,fresh_process_reads=3,closing_checks=5,
-                                    cli_reads_checked=14,config_replacements_rejected=1,
+    exact(restore['receipts'],dict(sealed=2,fresh_process_reads=4,closing_checks=6,
+                                    cli_reads_checked=16,config_replacements_rejected=1,
                                     swapped_namespace=1,swapped_reader=1,independent_custody=False))
     exact(restore['backup'],dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
-                                 metadata_reads=15,backup_only_denial=403,restore_still_readable=1,
-                                 changes_during_read_rejected=1,verified_pairs=5,name_denials=5,namespace_denials=5,list_denials=5,
-                                 retired_denials=3))
-    scope=dict(closing_metadata_checks=5,late_revision_rejected=1,late_replacement_rejected=1,
-               late_withdrawal_rejected=1,restarts=2,scoped_reads=5,namespace_denials=5,name_denials=5,list_denials=5,nodes=0,
-               retired=403,revision_preserved=True,replacement_rejected=True,readers=2,empty_checks=3,
-               revision_rejected=True,peer_preserved=True,retired_denials=3)
+                                 metadata_reads=18,backup_only_denial=403,restore_still_readable=1,
+                                 changes_during_read_rejected=1,verified_pairs=6,name_denials=6,namespace_denials=6,list_denials=6,
+                                 retired_denials=4))
+    scope=dict(closing_metadata_checks=6,late_revision_rejected=1,late_replacement_rejected=1,
+               late_withdrawal_rejected=1,restarts=3,scoped_reads=6,namespace_denials=6,name_denials=6,list_denials=6,nodes=0,
+               retired=403,revision_preserved=True,replacement_rejected=True,readers=2,empty_checks=4,
+               revision_rejected=True,peer_preserved=True,retired_denials=4)
     require(json.dumps(restore['isolation'],sort_keys=True)==json.dumps(scope,sort_keys=True))
     require(integers(restore[k] for k in ('crds','workloads','list_denied','other_resource')))
     require(restore['controller'] is False and restore['restored_data'] is False and

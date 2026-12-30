@@ -463,24 +463,41 @@ class PreflightTests(unittest.TestCase):
                 ('receipt_reopens',3),('receipt_reopens',4.0),('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
                 ('setup_reads',6),('ownership_checks',26.0)]])
 
+    def test_velero_requires_both_server_exits_and_discarded_cli_result(self):
+        path=['checks','velero','provider','interruption']
+        self.assert_evidence_rejected('providers',[(path,None)]+[
+            (path+['exits',server],bad) for server in ('kubernetes','etcd')
+            for bad in (-15,-9.0,0,None)]+[
+            (path+[key],bad) for key,bad in [
+                ('discarded_reads',True),('discarded_reads',0),('discarded_reads',2),
+                ('peer_denials',1),('peer_denials',2.0),('peer_denials',3),
+                ('recovery_ms',True),('recovery_ms',0),('recovery_ms',1.0),
+                ('recovery_ms',600000),('recovery_ms',None)]])
+
+    def test_velero_recovery_requires_fresh_scope_and_empty_plane(self):
+        path=['checks','velero','provider','isolation']
+        self.assert_evidence_rejected('providers',[(path+[key],old) for key,old in [
+            ('restarts',2),('empty_checks',3),('retired_denials',3),('scoped_reads',5),
+            ('name_denials',5),('namespace_denials',5),('list_denials',5)]])
+
     def test_velero_recovery_requires_both_signed_pairs_and_fresh_process_checks(self):
         path=['checks','velero','provider','receipts']
         self.assert_evidence_rejected('providers',[(path,None)]+[
             (path+[key],value) for key,value in [
-                ('sealed',1),('fresh_process_reads',2),('fresh_process_reads',3.0),
-                ('closing_checks',4),('independent_custody',True),('swapped_reader',True),
+                ('sealed',1),('fresh_process_reads',3),('fresh_process_reads',4.0),
+                ('closing_checks',5),('independent_custody',True),('swapped_reader',True),
                 ('swapped_namespace',0)]])
 
     def test_resealed_velero_evidence_requires_final_restore_observations(self):
         path=['checks','velero','provider','isolation']
         self.assert_evidence_rejected('providers',[(path+[key],bad) for key in
             ('late_revision_rejected','late_replacement_rejected','late_withdrawal_rejected',
-             'closing_metadata_checks') for bad in (None,0,True,1.0,4,6)])
+             'closing_metadata_checks') for bad in (None,0,True,1.0,5,7)])
 
     def test_velero_requires_backup_only_denial_and_reader_file_evidence(self):
         path=['checks','velero','provider']
-        for section,counts in [('backup',dict(metadata_reads=15,backup_only_denial=403,restore_still_readable=1)),
-                               ('receipts',dict(cli_reads_checked=14,config_replacements_rejected=1))]:
+        for section,counts in [('backup',dict(metadata_reads=18,backup_only_denial=403,restore_still_readable=1)),
+                               ('receipts',dict(cli_reads_checked=16,config_replacements_rejected=1))]:
             self.assert_evidence_rejected('providers',[
                 (path+[section,key],bad) for key,count in counts.items()
                 for bad in (None,True,count-1,count+1,float(count))])
@@ -497,9 +514,9 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['velero']
-        row['bound_grants']=208
+        row['bound_grants']=244
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
-            item['grant_history']['matched_grants']=208
+            item['grant_history']['matched_grants']=244
         self.data[path]=json.dumps(report).encode()
         self.seal()
         with self.assertRaises(ValueError):
@@ -509,9 +526,9 @@ class PreflightTests(unittest.TestCase):
         path=['checks','velero','provider','backup']
         self.assert_evidence_rejected('providers',[(path,None)]+[
             (path+[key],value) for key,value in [
-                ('verified_pairs',4),('changes_during_read_rejected',True),('metadata_only',1),('revision_rejected',False),
-                ('replacement_rejected',False),('name_denials',0),('namespace_denials',4),
-                ('list_denials',5.0),('retired_denials',2),('restored_data',True)]])
+                ('verified_pairs',5),('changes_during_read_rejected',True),('metadata_only',1),('revision_rejected',False),
+                ('replacement_rejected',False),('name_denials',0),('namespace_denials',5),
+                ('list_denials',6.0),('retired_denials',3),('restored_data',True)]])
 
     def test_interrupted_grant_checks_require_evidence_at_both_stages(self):
         self.assert_evidence_rejected('providers',[
