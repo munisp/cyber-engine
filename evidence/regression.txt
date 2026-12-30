@@ -222,6 +222,11 @@ test_stopped_export_cannot_hide_commits_or_a_later_intent (tests.test_event_revi
 test_stopped_export_preserves_files_and_reports_only_proven_counts (tests.test_event_review.CollectorReview.test_stopped_export_preserves_files_and_reports_only_proven_counts) ... ok
 test_stopped_export_rechecks_unsent_tail_after_ledger_review (tests.test_event_review.CollectorReview.test_stopped_export_rechecks_unsent_tail_after_ledger_review) ... ok
 test_stopped_export_refuses_extra_claim_and_loss_of_complete_unsent_batch (tests.test_event_review.CollectorReview.test_stopped_export_refuses_extra_claim_and_loss_of_complete_unsent_batch) ... ok
+test_stopped_image_binds_review_scope_counts_and_all_pins_before_publication (tests.test_event_review.CollectorReview.test_stopped_image_binds_review_scope_counts_and_all_pins_before_publication) ... ok
+test_stopped_image_rechecks_after_ledger_comparison (tests.test_event_review.CollectorReview.test_stopped_image_rechecks_after_ledger_comparison) ... ok
+test_stopped_image_rejects_resigned_wrong_result_and_duplicate_keys (tests.test_event_review.CollectorReview.test_stopped_image_rejects_resigned_wrong_result_and_duplicate_keys) ... ok
+test_stopped_image_requires_external_trust_and_original_files (tests.test_event_review.CollectorReview.test_stopped_image_requires_external_trust_and_original_files) ... ok
+test_stopped_image_without_original_database_or_signing_keys (tests.test_event_review.CollectorReview.test_stopped_image_without_original_database_or_signing_keys) ... ok
 test_stored_content_must_reproduce_signed_batch_boundary (tests.test_event_review.CollectorReview.test_stored_content_must_reproduce_signed_batch_boundary) ... ok
 test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary (tests.test_event_review.CollectorReview.test_valid_signatures_do_not_excuse_changed_payload_order_or_boundary) ... ok
 test_all_three_unsent_files_lost_cannot_be_refilled (tests.test_event_spool.CaptureRecovery.test_all_three_unsent_files_lost_cannot_be_refilled) ... ok
@@ -535,6 +540,7 @@ test_shortened_opencti_history_rejected_even_if_all_summaries_match (tests.test_
 test_signed_review_requires_real_denial_observations (tests.test_hold.PreflightTests.test_signed_review_requires_real_denial_observations) ... ok
 test_source_recovery_requires_both_denials_and_exact_monitor_transitions (tests.test_hold.PreflightTests.test_source_recovery_requires_both_denials_and_exact_monitor_transitions) ... ok
 test_startup_overlap_excludes_time_after_api_ready (tests.test_hold.PreflightTests.test_startup_overlap_excludes_time_after_api_ready) ... ok
+test_stopped_review_requires_independent_process_and_no_resume (tests.test_hold.PreflightTests.test_stopped_review_requires_independent_process_and_no_resume) ... ok
 test_stream_latency_separates_tenants_and_restart_boundaries (tests.test_hold.PreflightTests.test_stream_latency_separates_tenants_and_restart_boundaries) ... ok
 test_unknown_provider_fields_are_not_public_evidence (tests.test_hold.PreflightTests.test_unknown_provider_fields_are_not_public_evidence) ... ok
 test_velero_cannot_shorten_the_bound_grant_trail (tests.test_hold.PreflightTests.test_velero_cannot_shorten_the_bound_grant_trail) ... ok
@@ -1062,6 +1068,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1062 tests in 300.135s
+Ran 1068 tests in 351.795s
 
 OK

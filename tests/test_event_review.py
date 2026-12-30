@@ -240,7 +240,7 @@ class CollectorReview(unittest.TestCase):
                     self.assertEqual((blocked.returncode,blocked.stdout),(2,b''))
                     self.assertNotIn(folder.encode(),blocked.stderr)
 
-    def stopped_sender(self, confirmed=2, *, open_claim=False):
+    def stopped_sender(self, confirmed=2, *, open_claim=False, retain_prefix=False):
         from scripts.event_spool import WitnessedOutbox
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
@@ -266,7 +266,115 @@ class CollectorReview(unittest.TestCase):
                     auditor=self.auditor.public_key(), checkpoint=digest(self.receipt),
                     paths=paths, witness=witness.public_key(), captures=captures,
                     stopped_after=None if open_claim else confirmed, witness_tip=box.tip,
-                    interrupted_at=confirmed+1 if open_claim else None)
+                    interrupted_at=confirmed+1 if open_claim else None,
+                    **({'prefix':box.prefix_pin(stopped=True)} if retain_prefix else {}))
+
+    def stopped_image(self):
+        from hashlib import sha256
+        from cyberengine.store import snapshot
+        from scripts.inventory_review import review
+        args = self.stopped_sender(retain_prefix=True)
+        prefix = args.pop('prefix')
+        report = review(**args)
+        args.pop('interrupted_at')
+        image = args['sender'][0].parent/'image'
+        self.assertEqual(snapshot(self.cfg, 'harbor', image), self.receipt['body']['head'])
+        return dict(**args, image=image, image_sha256=sha256(image.read_bytes()).hexdigest(),
+                    prefix=prefix, report=report, path=image.parent/'stop',
+                    signer=Ed25519PrivateKey.generate())
+
+    def retained_stop(self):
+        from scripts.inventory_stop import retain
+        inputs = self.stopped_image()
+        expected = retain(**inputs)
+        args = {k:inputs[k] for k in ('cfg','tenant','paths','captures','image','path')}
+        return inputs, dict(**args, expected=expected, manifest=inputs['sender'][0],
+                            public=inputs['signer'].public_key().public_bytes_raw())
+
+    def test_stopped_image_without_original_database_or_signing_keys(self):
+        from scripts.inventory_stop import review
+        inputs, args = self.retained_stop()
+        db = self.cfg['_root']/'harbor'/'state.db'
+        db.rename(db.with_suffix('.offline'))
+        expected = inputs['report']
+        del inputs
+        self.assertEqual(review(**args), expected)
+        self.assertFalse(db.exists())
+        self.assertTrue(expected['review_required'])
+        self.assertFalse(expected['resume_authorized'])
+        self.assertEqual(expected['matched_receipts'], 2)
+        self.assertEqual(expected['unverified_batches'], 1)
+
+    def test_stopped_image_binds_review_scope_counts_and_all_pins_before_publication(self):
+        from scripts.inventory_stop import retain
+        from scripts.release import check_document
+        args = self.stopped_image()
+        for update in (dict(signer=self.sender), dict(signer=self.auditor), dict(prefix='a'*64),
+                       dict(checkpoint='0'*64), dict(image_sha256='0'*64), dict(witness_tip='0'*64),
+                       dict(stopped_after=True), dict(stopped_after=1), dict(tenant='summit'),
+                       dict(report=dict(args['report'],resume_authorized=True))):
+            with self.subTest(fields=list(update)), self.assertRaises(ValueError):
+                retain(**(args | update))
+            self.assertFalse(args['path'].exists())
+        retain(**args)
+        with self.assertRaises(FileExistsError):
+            retain(**args)
+        with self.assertRaises(ValueError):
+            check_document([json.loads(args['path'].read_bytes())])
+
+    def test_stopped_image_requires_external_trust_and_original_files(self):
+        from scripts.inventory_stop import review
+        inputs, args = self.retained_stop()
+        for update in (dict(public=self.sender.public_key().public_bytes_raw()),
+                       dict(tenant='summit'), dict(expected=digest('other')),
+                       dict(cfg=dict(self.cfg, issuer='changed'))):
+            with self.subTest(fields=list(update)), self.assertRaises((InvalidSignature, ValueError)):
+                review(**(args | update))
+        path = inputs['paths'][0]/'2.batch'
+        swap = path.with_suffix('.copy')
+        swap.write_bytes(path.read_bytes())
+        swap.chmod(0o600)
+        swap.replace(path)
+        with self.assertRaises(ValueError):
+            review(**args)
+
+    def test_stopped_image_rechecks_after_ledger_comparison(self):
+        from scripts import inventory_stop, inventory_review
+        inputs, args = self.retained_stop()
+        original = inventory_review.review
+
+        def replace(*a, **kw):
+            report = original(*a, **kw)
+            path = inputs['paths'][1]/'1.witness'
+            swap = path.with_suffix('.copy')
+            swap.write_bytes(path.read_bytes())
+            swap.chmod(0o600)
+            swap.replace(path)
+            return report
+
+        with patch.object(inventory_review, 'review', side_effect=replace) as check:
+            with self.assertRaises(ValueError):
+                inventory_stop.review(**args)
+            check.assert_called_once()
+
+    def test_stopped_image_rejects_resigned_wrong_result_and_duplicate_keys(self):
+        from scripts import inventory_stop
+        from scripts.anchor import save
+        from scripts.queue_custody import sign
+        inputs, args = self.retained_stop()
+        path = args['path']
+        body = json.loads(path.read_bytes())['body']
+        for change in (dict(result=digest({})), dict(confirmed=2.0),
+                       dict(purpose='other'), dict(witness=body['producer'])):
+            other = path.parent/next(iter(change))
+            pin = save(other, sign(inputs['signer'], body | change))
+            with self.subTest(fields=list(change)), self.assertRaises(ValueError):
+                inventory_stop.review(**(args | dict(path=other, expected=pin)))
+        raw = path.read_bytes().replace(b'"confirmed":2', b'"confirmed":2,"confirmed":2')
+        self.assertNotEqual(path.read_bytes(), raw)
+        path.write_bytes(raw)
+        with self.assertRaises(ValueError):
+            inventory_stop.review(**args)
 
     def test_partial_intent_distinguishes_commit_from_receipt(self):
         from scripts.inventory_review import review

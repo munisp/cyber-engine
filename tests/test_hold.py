@@ -1340,6 +1340,14 @@ class PreflightTests(unittest.TestCase):
                     changes.append((path+[field],value))
             self.assert_evidence_rejected(name, changes)
 
+    def test_stopped_review_requires_independent_process_and_no_resume(self):
+        self.assert_evidence_rejected('stream', [
+            ([section, 'tenants', tenant, 'after_exit', field], bad)
+            for section in ('interrupted_senders','partial_senders')
+            for tenant in ('harbor','summit')
+            for field, bad in [('reviewer_exit',0),('review_exit',0),('rejected',['pin','peer']),
+                               ('promoted',True),('resume_authorized',True),('matched_receipts',True)]])
+
     def test_resealed_interruption_requires_original_sender_files(self):
         self.assert_evidence_rejected('stream', [
             ([section, 'tenants', tenant, 'handoff', field], bad)

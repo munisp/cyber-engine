@@ -276,7 +276,10 @@ def check_stream(report):
                         unchanged_head=True, unchanged_health=True)
         archive = dict(archive_preserved=True, empty_target_preserved=True, invalid_ledger_hidden=True,
                        restored_events=1, promoted=False)
-        interruptions[tenant] = dict(handoff=dict(copy_exit=75,copy_unchanged=True,prefix_matched=True),
+        interruptions[tenant] = dict(after_exit=dict(reviewer_exit=76, review_exit=3,
+                                      rejected=['peer','pin','image'], promoted=False,
+                                      resume_authorized=False, matched_receipts=1),
+                                      handoff=dict(copy_exit=75,copy_unchanged=True,prefix_matched=True),
                                       archive=archive, key_rollback=rollback, sender_exit=code, review=review, prefix_review=prefix, replay_blocked=True, revoked_status=401,
                                       first_exit=72, recovered_prefix=1, position_handoff=False,
                                       capture_floor_before_restart=2, triple_loss_rejected=True,

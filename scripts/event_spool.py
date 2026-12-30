@@ -233,6 +233,35 @@ def revision(path):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def directory_ids(directories):
+    result = []
+    for directory in directories:
+        meta = directory.lstat()
+        require(stat.S_ISDIR(meta.st_mode) and not meta.st_mode & 0o077
+                and meta.st_uid == os.geteuid())
+        result.append((meta.st_dev, meta.st_ino))
+    return result
+
+
+def prefix_revisions(manifest, directories, n, floor):
+    folder, journal_dir, pin_dir, capture_dir = directories
+    # Avoid constructing thousands of temporary Path objects on each pass.
+    # Every call still obtains fresh no-follow metadata for every file.
+    data, captures, pins, journal = map(str, (folder, capture_dir, pin_dir, journal_dir))
+    paths = [manifest, folder/'manifest.pin', capture_dir/'manifest.pin']
+    for i in range(floor):
+        paths.extend((f'{data}/{i}.batch', f'{captures}/{i}.pin', f'{pins}/{i}.seal'))
+    for i in range(n):
+        paths.extend((f'{data}/{i}.claim', f'{data}/{i}.tag'))
+    for i in range(2*n+1):
+        paths.extend((f'{journal}/{i}.witness', f'{pins}/{i}.pin'))
+    return tuple(revision(path) for path in paths)
+
+
+def prefix_digest(boundary):
+    return digest(['cyber-engine/stopped-prefix/v1', boundary])
+
+
 class WitnessedOutbox:
     """One sender, separate trusted pin directory and externally retained signing key.
 
@@ -271,13 +300,7 @@ class WitnessedOutbox:
         require(self.identities == self._identities())
 
     def _identities(self):
-        result = []
-        for directory in self.directories:
-            meta = directory.lstat()
-            require(stat.S_ISDIR(meta.st_mode) and not meta.st_mode & 0o077
-                    and meta.st_uid == os.geteuid())
-            result.append((meta.st_dev, meta.st_ino))
-        return result
+        return directory_ids(self.directories)
 
     def _body(self, phase, position):
         body = dict(purpose=WITNESS, manifest=self.pin, previous=self.tip,
@@ -415,16 +438,6 @@ class WitnessedOutbox:
         require(self.box.position == self.position and self.sequence == 2*n+1)
         require(n <= self.capture_floor <= len(self.box.entries))
         folder = self.box.folder
-        # Avoid constructing thousands of temporary Path objects on each pass.
-        # Every call still obtains fresh no-follow metadata for every file.
-        data, captures, pins, journal = map(str, (folder, self.captures, self.pins, self.journal))
-        paths = [self.manifest, folder/'manifest.pin', self.captures/'manifest.pin']
-        for i in range(self.capture_floor):
-            paths.extend((f'{data}/{i}.batch', f'{captures}/{i}.pin', f'{pins}/{i}.seal'))
-        for i in range(n):
-            paths.extend((f'{data}/{i}.claim', f'{data}/{i}.tag'))
-        for i in range(self.sequence):
-            paths.extend((f'{journal}/{i}.witness', f'{pins}/{i}.pin'))
         # Do not fingerprint directory timestamps. An independent capture
         # legitimately adds batches, pins and signatures during this interval.
         require({p.name for p in self.journal.iterdir()} ==
@@ -435,7 +448,7 @@ class WitnessedOutbox:
         require({p.name for p in self.pins.iterdir()} - seals ==
                 {f'{i}.pin' for i in range(self.sequence)})
 
-        files = tuple(revision(path) for path in paths)
+        files = prefix_revisions(self.manifest, self.directories, n, self.capture_floor)
         require(self.identities == self._identities())
         return self.tenant, self.pin, self.tip, self.position, self.capture_floor, self.identities, files
 
@@ -472,7 +485,7 @@ class WitnessedOutbox:
             # This handoff requires exclusive capture access. Refuse an extra
             # unsigned suffix as well as a missing file before any refill.
             self._capture_inventory(self.capture_floor)
-        return digest(['cyber-engine/stopped-prefix/v1', boundary])
+        return prefix_digest(boundary)
 
     def check_prefix(self, expected, *, stopped):
         if self.prefix_pin(stopped=stopped) != expected:

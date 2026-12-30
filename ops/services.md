@@ -573,7 +573,7 @@ drills check the original prefix before reserving the next batch. A copy
 with identical contents has different local file identities. The copy
 trial requires exit 75 and no file changes. The digest stays private.
 
-This comparison requires a surviving supervisor and a stable filesystem.
+The delivery comparison requires a surviving supervisor and a stable filesystem.
 It cannot approve delivery, resolve an outstanding intent or make the
 file checks and the next write atomic. Preserve changed stores for review.
 A deliberate relocation needs a separate recovery decision.
@@ -582,6 +582,49 @@ Saved batches use strict JSON schema decoding and a full comparison against
 the canonical envelope reconstructed with the expected manifest and index.
 The signature, capture digest, asset scope and request digest checks remain
 mandatory on witnessed replay. Duplicate fields do not round-trip.
+
+#### Rechecking a stopped sender after the signing process exits
+
+Use this verification-only path for a stopped, partly captured synthetic
+inventory with at least one acknowledged batch, a signed capture count
+below the planned total and no unresolved intent. It requires the original
+sender directories on the same filesystem. Keep an open intent under the
+separate interrupted-delivery review. Never infer a retry from this check.
+
+Before releasing the stopped files, retain the original manifest digest,
+receipt tip, confirmed count, sender prefix digest, version 1 audit
+checkpoint and its digest, encrypted snapshot digest and offline report.
+Use `scripts.inventory_stop.retain` with these inputs and a fourth signing
+key separate from the producer, witness and audit signers. It checks
+the signed history and snapshot in quarantine before writing a private
+receipt once. Keep the returned digest and the trusted raw public key
+separately from the receipt. Never derive either trust input from the
+copy awaiting review.
+
+In a fresh process use the original isolated policy and only the tenant
+audit and backup keys in a separate private configuration directory.
+The verifier needs no sender signing keys, original database or running
+service. The trusted public key and expected digest must identify the
+specific review being checked.
+
+```sh
+python -m scripts.inventory_stop "$CONFIG" harbor "$MANIFEST" "$OUTBOX" "$JOURNAL" \
+  "$PINS" "$CAPTURES" "$SNAPSHOT" "$RECEIPT" "$REVIEW_PUBLIC" --expected "$EXPECTED"
+```
+
+Exit 3 with aggregate counts means the evidence matched and review is
+still required. Exit 2 blocks the comparison. Preserve both histories.
+Neither exit approves a refill, delivery, promotion or enrollment.
+The receipt records one historical cut and cannot establish freshness
+after later writes, host loss or loss of the independently held digest.
+
+In both interruption drills the signing subprocess exits with code 76
+after sending its public key and receipt digest to the lab parent.
+A new interpreter checks the stopped history. It must reject the peer
+tenant, a changed digest and a different valid encryption of the same
+ledger. The lab parent remains alive, controls the trust inputs and
+destroys the private copies afterwards. Independent custody and sender
+resumption after supervisor loss remain open.
 
 #### Live receipt checks on 29 December 2026
 

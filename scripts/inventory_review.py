@@ -1,5 +1,6 @@
 """Offline, verification-only reconciliation of stopped inventory senders."""
 import argparse
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -180,6 +181,17 @@ def review_image(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witne
     # position. Also keep the reviewer separate from both sender-side keys.
     reviewer = cfg['checkpoint_reviewers'][tenant]['reviewer']
     require(reviewer not in (sender[1].public_bytes_raw().hex(), witness.public_bytes_raw().hex()))
+    with recovered_ledger(cfg, tenant, receipt, image, image_sha256) as (isolated, status):
+        result = review(isolated, tenant, sender, receipt, auditor, checkpoint, paths,
+                        witness, captures=captures, final_tip=final_tip)
+        return dict(result, image_verified=True, reviewer_signed=True, promoted=False,
+                    pending_operations=status['pending_reconciliation'])
+
+
+@contextmanager
+def recovered_ledger(cfg, tenant, receipt, image, image_sha256):
+    """Open a pinned image in quarantine for the duration of an offline comparison."""
+    require(cfg['mode'] == 'isolated' and tenant in ('harbor', 'summit'))
     raw = read_file(image, MAX_ARCHIVE)
     require(sha256(raw).hexdigest() == image_sha256)
     with tempfile.TemporaryDirectory() as scratch:
@@ -196,10 +208,7 @@ def review_image(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witne
         status = recover(isolated, tenant, sealed, receipt['body']['head'], target)
         require(status['policy_matches'])
         (target / 'recovered.db').rename(folder / 'state.db')
-        result = review(isolated, tenant, sender, receipt, auditor, checkpoint, paths,
-                        witness, captures=captures, final_tip=final_tip)
-        return dict(result, image_verified=True, reviewer_signed=True, promoted=False,
-                    pending_operations=status['pending_reconciliation'])
+        yield isolated, status
 
 
 def main():

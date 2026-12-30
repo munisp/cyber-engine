@@ -475,7 +475,86 @@ def check_archive(cfg, tenant, head):
                 restored_events=result['event'], promoted=False)
 
 
-def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned):
+def issue_stopped_review(pipe, settings, tenant, manifest_path, producer, manifest_pin,
+                         paths, captures, witness, point, auditor, tip, archive, image_pin,
+                         prefix, report, output):
+    """Disposable reviewer. Exit immediately after sending the two trust inputs."""
+    from scripts.inventory_stop import retain
+    signer = Ed25519PrivateKey.generate()
+    public = Ed25519PublicKey.from_public_bytes
+    pin = retain(output, signer, cfg=load(settings), tenant=tenant,
+                 sender=(manifest_path, public(producer), manifest_pin), paths=paths,
+                 captures=captures, witness=public(witness), receipt=point,
+                 auditor=public(auditor), checkpoint=digest(point), stopped_after=1,
+                 witness_tip=tip, image=archive, image_sha256=image_pin,
+                 prefix=prefix, report=report)
+    pipe.send_bytes(signer.public_key().public_bytes_raw() + bytes.fromhex(pin))
+    os._exit(76)
+
+
+def review_after_exit(cfg, tenant, sender, paths, witness, captures, point, auditor,
+                      tip, archive, prefix, report):
+    import multiprocessing
+    from cyberengine.stage import write_private
+    from cyberengine.store import key, MAX_ARCHIVE
+
+    root = archive.parent/'offline'
+    folder = root/tenant
+    folder.mkdir(mode=0o700, parents=True)
+    settings = root/'settings'
+    policy = dict(mode='isolated', issuer=cfg['issuer'], tenants={tenant:cfg['tenants'][tenant]})
+    write_private(settings, canonical(policy).encode())
+    for name in ('backup', 'audit'):
+        write_private(folder/(name+'.key'), key(cfg, tenant, name))
+    output = root/'stopped'
+    image_pin = sha256(read_file(archive, MAX_ARCHIVE)).hexdigest()
+    ctx = multiprocessing.get_context('spawn')
+    reader, writer = ctx.Pipe(duplex=False)
+    with reader, writer:
+        child = ctx.Process(target=issue_stopped_review, args=(
+            writer, settings, tenant, sender[0], sender[1].public_bytes_raw(), sender[2],
+            paths, captures, witness.public_bytes_raw(), point, auditor.public_bytes_raw(),
+            tip, archive, image_pin, prefix, report, output))
+        child.start()
+        try:
+            writer.close()
+            child.join(30)
+            require(child.exitcode == 76 and reader.poll(), 'unconfirmed review publication')
+            trust = reader.recv_bytes(64)
+            require(len(trust) == 64, 'missing trust inputs')
+        finally:
+            if child.is_alive():
+                child.kill()
+                child.join()
+            child.close()
+    write_private(root/'public', trust[:32])
+    expected = trust[32:].hex()
+
+    def run(scope=tenant, pin=expected, image=archive):
+        return subprocess.run([sys.executable, '-m', 'scripts.inventory_stop', settings,
+            scope, sender[0], *paths, captures, image, output, root/'public',
+            '--expected', pin], capture_output=True, timeout=30)
+
+    other = root/'other'
+    require(snapshot(cfg, tenant, other) == point['body']['head']
+            and sha256(read_file(other, MAX_ARCHIVE)).hexdigest() != image_pin, 'second snapshot')
+    peer = next(t for t in TENANTS if t != tenant)
+    blocked = []
+    for name, options in [('peer', dict(scope=peer)), ('pin', dict(pin='0'*64)),
+                          ('image', dict(image=other))]:
+        rejected = run(**options)
+        require(rejected.returncode == 2 and not rejected.stdout and
+                rejected.stderr.startswith(b'Review blocked.'), 'unconfirmed refusal')
+        blocked.append(name)
+    result = run()
+    require(result.returncode == 3 and not (folder/'state.db').exists()
+            and canonical(json.loads(result.stdout, object_pairs_hook=unique_keys)) == canonical(report),
+            'review changed after reviewer exit')
+    return dict(reviewer_exit=76, review_exit=3, rejected=blocked, promoted=False,
+                resume_authorized=False, matched_receipts=report['matched_receipts'])
+
+
+def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned, prefix):
     """Verify the stopped sender against a quarantined copy before any refill."""
     from cyberengine.stage import write_private
     from cyberengine.store import key
@@ -497,8 +576,10 @@ def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned):
                                   stopped_after=1, witness_tip=tip)
         require(report['captured_without_receipt'] == 1 and report['unverified_batches'] == planned-2
                 and report['review_required'] and not report['resume_authorized'], 'wrong prefix review')
+        after_exit = review_after_exit(cfg, tenant, sender, paths, witness, captures,
+                                       point, auditor.public_key(), tip, archive, prefix, report)
         isolated = dict(cfg, _root=root)
-        return report, check_key_rollback(isolated, tenant, head), check_archive(isolated, tenant, head)
+        return report, check_key_rollback(isolated, tenant, head), check_archive(isolated, tenant, head), after_exit
 
 
 def interruption_drill(lab, *, partial=False):
@@ -512,6 +593,7 @@ def interruption_drill(lab, *, partial=False):
     floors = {}
     prefixes = {}
     handoffs = {}
+    after_exit = {}
     rollbacks = {}
     archives = {}
     planned = 4 if partial else 3
@@ -564,8 +646,8 @@ def interruption_drill(lab, *, partial=False):
                 saved = {path: identity(path) for path in stored | retained | seals}
                 stopped_box = WitnessedOutbox(*paths,cfg,tenant,sender,witness,captures=captures)
                 reviewed = stopped_box.prefix_pin(stopped=True)
-                prefixes[tenant], rollbacks[tenant], archives[tenant] = review_saved_prefix(
-                    cfg, tenant, sender, paths, witness.public_key(), captures, planned)
+                prefixes[tenant], rollbacks[tenant], archives[tenant], after_exit[tenant] = review_saved_prefix(
+                    cfg, tenant, sender, paths, witness.public_key(), captures, planned, reviewed)
                 stopped_box.check_prefix(reviewed, stopped=True)
                 # Exercise loss on a stopped copy without touching the original evidence.
                 with tempfile.TemporaryDirectory() as scratch:
@@ -643,7 +725,7 @@ def interruption_drill(lab, *, partial=False):
                     'ambiguous partial capture was miscounted')
         require(review['committed_batches'] == stages[tenant][2] and
                 review['resume_authorized'] is False, 'unexpected interruption status')
-        outcomes[tenant] = dict(handoff=handoffs[tenant], archive=archives[tenant], key_rollback=rollbacks[tenant], sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
+        outcomes[tenant] = dict(after_exit=after_exit[tenant], handoff=handoffs[tenant], archive=archives[tenant], key_rollback=rollbacks[tenant], sender_exit=code, review=review, prefix_review=prefixes[tenant], replay_blocked=True,
                                 first_exit=72, recovered_prefix=1, position_handoff=False,
                                 preserved_captures=preserved[tenant], paired_loss_rejected=True,
                                 capture_floor_before_restart=floors[tenant], triple_loss_rejected=True,
