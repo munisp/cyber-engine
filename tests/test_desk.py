@@ -288,3 +288,60 @@ class Desk(unittest.TestCase):
             self.call("decision", action)
         with self.assertRaises(HTTPException):
             self.call("release-review", {})
+
+    def test_provisional_desk_receipt_respects_plan_and_session_deadlines(self):
+        from unittest.mock import patch
+        from assurance import service
+        from cyberengine.store import txn, verify
+        end = now()+90
+        data = dict(bindings=[dict(control='access-policy', asset='app')],
+                    interval_seconds=60, expires=end)
+        session = self.actor()
+        with txn(self.cfg, 'harbor', False) as db:
+            before = verify(db, self.cfg, 'harbor')
+        write = service.audit
+        for deadline, code in [(end, 409), (session['exp'], 403)]:
+            with self.subTest(code=code), patch.object(service, 'now', return_value=now()) as clock:
+                def delay(*args):
+                    tag = write(*args)
+                    clock.return_value = deadline
+                    return tag
+                with patch.object(service, 'audit', side_effect=delay), self.assertRaises(HTTPException) as error:
+                    service.dispatch(self.cfg, session, 'harbor', 'assessment-plan', data)
+                self.assertEqual(error.exception.status_code, code)
+            with txn(self.cfg, 'harbor', False) as db:
+                self.assertEqual(verify(db, self.cfg, 'harbor'), before)
+                self.assertEqual(db.execute('SELECT count(*) FROM plan').fetchone()[0], 0)
+        self.assertEqual(self.call('assessment-plan', data)['pairs'], 1)
+
+    def test_desk_verification_requires_current_pass_after_audit(self):
+        from unittest.mock import patch
+        from assurance import service
+        from cyberengine.store import txn, verify
+        plan = self.enroll()
+        self.act(plan, 'run')
+        gap, = cycle(self.cfg, 'harbor')
+        job = dict(enrollment=plan, case=gap['incident'], evidence=gap['evidence'], action='ack')
+        self.call('work', job, 'analyst')
+        self.request('identity', 'assessment-report', dict(
+            enrollment=plan, control='access-policy', asset='app', result='pass', observed_at=now()))
+        self.act(plan, 'run')
+        proof, = cycle(self.cfg, 'harbor')
+        job.update(evidence=proof['evidence'], action='verify')
+        due = self.request('analyst', 'assessment-status')['due']
+        with txn(self.cfg, 'harbor', False) as db:
+            before = verify(db, self.cfg, 'harbor')
+        write = service.audit
+        with patch.object(service, 'now', return_value=now()) as clock:
+            def delay(*args):
+                tag = write(*args)
+                clock.return_value = due+1
+                return tag
+            with patch.object(service, 'audit', side_effect=delay) as hook, self.assertRaises(HTTPException) as error:
+                self.call('work', job, 'reviewer')
+            hook.assert_called_once()
+            self.assertEqual(error.exception.status_code, 409)
+        with txn(self.cfg, 'harbor', False) as db:
+            self.assertEqual(verify(db, self.cfg, 'harbor'), before)
+        self.assertEqual(self.call('work', job, 'reviewer')['state'], 'verified')
+        self.assertEqual(self.call('work', job | dict(action='close'))['state'], 'closed')

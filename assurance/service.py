@@ -150,8 +150,8 @@ def dispatch(cfg, session, t, op, data):
     check(t in session["seats"] and type(data) is dict, 403)
     seat = session["seats"][t]
     who, role = seat["identity"], seat["role"]
-    scope = cfg["tenants"][t]
     with txn(cfg, t) as db:
+        scope = cfg["tenants"][t]
         stamp = now()
         check(session["exp"] > stamp and api.release_review.active(scope, who, role, stamp), 403)
         verify(db, cfg, t)
@@ -226,4 +226,18 @@ def dispatch(cfg, session, t, op, data):
             )
         check(session["exp"] > now(), 403)
         tag = audit(db, cfg, t, who, "desk." + op, digest([data, result]))
+        finished = now()
+        scope = cfg.get("tenants", {}).get(t)
+        check(scope is not None and cfg.get("mode") == "isolated"
+              and session["exp"] > finished
+              and api.release_review.active(scope, who, role, finished), 403)
+        check(finished >= stamp, 409)
+        if op in ("assessment-plan", "assessment-command"):
+            assessment.confirm_publication(db, scope, op, x, finished)
+        elif op in ("work", "scenario"):
+            plan = assessment.current(db)
+            check(plan and plan["state"] == "active" and plan["id"] == data["enrollment"]
+                  and not assessment.invalid(plan, scope, finished), 409)
+            if op == "work":
+                assessment.confirm_publication(db, scope, "decision", decision, finished)
         return dict(tenant=t, data=result, audit_tag=tag)

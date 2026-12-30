@@ -1095,3 +1095,104 @@ class ScanSuite(unittest.TestCase):
                        dict(report_ref=digest('prior')),dict(evidence=None)]:
             with self.subTest(change=change),self.assertRaises(RuntimeError):
                 check_gap(gap|change,corrected)
+
+    def audit_position(self):
+        with txn(self.cfg, 'harbor', False) as db:
+            return verify(db, self.cfg, 'harbor')
+
+    def late_generation(self, start, end):
+        from cyberengine import assessment
+        from fastapi import HTTPException
+        write = assessment.record_plans
+        clock = start
+        before = self.audit_position()
+
+        def delay(*args):
+            nonlocal clock
+            write(*args)
+            clock = end
+
+        with patch.object(assessment, 'record_plans', side_effect=delay) as hook:
+            with self.assertRaises(HTTPException) as rejected:
+                cycle(self.cfg, 'harbor', lambda: clock)
+            self.assertEqual(rejected.exception.status_code, 409)
+            hook.assert_called_once()
+        self.assertEqual(self.audit_position(), before)
+        self.assertEqual(self.request('analyst', 'assessment-history'), [])
+        self.assertEqual(self.cases(), [])
+        return cycle(self.cfg, 'harbor', lambda: end)
+
+    def test_aging_queued_failure_retries_as_stale_before_newer_pass(self):
+        plan = self.enroll()
+        seen = now() - 890
+        self.report(plan, 'fail', seen)
+        self.report(plan, 'pass', seen + 100)
+        self.act(plan, 'run')
+        item, = self.late_generation(seen + 900, seen + 901)
+        self.assertEqual((item['result'], item['reason'], item['observed_at']),
+                         ('unknown', 'stale', seen))
+        self.assertIn('report_ref', item)
+        self.assertEqual(self.status()['pending_bindings'], 1)
+        newer, = cycle(self.cfg, 'harbor', lambda: seen + 903)
+        self.assertEqual((newer['result'], newer['observed_at']), ('pass', seen + 100))
+        self.assertEqual(newer['incident'], item['incident'])
+        self.assertEqual(self.status()['generation'], 2)
+
+    def test_pass_at_exact_freshness_limit_and_stale_next_tick(self):
+        plan = self.enroll()
+        seen = now() - 890
+        self.report(plan, 'pass', seen)
+        self.act(plan, 'run')
+        self.assertEqual(cycle(self.cfg, 'harbor', lambda: seen+900)[0]['result'], 'pass')
+        self.act(plan, 'run')
+        item, = cycle(self.cfg, 'harbor', lambda: seen+901)
+        self.assertEqual((item['result'], item['reason']), ('unknown', 'stale'))
+
+    def test_heartbeat_expiry_rolls_back_all_bindings_and_case_effects(self):
+        plan = self.enroll([('access-policy', 'app'), ('network-reporting', 'app')])
+        self.report(plan)
+        seen = now() - 590
+        self.emit(base.ev('flow_ok', at=seen, peer='db'))
+        self.act(plan, 'run')
+        failed, signal = self.late_generation(seen + 600, seen + 601)
+        self.assertEqual(failed['result'], 'fail')
+        self.assertEqual((signal['result'], signal['reason']), ('unknown', 'stale'))
+        self.assertNotIn('signal_ref', signal)
+        self.assertEqual(len(self.cases()), 2)
+
+    def test_future_heartbeat_is_bound_only_after_eligibility(self):
+        plan = self.enroll([('network-reporting','app')])
+        seen = now()+12
+        self.emit(base.ev('flow_ok', at=seen, peer='db'))
+        self.act(plan, 'run')
+        item, = self.late_generation(seen-1, seen)
+        self.assertEqual((item['result'], item['observed_at']), ('pass', seen))
+        self.assertIn('signal_ref', item)
+        self.assertEqual(self.cases(), [])
+
+    def test_maintenance_end_during_receipt_retries_pending_failure(self):
+        plan = self.enroll()
+        self.report(plan)
+        end = now()+30
+        self.request('admin', 'maintenance', dict(source='identity', expires=end))
+        self.act(plan, 'run')
+        item, = self.late_generation(end-1, end)
+        self.assertEqual((item['result'], item['reason']), ('fail', 'reported'))
+        self.assertEqual(self.status()['generation'], 1)
+
+    def test_owner_close_rolls_back_when_review_becomes_overdue_during_audit(self):
+        from cyberengine import api
+        _, _, proof, decide = self.verified_report()
+        due = self.status()['due']
+        before = self.audit_position()
+        write = api.audit
+        with patch.object(api, 'now', return_value=now()) as clock:
+            def delay(*args):
+                tag = write(*args)
+                clock.return_value = due+1
+                return tag
+            with patch.object(api, 'audit', side_effect=delay):
+                decide('owner', 'close', proof, 409)
+        self.assertEqual(self.audit_position(), before)
+        self.assertEqual(self.cases()[0]['state'], 'verified')
+        self.assertEqual(decide('owner', 'close', proof)['state'], 'closed')

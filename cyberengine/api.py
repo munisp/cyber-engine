@@ -358,7 +358,8 @@ def create(path, *, checkpoints=None):
                 raise HTTPException(422, 'invalid record') from None
         with txn(cfg,t) as db:
             scope = cfg['tenants'][t]
-            recheck_authority(scope,who,role,source,token,now())
+            started = now()
+            recheck_authority(scope,who,role,source,token,started)
             data = handle(db, cfg, t, who, role, source, token, op, x, params)
             ref = digest([params, x.model_dump() if x else None, data])
             tag = audit(db, cfg, t, who, op, ref)
@@ -367,13 +368,13 @@ def create(path, *, checkpoints=None):
             # Refuse the entire transaction, including the provisional receipt,
             # when authority lapses during verification, projection or recording.
             stamp = now()
+            scope = cfg.get('tenants', {}).get(t)
+            check(scope is not None and cfg.get('mode') == 'isolated',403)
             recheck_authority(scope,who,role,source,token,stamp)
+            check(stamp >= started,409)
             if op=='assessment-grant':
                 check(data['expires'] > stamp,403)
-            if op in ('assessment-report','assessment-plan') or (
-                    op=='assessment-command' and x.command!='revoke'):
-                plan = scans.current(db)
-                check(plan and not scans.invalid(plan,scope,stamp),409)
+            scans.confirm_publication(db, scope, op, x, stamp)
         envelope = {'tenant': t, 'data': data, 'audit_tag': tag}
         if nonce is not None:
             return JSONResponse(envelope,headers={rb.RESPONSE:rb.binding(t,op,nonce,ref,tag)})

@@ -29,6 +29,7 @@ test_unknown_without_trace_never_releases_counts (tests.test_agents.AgentChecks.
 test_withdrawal_and_reenrollment (tests.test_agents.AgentChecks.test_withdrawal_and_reenrollment) ... ok
 test_complete_inventory_binds_schema_description_and_artifact (tests.test_agents.AgentMaterial.test_complete_inventory_binds_schema_description_and_artifact) ... ok
 test_partial_error_duplicate_or_malformed_inventories_stop_projection (tests.test_agents.AgentMaterial.test_partial_error_duplicate_or_malformed_inventories_stop_projection) ... ok
+test_aging_queued_failure_retries_as_stale_before_newer_pass (tests.test_assessment.ScanSuite.test_aging_queued_failure_retries_as_stale_before_newer_pass) ... ok
 test_all_passive_controls_withhold_tied_replacements (tests.test_assessment.ScanSuite.test_all_passive_controls_withhold_tied_replacements) ... ok
 test_audit_rejects_edited_history (tests.test_assessment.ScanSuite.test_audit_rejects_edited_history) ... ok
 test_backlog_and_read_only_views_cannot_authorize_old_closure (tests.test_assessment.ScanSuite.test_backlog_and_read_only_views_cannot_authorize_old_closure) ... ok
@@ -43,10 +44,13 @@ test_edited_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_
 test_equal_time_signal_invalidates_pass_before_reassessment (tests.test_assessment.ScanSuite.test_equal_time_signal_invalidates_pass_before_reassessment) ... ok
 test_failure_then_gap_then_correction (tests.test_assessment.ScanSuite.test_failure_then_gap_then_correction) ... ok
 test_four_export_profiles_replace_passes_without_crossing_tenants (tests.test_assessment.ScanSuite.test_four_export_profiles_replace_passes_without_crossing_tenants) ... ok
+test_future_heartbeat_is_bound_only_after_eligibility (tests.test_assessment.ScanSuite.test_future_heartbeat_is_bound_only_after_eligibility) ... ok
 test_grants_stop_before_file_access (tests.test_assessment.ScanSuite.test_grants_stop_before_file_access) ... ok
+test_heartbeat_expiry_rolls_back_all_bindings_and_case_effects (tests.test_assessment.ScanSuite.test_heartbeat_expiry_rolls_back_all_bindings_and_case_effects) ... ok
 test_incomplete_never_passes (tests.test_assessment.ScanSuite.test_incomplete_never_passes) ... ok
 test_interrupted_cursor_and_maintenance_preserve_unread_failures (tests.test_assessment.ScanSuite.test_interrupted_cursor_and_maintenance_preserve_unread_failures) ... ok
 test_maintenance_and_staleness_withhold_signal_reference (tests.test_assessment.ScanSuite.test_maintenance_and_staleness_withhold_signal_reference) ... ok
+test_maintenance_end_during_receipt_retries_pending_failure (tests.test_assessment.ScanSuite.test_maintenance_end_during_receipt_retries_pending_failure) ... ok
 test_maintenance_keeps_cursor_and_requires_completed_reassessment (tests.test_assessment.ScanSuite.test_maintenance_keeps_cursor_and_requires_completed_reassessment) ... ok
 test_maintenance_suppression (tests.test_assessment.ScanSuite.test_maintenance_suppression) ... ok
 test_metrics_content_negotiation (tests.test_assessment.ScanSuite.test_metrics_content_negotiation) ... ok
@@ -59,6 +63,8 @@ test_offline_replay_does_not_consume_during_maintenance (tests.test_assessment.S
 test_offline_replay_pins_binding_and_preserves_revoked_backlog (tests.test_assessment.ScanSuite.test_offline_replay_pins_binding_and_preserves_revoked_backlog) ... ok
 test_offline_replay_requires_original_policy_and_report_control (tests.test_assessment.ScanSuite.test_offline_replay_requires_original_policy_and_report_control) ... ok
 test_overdue_generation_cannot_clear_verified_case_by_requesting_a_run (tests.test_assessment.ScanSuite.test_overdue_generation_cannot_clear_verified_case_by_requesting_a_run) ... ok
+test_owner_close_rolls_back_when_review_becomes_overdue_during_audit (tests.test_assessment.ScanSuite.test_owner_close_rolls_back_when_review_becomes_overdue_during_audit) ... ok
+test_pass_at_exact_freshness_limit_and_stale_next_tick (tests.test_assessment.ScanSuite.test_pass_at_exact_freshness_limit_and_stale_next_tick) ... ok
 test_pass_requires_verifier_and_owner (tests.test_assessment.ScanSuite.test_pass_requires_verifier_and_owner) ... ok
 test_passive_replay_rejects_completed_report_binding (tests.test_assessment.ScanSuite.test_passive_replay_rejects_completed_report_binding) ... ok
 test_passive_replay_requires_complete_retention (tests.test_assessment.ScanSuite.test_passive_replay_requires_complete_retention) ... ok
@@ -150,8 +156,10 @@ test_startup_diagnostic_reports_only_fixed_child_labels_and_statuses (tests.test
 test_unavailable_index_does_not_prove_exclusion (tests.test_cti_search.SearchTests.test_unavailable_index_does_not_prove_exclusion) ... ok
 test_withdrawal_requires_explicit_denials_and_closing_authorization (tests.test_cti_search.SearchTests.test_withdrawal_requires_explicit_denials_and_closing_authorization) ... ok
 test_bad_case_and_impersonation (tests.test_desk.Desk.test_bad_case_and_impersonation) ... ok
+test_desk_verification_requires_current_pass_after_audit (tests.test_desk.Desk.test_desk_verification_requires_current_pass_after_audit) ... ok
 test_grant_isolation_and_disabled (tests.test_desk.Desk.test_grant_isolation_and_disabled) ... ok
 test_origin_csrf_callback_and_no_default_login (tests.test_desk.Desk.test_origin_csrf_callback_and_no_default_login) ... ok
+test_provisional_desk_receipt_respects_plan_and_session_deadlines (tests.test_desk.Desk.test_provisional_desk_receipt_respects_plan_and_session_deadlines) ... ok
 test_reports_once_and_history_integrity (tests.test_desk.Desk.test_reports_once_and_history_integrity) ... ok
 test_scope_loss_and_scenario_replay (tests.test_desk.Desk.test_scope_loss_and_scenario_replay) ... ok
 test_oidc_pins_and_context (tests.test_desk.Identity.test_oidc_pins_and_context) ... ok
@@ -821,6 +829,8 @@ test_expiry_after_receipt_rolls_back_owner_approval (tests.test_request_deadline
 test_grant_ends_with_collector_token (tests.test_request_deadlines.Deadlines.test_grant_ends_with_collector_token) ... ok
 test_grant_ends_with_shorter_plan (tests.test_request_deadlines.Deadlines.test_grant_ends_with_shorter_plan) ... ok
 test_grant_ends_with_subject (tests.test_request_deadlines.Deadlines.test_grant_ends_with_subject) ... ok
+test_owner_withdrawal_in_place_cancels_grant_after_receipt (tests.test_request_deadlines.Deadlines.test_owner_withdrawal_in_place_cancels_grant_after_receipt) ... ok
+test_replaced_scope_cancels_provisional_grant_report_and_command (tests.test_request_deadlines.Deadlines.test_replaced_scope_cancels_provisional_grant_report_and_command) ... ok
 test_revocation_remains_available_for_expired_enrollment (tests.test_request_deadlines.Deadlines.test_revocation_remains_available_for_expired_enrollment) ... ok
 test_subject_expires_while_waiting_for_tenant_lock (tests.test_request_deadlines.Deadlines.test_subject_expires_while_waiting_for_tenant_lock) ... ok
 test_append_and_whole_chain_rollback (tests.test_resilience.Anchors.test_append_and_whole_chain_rollback) ... ok
@@ -1087,6 +1097,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1087 tests in 339.082s
+Ran 1097 tests in 355.901s
 
 OK

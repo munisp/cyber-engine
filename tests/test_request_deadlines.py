@@ -113,3 +113,35 @@ class Deadlines(TestCase):
         with patch('cyberengine.api.now',return_value=self.end):
             self.assertEqual(self.request('owner','assessment-command',
                 dict(command='revoke',enrollment=self.plan)),dict(state='revoked'))
+
+    def test_replaced_scope_cancels_provisional_grant_report_and_command(self):
+        self.enroll()
+        write = api.audit
+        for actor, op, body, code in (
+            ('identity', 'assessment-grant', None, 403),
+            ('identity', 'assessment-report', self.report, 409),
+            ('owner', 'assessment-command', dict(command='pause', enrollment=self.plan), 409),
+        ):
+            before = self.head()
+            def replace(*args):
+                tag = write(*args)
+                self.cfg['tenants']['harbor'] = dict(self.scope, assets={})
+                return tag
+            with self.subTest(op=op), patch.dict(self.cfg['tenants']), patch.object(
+                    api, 'audit', side_effect=replace):
+                self.request(actor, op, body, code)
+            self.assertEqual(self.head(), before)
+        self.assertTrue(self.request('identity', 'assessment-report', self.report)['accepted'])
+
+    def test_owner_withdrawal_in_place_cancels_grant_after_receipt(self):
+        self.enroll()
+        before = self.head()
+        write = api.audit
+        def withdraw(*args):
+            tag = write(*args)
+            self.scope['access'].pop('harbor-owner')
+            return tag
+        with patch.dict(self.scope['access']), patch.object(api, 'audit', side_effect=withdraw):
+            self.request('identity', 'assessment-grant', code=403)
+        self.assertEqual(self.head(), before)
+        self.assertEqual(self.request('identity', 'assessment-grant')['enrollment'], self.plan)

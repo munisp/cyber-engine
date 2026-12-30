@@ -256,6 +256,29 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
     item.update(incident=case,evidence=uid)
     return item
 
+def signal_deadline(db, item, at):
+    """First second the selected evidence can change under the tenant writer lock."""
+    rule = POLICIES[item['control']]
+    source = rule['source']
+    if item['reason'] == 'maintenance':
+        return db.execute('SELECT until FROM health WHERE source=?', (source,)).fetchone()[0]
+    seen = item['observed_at']
+    deadline = None
+    if seen is not None:
+        if seen > at:
+            deadline = seen
+        elif item['reason'] != 'stale':
+            deadline = seen + rule['max_age'] + 1
+    if rule['profile'] == 'heartbeat':
+        # Ingestion permits small positive clock skew. Even a missing or
+        # stale heartbeat can become eligible without a concurrent write.
+        next_at = db.execute("""SELECT min(at) FROM event
+            WHERE source=? AND asset=? AND at>?""", (source, item['asset'], at)).fetchone()[0]
+        if next_at is not None and (deadline is None or next_at < deadline):
+            deadline = next_at
+    return deadline
+
+
 def cycle(cfg, t, clock=now):
     """Exactly one transaction per due generation. A crash rolls back the claim and all effects."""
     if cfg.get('mode') != 'isolated':
@@ -284,7 +307,11 @@ def cycle(cfg, t, clock=now):
         run_id = digest([t,plan['id'],generation])
         results = [record(db,cfg,t,plan,run_id,asset,control,at)
                    for control,asset in targets(plan)]
-        check(clock() < plan['expires'],409)
+        # Bind the deadline to the actual selection. Re-reading the queue
+        # after INSERT would skip a provisionally consumed adverse report.
+        deadlines = [signal_deadline(db, item, at) for item in results]
+        boundary = min([plan['expires']] + [d for d in deadlines if d is not None])
+        check(clock() < boundary,409)
         db.execute('INSERT INTO assessment VALUES(?,?,?,?,?)',
                    (run_id,plan['id'],at,generation,canonical(results)))
         due=at+plan['cadence']
@@ -306,7 +333,7 @@ def cycle(cfg, t, clock=now):
         finished = clock()
         active_scope = cfg.get('tenants', {}).get(t)
         check(cfg.get('mode') == 'isolated' and active_scope is not None
-              and finished >= at and not invalid(plan, active_scope, finished), 409)
+              and at <= finished < boundary and not invalid(plan, active_scope, finished), 409)
         return results
 
 async def scheduler(cfg, status, stop):
@@ -406,6 +433,24 @@ def view(db, scope, at, worker):
             'expires':p['expires'],'due':p['due'] if state=='active' else None,
             'last_run':latest[0]['started'] if latest else None,'bindings':targets(p),
             'results':results,'pending_bindings':len(waiting),'pending_adverse':adverse}
+
+def confirm_publication(db, scope, op, request, stamp):
+    """Recheck provisional assessment receipts under the same writer lock."""
+    if op in ('assessment-grant', 'assessment-report', 'assessment-plan') or (
+            op == 'assessment-command' and request.command != 'revoke'):
+        plan = current(db)
+        check(plan and plan['started'] <= stamp and not invalid(plan, scope, stamp),
+              403 if op == 'assessment-grant' else 409)
+    elif op == 'decision' and request.action in ('verify', 'close'):
+        case = db.execute('SELECT title FROM incident WHERE id=?', (request.case,)).fetchone()
+        if case and case[0].startswith('Assessment / '):
+            # The first decision check binds the exact proof and reviewer.
+            # Cadence, freshness and eligible heartbeat can change during audit.
+            status = view(db, scope, stamp, None)
+            check(status['state'] == 'active' and any(
+                row['incident'] == request.case and row['evidence'] == request.evidence
+                and row['result'] == 'pass' for row in status['results']), 409)
+
 
 def exposition(status):
     # No tenant names, raw event labels, endpoint identifiers or evidence references.
