@@ -133,7 +133,7 @@ def replay_image(lab, binding, bundle, bundle_pin, cadence, grants, verdict):
         expected = dict(cadence=cadence, customer_acceptance='pending', release='held',
             provenance=dict(matched_grants=grants,deliveries=1,distinct_keys=5,same_terminal_head=True,
                             journal_required=False,independent_custody=False),
-            snapshot=dict(revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
+            snapshot=dict(rechecked_files=7,revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
                           promoted=False,resume_authorized=False))
         require(canonical(reply) == canonical(expected), 'offline image replay differs')
         return dict(**reply['snapshot'], rejected=rejected)

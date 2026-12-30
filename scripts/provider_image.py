@@ -9,7 +9,7 @@ import tempfile
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 
-from cyberengine.private_files import read_file
+from cyberengine.private_files import read_file, versions
 from cyberengine.stage import write_private
 from cyberengine.store import MAX_ARCHIVE, canonical, digest, key, load, recover, txn, verify
 from legacy.defense import unique_keys
@@ -80,24 +80,47 @@ def inspect(cfg, binding, packet, raw, statement_body, public):
                     promoted=False, resume_authorized=False))
 
 
+def sources(cfg, binding, *files):
+    require(binding[0] == 'harbor' and cfg.get('mode') == 'isolated')
+    folder = cfg['_root']/'harbor'
+    return versions(*files, folder/'audit.key', folder/'backup.key')
+
+
 def retain(path, cfg, binding, bundle, pin, image, image_sha256, signer):
     """Publish once, only after replay from the original, separately pinned bytes."""
+    before = sources(cfg, binding, bundle, image)
     packet = document(bundle, review_provider.LIMIT)
     raw = read_file(image, MAX_ARCHIVE)
     body = statement(cfg, binding, packet, pin, raw)
     require(body['image'] == image_sha256)
     inspect(cfg, binding, packet, raw, body, signer.public_key().public_bytes_raw())
-    return custody.save(path, custody.sign(signer, body))
+    signed = custody.sign(signer, body)
+    require(before == sources(cfg, binding, bundle, image))
+    return custody.save(path, signed)
 
 
 def review(cfg, binding, bundle, pin, image, receipt, expected, public):
+    before = sources(cfg, binding, bundle, image, receipt)
     signed = document(receipt, 4096)
     require(digest(signed) == expected)
     body = custody.authenticate(public, signed, PURPOSE, FIELDS)
     packet = document(bundle, review_provider.LIMIT)
     raw = read_file(image, MAX_ARCHIVE)
     require(body == statement(cfg, binding, packet, pin, raw))
-    return inspect(cfg, binding, packet, raw, body, public)
+    result = inspect(cfg, binding, packet, raw, body, public)
+    require(before == sources(cfg, binding, bundle, image, receipt))
+    return result
+
+
+def review_files(config, binding, bundle, pin, image, receipt, expected, public):
+    require(binding[0] == 'harbor')
+    folder = config.parent/'harbor'
+    paths = (config, public, bundle, image, receipt, folder/'audit.key', folder/'backup.key')
+    before = versions(*paths)
+    result = review(load(config), binding, bundle, pin, image, receipt, expected, read_file(public, 32))
+    require(before == versions(*paths))
+    result['snapshot']['rechecked_files'] = len(paths)
+    return result
 
 
 def main():
@@ -111,8 +134,8 @@ def main():
     args = parser.parse_args()
     try:
         require(os.geteuid() != 0)
-        result = review(load(args.config), args.binding, args.bundle, args.bundle_pin,
-                        args.image, args.receipt, args.expected, read_file(args.public, 32))
+        result = review_files(args.config, args.binding, args.bundle, args.bundle_pin,
+                              args.image, args.receipt, args.expected, args.public)
     except (InvalidSignature, InvalidTag, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
             IndexError, AttributeError, RuntimeError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve the private snapshot and receipts.\n')

@@ -376,6 +376,133 @@ class CollectorReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             inventory_stop.review(**args)
 
+    def supervise(self):
+        from scripts import inventory_stop as stop
+        inputs, args = self.retained_stop()
+        trusted = Path(self.enterContext(tempfile.TemporaryDirectory()))/'request'
+        authority = Ed25519PrivateKey.generate()
+        path = args['path']
+        packet = json.loads(path.read_bytes())
+        registered = stop.register(trusted, authority, packet['body'])
+        handoff = path.parent/'endorsement'
+        public, expected = args.pop('public'), args.pop('expected')
+        stop.endorse(handoff, authority, trusted, registered, path, expected, public)
+        return inputs, authority, args | dict(trusted=trusted, handoff=handoff)
+
+    def test_recover_endorsed_history_after_both_signers_exit(self):
+        from scripts.inventory_stop import recover_review
+        inputs, authority, args = self.supervise()
+        report = inputs['report']
+        del authority, inputs
+        db = self.cfg['_root']/'harbor'/'state.db'
+        db.rename(db.with_suffix('.offline'))
+        for _ in range(2):
+            self.assertEqual(recover_review(**args), report)
+        self.assertFalse(db.exists())
+        self.assertFalse(report['resume_authorized'])
+        self.assertTrue(report['review_required'])
+        for field in ('trusted','handoff'):
+            with self.assertRaises(ValueError):
+                check_source('record', args[field].read_bytes())
+
+    def test_endorsement_is_exclusive_and_requires_original_channel(self):
+        from scripts import inventory_stop as stop
+        inputs, authority, args = self.supervise()
+        handoff, trusted, path = (args[k] for k in ('handoff','trusted','path'))
+        original = handoff.read_bytes()
+        packet = json.loads(path.read_bytes())
+        registered = digest(json.loads(trusted.read_bytes()))
+        public = inputs['signer'].public_key().public_bytes_raw()
+        with self.assertRaises(FileExistsError):
+            stop.register(trusted, authority, packet['body'])
+        with self.assertRaises(FileExistsError):
+            stop.endorse(handoff, authority, trusted, registered, path, digest(packet), public)
+        self.assertEqual(handoff.read_bytes(), original)
+        target = handoff.with_name('again')
+        for signer, request, expected in ((inputs['signer'], registered, digest(packet)),
+                                          (authority, '0'*64, digest(packet)),
+                                          (authority, registered, '0'*64)):
+            with self.assertRaises(ValueError):
+                stop.endorse(target, signer, trusted, request, path, expected, public)
+            self.assertFalse(target.exists())
+
+    def test_endorsed_history_rejects_new_valid_snapshot_of_same_ledger(self):
+        from hashlib import sha256
+        from cyberengine.store import snapshot
+        from scripts import inventory_stop as stop
+        from scripts.anchor import save
+        from scripts.queue_custody import sign
+        inputs, authority, args = self.supervise()
+        image = args['image'].with_name('new-image')
+        self.assertEqual(snapshot(self.cfg, 'harbor', image), self.receipt['body']['head'])
+        new_hash = sha256(image.read_bytes()).hexdigest()
+        self.assertNotEqual(new_hash, inputs['image_sha256'])
+        receipt = json.loads(args['path'].read_bytes())['body'] | dict(image=new_hash)
+        path = image.with_name('new-stop')
+        pin = save(path, sign(inputs['signer'], receipt))
+        # Both signatures and the replacement archive are genuine. The original
+        # pre-registered intent still selects only the original ciphertext.
+        endorsed = json.loads(args['handoff'].read_bytes())['body'] | dict(pin=pin)
+        handoff = image.with_name('new-endorsement')
+        save(handoff, sign(authority, endorsed))
+        with self.assertRaises(ValueError):
+            stop.recover_review(**(args | dict(image=image, path=path, handoff=handoff)))
+        self.assertEqual(stop.recover_review(**args), inputs['report'])
+
+    def test_endorsed_history_rejects_missing_malformed_and_colocated_trust(self):
+        from scripts import inventory_stop as stop
+        _, _, args = self.supervise()
+        for name in ('trusted', 'handoff'):
+            path = args[name]
+            raw = path.read_bytes()
+            for data in (raw[:-1],raw+b' ',b'{"duplicate":1,"duplicate":1}',b'[]'):
+                path.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    stop.recover_review(**args)
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                stop.recover_review(**args)
+            path.write_bytes(raw)
+            path.chmod(0o600)
+        other = args['path'].parent/'colocated'
+        other.write_bytes(args['trusted'].read_bytes())
+        other.chmod(0o600)
+        with self.assertRaises(ValueError):
+            stop.recover_review(**(args | dict(trusted=other)))
+
+    def test_supervisor_cannot_be_any_other_signer(self):
+        from scripts import inventory_stop as stop
+        inputs, _, args = self.supervise()
+        body = json.loads(args['path'].read_bytes())['body']
+        target = args['trusted'].with_name('second')
+        for signer in (self.sender, self.auditor):
+            with self.assertRaises(ValueError):
+                stop.register(target, signer, body)
+            self.assertFalse(target.exists())
+        registered = stop.register(target, inputs['signer'], body)
+        with self.assertRaises(ValueError):
+            stop.endorse(args['handoff'].with_name('again'), inputs['signer'], target, registered,
+                         args['path'], digest(json.loads(args['path'].read_bytes())),
+                         inputs['signer'].public_key().public_bytes_raw())
+
+    def test_endorsed_history_rechecks_private_files_after_recovery(self):
+        from scripts import inventory_stop as stop
+        original = stop._compare
+        _, _, args = self.supervise()
+        for field in ('trusted','handoff','path','image'):
+            def replace(*a, **kw):
+                result = original(*a, **kw)
+                path = args[field]
+                swap = path.with_suffix('.copy')
+                swap.write_bytes(path.read_bytes())
+                swap.chmod(0o600)
+                swap.replace(path)
+                return result
+            with self.subTest(field=field), patch.object(stop, '_compare', side_effect=replace) as check:
+                with self.assertRaises(ValueError):
+                    stop.recover_review(**args)
+                check.assert_called_once()
+
     def test_partial_intent_distinguishes_commit_from_receipt(self):
         from scripts.inventory_review import review
         for confirmed,status in [(1,'committed'),(2,'absent_at_checkpoint')]:

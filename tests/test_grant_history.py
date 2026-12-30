@@ -144,6 +144,69 @@ class GrantReview(unittest.TestCase):
         return (image.parent/'pair', self.cfg, self.binding, args[0], pin,
                 image, sha256(image.read_bytes()).hexdigest(), Ed25519PrivateKey.generate())
 
+    @staticmethod
+    def replace_copy(path):
+        swap = path.with_suffix('.copy')
+        swap.write_bytes(path.read_bytes())
+        swap.chmod(0o600)
+        swap.replace(path)
+
+    def test_snapshot_publication_requires_uninterrupted_files(self):
+        from scripts import provider_image
+        args = self.snapshot_inputs()
+        inspect = provider_image.inspect
+        keys = self.cfg['_root']/'harbor'
+        for source in (args[3], args[5], keys/'backup.key', keys/'audit.key'):
+            def replace(*inputs):
+                result = inspect(*inputs)
+                self.replace_copy(source)
+                return result
+            with self.subTest(file=source.name), patch.object(provider_image, 'inspect', side_effect=replace) as hook:
+                with self.assertRaises(ValueError):
+                    provider_image.retain(*args)
+                hook.assert_called_once()
+                self.assertFalse(args[0].exists())
+        provider_image.retain(*args)
+
+    def test_snapshot_review_checks_seven_original_files_after_replay(self):
+        from scripts import provider_image
+        receipt, cfg, binding, bundle, pin, image, image_pin, signer = self.snapshot_inputs()
+        expected = provider_image.retain(receipt, cfg, binding, bundle, pin, image,
+                                         image_pin, signer)
+        public = receipt.with_name('image-public')
+        self.write(public, signer.public_key().public_bytes_raw())
+        args = (self.path, binding, bundle, pin, image, receipt, expected, public)
+        review = provider_image.review
+        keys = cfg['_root']/'harbor'
+        for source in (self.path, public, bundle, image, receipt, keys/'audit.key', keys/'backup.key'):
+            def replace(*inputs):
+                result = review(*inputs)
+                self.replace_copy(source)
+                return result
+            with self.subTest(file=source.name), patch.object(provider_image, 'review', side_effect=replace) as hook:
+                with self.assertRaises(ValueError):
+                    provider_image.review_files(*args)
+                hook.assert_called_once()
+        result = provider_image.review_files(*args)
+        self.assertEqual(result['snapshot']['rechecked_files'], 7)
+        self.assertFalse(result['snapshot']['resume_authorized'])
+
+    def test_snapshot_review_stops_on_identical_receipt_replacement(self):
+        from scripts import provider_image
+        args = self.snapshot_inputs()
+        expected = provider_image.retain(*args)
+        inspect = provider_image.inspect
+
+        def replace(*inputs):
+            result = inspect(*inputs)
+            self.replace_copy(args[0])
+            return result
+
+        with patch.object(provider_image, 'inspect', side_effect=replace) as hook:
+            with self.assertRaises(ValueError):
+                provider_image.review(*args[1:6],args[0],expected,args[7].public_key().public_bytes_raw())
+            hook.assert_called_once()
+
     def test_image_pair_without_original_store_queue_or_inbox(self):
         from scripts import provider_image
         import shutil

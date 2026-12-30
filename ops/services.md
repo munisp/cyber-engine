@@ -213,6 +213,15 @@ python -m scripts.provider_image "$CONFIG" harbor "$PLAN" host-configuration app
   --bundle-pin "$BUNDLE_PIN" --expected "$PAIR_PIN"
 ```
 
+Keep all inputs in private directories. Before publishing the pairing
+receipt, the writer rechecks the original bundle, ciphertext and both tenant
+keys. The offline command compares those four files plus the policy,
+verification key and pairing receipt before and after replay. It checks
+parent directory identities and file identities, sizes and change times.
+Even a byte-identical replacement during review can invalidate the result.
+These checks sample local metadata. Stop concurrent writers throughout
+review and publication. No check locks the files against subsequent writes.
+
 The reviewer decrypts only the pinned bytes into a temporary directory.
 It checks the original policy, terminal audit position, grants, delivery and
 recurring evaluations. Every enrollment in this dedicated copy must have a
@@ -618,13 +627,39 @@ Neither exit approves a refill, delivery, promotion or enrollment.
 The receipt records one historical cut and cannot establish freshness
 after later writes, host loss or loss of the independently held digest.
 
-In both interruption drills the signing subprocess exits with code 76
-after sending its public key and receipt digest to the lab parent.
-A new interpreter checks the stopped history. It must reject the peer
-tenant, a changed digest and a different valid encryption of the same
-ledger. The lab parent remains alive, controls the trust inputs and
-destroys the private copies afterwards. Independent custody and sender
-resumption after supervisor loss remain open.
+#### Recovering the review after the handoff supervisor exits
+
+Use a new supervisor key and a separate private trust directory per review.
+Before starting the reviewer, construct the expected body from the supervisor's
+original inputs with `scripts.inventory_stop.request_body`. Call
+`register(trusted, supervisor, body)` and keep its returned digest until
+publication completes. Protect the request file separately from the evidence.
+It pins the supervisor public key and a digest covering the scope, original
+signers, manifest, confirmed count, witness tip, prefix, audit checkpoint,
+encrypted image and expected review result.
+
+The reviewer sends its public key and receipt digest over a dedicated pipe,
+then exits with code 76. The supervisor checks both against the signed receipt
+and registered request using `endorse(target, supervisor, trusted, registered,
+path, expected, public)`. It exits with code 77 immediately after persisting
+the signed endorsement. Both publications are exclusive and sync the file
+and containing directory. A new process reads only files.
+
+```sh
+python -m scripts.inventory_stop "$CONFIG" harbor "$MANIFEST" "$OUTBOX" "$JOURNAL" \
+  "$PINS" "$CAPTURES" "$SNAPSHOT" "$RECEIPT" "$TRUSTED_REQUEST" --handoff "$ENDORSEMENT"
+```
+
+Use the original, independently selected request. Do not select it from the
+restored bundle. A missing or partial endorsement, changed digest, different
+authority, peer tenant or different encryption must block review. Keep
+incomplete attempts for investigation. Never create a replacement endorsement
+from the restored evidence. Exit 3 still requires review.
+
+The lab driver stays alive and removes the disposable files afterwards.
+All roles run under one account. The directory separation cannot detect
+rollback of the entire trust store and evidence together. Host loss,
+independent custody and authorization to restart delivery remain open.
 
 #### Live receipt checks on 29 December 2026
 

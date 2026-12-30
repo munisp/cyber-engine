@@ -10,6 +10,7 @@ from threading import Event
 from typing import NamedTuple
 
 from cyberengine.relay import read_file
+from cyberengine.private_files import directory_ids, revision
 from cyberengine.store import canonical, digest
 from cyberengine.types import Batch, Strict
 from legacy.defense import unique_keys
@@ -224,23 +225,6 @@ def capture_windows(boxes, exports, interval_us, clock):
 
 
 WITNESS = 'cyber-engine/inventory-witness/v1'
-
-
-def revision(path):
-    info = os.lstat(path)
-    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-            and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-
-
-def directory_ids(directories):
-    result = []
-    for directory in directories:
-        meta = directory.lstat()
-        require(stat.S_ISDIR(meta.st_mode) and not meta.st_mode & 0o077
-                and meta.st_uid == os.geteuid())
-        result.append((meta.st_dev, meta.st_ino))
-    return result
 
 
 def prefix_revisions(manifest, directories, n, floor):

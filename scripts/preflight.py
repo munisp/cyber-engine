@@ -276,8 +276,8 @@ def check_stream(report):
                         unchanged_head=True, unchanged_health=True)
         archive = dict(archive_preserved=True, empty_target_preserved=True, invalid_ledger_hidden=True,
                        restored_events=1, promoted=False)
-        interruptions[tenant] = dict(after_exit=dict(reviewer_exit=76, review_exit=3,
-                                      rejected=['peer','pin','image'], promoted=False,
+        interruptions[tenant] = dict(after_exit=dict(reviewer_exit=76, supervisor_exit=77, review_exit=3,
+                                      rejected=['peer','pin','authority','missing','truncated','image'], promoted=False,
                                       resume_authorized=False, matched_receipts=1),
                                       handoff=dict(copy_exit=75,copy_unchanged=True,prefix_matched=True),
                                       archive=archive, key_rollback=rollback, sender_exit=code, review=review, prefix_review=prefix, replay_blocked=True, revoked_status=401,
@@ -435,7 +435,7 @@ def provider_quality(row, verdict):
                  matched_deadline=True, continuity=dict(harbor='reviewer_signed', summit='unchanged'))
     replay = dict(rejected=['different_enrollment','swapped_keys','wrong_digest','swapped_status'],
                   matched_generations=3, promoted=False, independent_custody=False,
-                  snapshot=dict(revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
+                  snapshot=dict(rechecked_files=7,revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
                                 promoted=False,resume_authorized=False,
                                 rejected=['different_image','different_pin','peer_tenant']),
                   provenance=dict(matched_grants=row['bound_grants'],deliveries=1,distinct_keys=5,

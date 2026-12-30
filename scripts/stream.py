@@ -492,6 +492,42 @@ def issue_stopped_review(pipe, settings, tenant, manifest_path, producer, manife
     os._exit(76)
 
 
+def supervise_review(settings, tenant, manifest, producer, manifest_pin, paths, captures,
+                     witness, point, auditor, tip, archive, image_pin, prefix, report,
+                     output, trusted, handoff):
+    """Keep both signers and the original trust channel out of the lab driver."""
+    import multiprocessing
+    from scripts.inventory_stop import register, request_body, endorse
+
+    authority = Ed25519PrivateKey.generate()
+    public = Ed25519PublicKey.from_public_bytes
+    body = request_body(cfg=load(settings), tenant=tenant, sender=(manifest, public(producer), manifest_pin),
+                        witness=public(witness), receipt=point, auditor=public(auditor),
+                        checkpoint=digest(point), stopped_after=1, witness_tip=tip,
+                        image_sha256=image_pin, prefix=prefix, report=report)
+    registered = register(trusted, authority, body)
+    ctx = multiprocessing.get_context('spawn')
+    reader, writer = ctx.Pipe(duplex=False)
+    with reader, writer:
+        child = ctx.Process(target=issue_stopped_review, args=(
+            writer, settings, tenant, manifest, producer, manifest_pin, paths, captures,
+            witness, point, auditor, tip, archive, image_pin, prefix, report, output))
+        child.start()
+        try:
+            writer.close()
+            child.join(30)
+            require(child.exitcode == 76 and reader.poll(), 'unconfirmed review publication')
+            trust = reader.recv_bytes(64)
+            require(len(trust) == 64, 'missing trust inputs')
+        finally:
+            if child.is_alive():
+                child.kill()
+                child.join()
+            child.close()
+    endorse(handoff, authority, trusted, registered, output, trust[32:].hex(), trust[:32])
+    os._exit(77)
+
+
 def review_after_exit(cfg, tenant, sender, paths, witness, captures, point, auditor,
                       tip, archive, prefix, report):
     import multiprocessing
@@ -508,39 +544,46 @@ def review_after_exit(cfg, tenant, sender, paths, witness, captures, point, audi
         write_private(folder/(name+'.key'), key(cfg, tenant, name))
     output = root/'stopped'
     image_pin = sha256(read_file(archive, MAX_ARCHIVE)).hexdigest()
+    trusted = archive.parent/'trust'/'request'
+    trusted.parent.mkdir(mode=0o700)
+    handoff = root/'endorsement'
     ctx = multiprocessing.get_context('spawn')
-    reader, writer = ctx.Pipe(duplex=False)
-    with reader, writer:
-        child = ctx.Process(target=issue_stopped_review, args=(
-            writer, settings, tenant, sender[0], sender[1].public_bytes_raw(), sender[2],
-            paths, captures, witness.public_bytes_raw(), point, auditor.public_bytes_raw(),
-            tip, archive, image_pin, prefix, report, output))
-        child.start()
-        try:
-            writer.close()
-            child.join(30)
-            require(child.exitcode == 76 and reader.poll(), 'unconfirmed review publication')
-            trust = reader.recv_bytes(64)
-            require(len(trust) == 64, 'missing trust inputs')
-        finally:
-            if child.is_alive():
-                child.kill()
-                child.join()
-            child.close()
-    write_private(root/'public', trust[:32])
-    expected = trust[32:].hex()
+    process = ctx.Process(target=supervise_review, args=(
+        settings, tenant, sender[0], sender[1].public_bytes_raw(), sender[2],
+        paths, captures, witness.public_bytes_raw(), point, auditor.public_bytes_raw(),
+        tip, archive, image_pin, prefix, report, output, trusted, handoff))
+    process.start()
+    try:
+        process.join(60)
+        require(process.exitcode == 77, 'unconfirmed supervisor exit')
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join()
+        process.close()
 
-    def run(scope=tenant, pin=expected, image=archive):
+    def run(scope=tenant, request=trusted, endorsement=handoff, image=archive):
         return subprocess.run([sys.executable, '-m', 'scripts.inventory_stop', settings,
-            scope, sender[0], *paths, captures, image, output, root/'public',
-            '--expected', pin], capture_output=True, timeout=30)
+            scope, sender[0], *paths, captures, image, output, request,
+            '--handoff', endorsement], capture_output=True, timeout=30)
 
+    raw = read_file(handoff, 1024)
+    changed = json.loads(raw)
+    changed['body']['pin'] = '0'*64
+    save(root/'changed', changed)
+    write_private(root/'torn', raw[:-1])
+    wrong = json.loads(read_file(trusted, 1024))
+    wrong['authority'] = Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
+    save(trusted.parent/'other', wrong)
     other = root/'other'
     require(snapshot(cfg, tenant, other) == point['body']['head']
             and sha256(read_file(other, MAX_ARCHIVE)).hexdigest() != image_pin, 'second snapshot')
     peer = next(t for t in TENANTS if t != tenant)
     blocked = []
-    for name, options in [('peer', dict(scope=peer)), ('pin', dict(pin='0'*64)),
+    for name, options in [('peer', dict(scope=peer)), ('pin', dict(endorsement=root/'changed')),
+                          ('authority', dict(request=trusted.parent/'other')),
+                          ('missing', dict(endorsement=root/'missing')),
+                          ('truncated', dict(endorsement=root/'torn')),
                           ('image', dict(image=other))]:
         rejected = run(**options)
         require(rejected.returncode == 2 and not rejected.stdout and
@@ -550,7 +593,7 @@ def review_after_exit(cfg, tenant, sender, paths, witness, captures, point, audi
     require(result.returncode == 3 and not (folder/'state.db').exists()
             and canonical(json.loads(result.stdout, object_pairs_hook=unique_keys)) == canonical(report),
             'review changed after reviewer exit')
-    return dict(reviewer_exit=76, review_exit=3, rejected=blocked, promoted=False,
+    return dict(reviewer_exit=76, supervisor_exit=77, review_exit=3, rejected=blocked, promoted=False,
                 resume_authorized=False, matched_receipts=report['matched_receipts'])
 
 

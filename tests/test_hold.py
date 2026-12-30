@@ -1213,7 +1213,7 @@ class PreflightTests(unittest.TestCase):
         self.assert_evidence_rejected('providers',[
             (['checks',name,'cadence','offline_replay','snapshot',field],bad)
             for name in ('misp','opencti','velero','wazuh')
-            for field,bad in [('revoked_plans',1),('result','pass' if name != 'opencti' else 'unknown'),
+            for field,bad in [('rechecked_files',6),('rechecked_files',7.0),('revoked_plans',1),('result','pass' if name != 'opencti' else 'unknown'),
                               ('pending_operations',False),('distinct_keys',5),('promoted',True),
                               ('resume_authorized',True),('rejected',[])]])
 
@@ -1345,7 +1345,8 @@ class PreflightTests(unittest.TestCase):
             ([section, 'tenants', tenant, 'after_exit', field], bad)
             for section in ('interrupted_senders','partial_senders')
             for tenant in ('harbor','summit')
-            for field, bad in [('reviewer_exit',0),('review_exit',0),('rejected',['pin','peer']),
+            for field, bad in [('reviewer_exit',0),('supervisor_exit',0),('review_exit',0),
+                               ('rejected',['peer','pin','image']),
                                ('promoted',True),('resume_authorized',True),('matched_receipts',True)]])
 
     def test_resealed_interruption_requires_original_sender_files(self):
