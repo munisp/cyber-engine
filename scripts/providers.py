@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.signed_queue import step,GENESIS,JournalChanged,EvidenceChanged,ScopeChanged,review_journal
 from scripts.receipt_review import reconcile
 from scripts.review_delivery import compare,review_chain
-from scripts import anchor,grant_history,provider_cadence,review_cadence,review_provider
+from scripts import anchor,grant_history,provider_cadence,review_cadence,review_provider,provider_image
 from scripts.signed_intake import deliver
 from scripts.publish_report import publish
 from scripts import queue_custody as custody
@@ -29,7 +29,7 @@ from cyberengine.relay import relay,confirm,response_data,SnapshotChanged
 from cyberengine.reports import POLICIES,project
 from cyberengine.private_files import read_file
 from cyberengine.stage import issue,write_private
-from cyberengine.store import now,recover,snapshot,verify
+from cyberengine.store import MAX_ARCHIVE,now,recover,snapshot,verify
 from cyberengine.types import Observation
 from cyberengine.assessment import cycle
 from scripts import misp_service,opencti_service,restore_service,wazuh_service
@@ -87,6 +87,56 @@ def check_retired_copy(db,cfg,head,plans,report,tag):
     ref=digest([{},Observation.model_validate(report).model_dump(),dict(accepted=False,duplicate=True)])
     require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND tag=? AND ref=?",
                        (tag,ref)).fetchone()[0]==1,'restored delivery receipt')
+
+
+def replay_image(lab, binding, bundle, bundle_pin, cadence, grants, verdict):
+    """Pair a new encrypted copy with the original bundle before an offline handoff."""
+    cfg = load(lab.path)
+    with tempfile.TemporaryDirectory(dir=lab.root) as tmp:
+        root = Path(tmp)
+        folder = root/'harbor'
+        folder.mkdir(mode=0o700)
+        settings = dict(mode='isolated', issuer=cfg['issuer'], tenants={'harbor':cfg['tenants']['harbor']})
+        write_private(root/'settings', canonical(settings).encode())
+        for name in ('audit.key','backup.key'):
+            write_private(folder/name, read_file(cfg['_root']/'harbor'/name, 32))
+        original = root/'bundle'
+        write_private(original, read_file(bundle, review_provider.LIMIT))
+        image = root/'snapshot'
+        head = snapshot(cfg, 'harbor', image)
+        image_pin = sha256(read_file(image, MAX_ARCHIVE)).hexdigest()
+        signer = Ed25519PrivateKey.generate()
+        receipt = root/'pair'
+        pin = provider_image.retain(receipt, cfg, binding, original, bundle_pin, image, image_pin, signer)
+        write_private(root/'public', signer.public_key().public_bytes_raw())
+        del signer
+        # A different valid encryption of this exact ledger must not be interchangeable.
+        other = root/'other'
+        require(snapshot(cfg, 'harbor', other) == head and
+                sha256(read_file(other, MAX_ARCHIVE)).hexdigest() != image_pin, 'distinct backup required')
+
+        def run(source=image, expected=pin, scope=binding):
+            return subprocess.run([sys.executable, '-m', 'scripts.provider_image', root/'settings',
+                *scope, original, source, receipt, root/'public', '--bundle-pin', bundle_pin,
+                '--expected', expected], capture_output=True, env=lab.env, timeout=40)
+
+        rejected = []
+        for label, options in [('different_image',dict(source=other)), ('different_pin',dict(expected='0'*64)),
+                               ('peer_tenant',dict(scope=['summit',*binding[1:]]))]:
+            blocked = run(**options)
+            require(blocked.returncode == 2 and not blocked.stdout and
+                    blocked.stderr.startswith(b'Review blocked.'), 'unexpected image refusal')
+            rejected.append(label)
+        result = run()
+        require(result.returncode == 0 and not (folder/'state.db').exists(), 'image review failed')
+        reply = json.loads(result.stdout)
+        expected = dict(cadence=cadence, customer_acceptance='pending', release='held',
+            provenance=dict(matched_grants=grants,deliveries=1,distinct_keys=5,same_terminal_head=True,
+                            journal_required=False,independent_custody=False),
+            snapshot=dict(revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
+                          promoted=False,resume_authorized=False))
+        require(canonical(reply) == canonical(expected), 'offline image replay differs')
+        return dict(**reply['snapshot'], rejected=rejected)
 
 
 def replay_bundle(lab, root, binding, timing, bundle, pin, expected_count, changes):
@@ -753,6 +803,12 @@ def exercise(lab,home,service,control,asset,expected):
     cfg=load(lab.path)
     auditor=Ed25519PrivateKey.generate()
     receipt=anchor.seal(cfg,'harbor',auditor)
+    # Complete the last authenticated checks within the original grant window.
+    # Neither offline replay nor backup verification needs a running API.
+    _,scope_fault=interrupted_scope(lab,previous,api,actor,report)
+    require(lab.stop('engine') == 'lifespan_complete', 'incomplete provider shutdown')
+    with txn(cfg,'harbor',False) as db:
+        require(verify(db,cfg,'harbor') == receipt['body']['head'], 'withdrawn ledger changed')
     # All provider packets have been removed. Verify the private trail against
     # the signed backup and original observation at the same post-withdrawal head.
     documents=json.loads(grant_path.read_bytes())
@@ -829,10 +885,11 @@ def exercise(lab,home,service,control,asset,expected):
             failures=int(expected=='fail'),unknowns=int(expected=='unknown'),
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
-    cadence['offline_replay']=replay_recovered_cadence(lab,binding,fresh,inputs[7],witness,
-                                                       schedule,schedule_pin,cadence,transposed,
-                                                       bundle,bundle_pin,grant_checks,changes)
-    _,scope_fault=interrupted_scope(lab,previous,api,actor,report)
+    replay = replay_recovered_cadence(lab,binding,fresh,inputs[7],witness,
+                                      schedule,schedule_pin,cadence,transposed,
+                                      bundle,bundle_pin,grant_checks,changes)
+    replay['snapshot'] = replay_image(lab, binding, bundle, bundle_pin, cadence, grant_checks, expected)
+    cadence['offline_replay'] = replay
     return dict(provider=facts,cadence=cadence | dict(guard=guard),drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
                 bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),

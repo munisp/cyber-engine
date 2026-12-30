@@ -192,6 +192,37 @@ The reviewer checks that all grant receipts form one ordered authorization windo
 
 In the native drill a fresh process must reject missing grants, transposed status reads, a real grant receipt substituted for a delivery acknowledgement, and a reordered grant trail signed again by the observer and custodian. Each negative case has a recomputed bundle digest. Only counts and rejection categories enter public evidence. The laboratory destroys its temporary recovery files after the exercise. Long-term retention policy and external key custody remain open.
 
+#### Review directly from an encrypted provider snapshot
+
+For a single synthetic Harbor observation, stop writes after withdrawal and
+preserve the original provider bundle and digest. At backup time, keep the
+SHA-256 digest of the encrypted snapshot. Use
+`scripts.provider_image.retain(path, cfg, binding, bundle, pin, image, image_sha256, signer)`
+with a sixth Ed25519 key distinct from the five bundle keys. This verifies
+the recovered ledger and the signed bundle before publishing the private
+pairing receipt once. Retain its returned digest and the trusted raw public
+key separately. Do not regenerate a trusted digest from an unverified copy.
+
+The reviewer needs the original isolated policy and tenant audit and backup
+keys. It needs no original database, queue, issuer, provider or relay token.
+For the Wazuh fixture run the following in the isolated environment.
+
+```sh
+python -m scripts.provider_image "$CONFIG" harbor "$PLAN" host-configuration app \
+  "$BUNDLE" "$IMAGE" "$PAIR_RECEIPT" "$PAIR_PUBLIC" \
+  --bundle-pin "$BUNDLE_PIN" --expected "$PAIR_PIN"
+```
+
+The reviewer decrypts only the pinned bytes into a temporary directory.
+It checks the original policy, terminal audit position, grants, delivery and
+recurring evaluations. Every enrollment in this dedicated copy must have a
+single owner withdrawal receipt, including any replacement plan. A paused
+plan blocks review. The result preserves the observation verdict, including
+unknown. Pending operations require separate investigation. Exit 2 means
+review was blocked. Preserve all inputs and do not retry delivery. Success
+authorizes neither promotion nor resumption. One lab operator holds all keys.
+The exercise does not establish independent custody or recovery after key loss.
+
 The report uses integer seconds on one local clock. `late_seconds` includes both the deliberate delay through the second checkpoint (`offline_past_due_seconds`) and the subsequent wait for the recovered evaluation (`recovery_seconds`). `following_seconds` measures the interval from recovery to the next committed evaluation. Checkpoint times bound two observations of the same audit head. They cannot independently prove continuous downtime or wall-clock accuracy. No independent custody or production availability claim follows. The Velero result stays unknown without restore evidence.
 
 | Local connection | Observed synthetic evidence | Boundary |

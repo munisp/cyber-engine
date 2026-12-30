@@ -1209,6 +1209,14 @@ class PreflightTests(unittest.TestCase):
                               ('same_terminal_head',False),('journal_required',True),
                               ('independent_custody',True),('rejected',[])]])
 
+    def test_provider_snapshots_preserve_withdrawals_and_observation_outcome(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'cadence','offline_replay','snapshot',field],bad)
+            for name in ('misp','opencti','velero','wazuh')
+            for field,bad in [('revoked_plans',1),('result','pass' if name != 'opencti' else 'unknown'),
+                              ('pending_operations',False),('distinct_keys',5),('promoted',True),
+                              ('resume_authorized',True),('rejected',[])]])
+
     def test_resealed_provider_cadence_requires_quarantined_review(self):
         self.assert_evidence_rejected('providers',[
             (['checks',name,'cadence','offline_replay',field],bad)

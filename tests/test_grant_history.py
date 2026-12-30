@@ -134,6 +134,110 @@ class GrantReview(unittest.TestCase):
         return (self.inbox.parent/'recovery',self.cfg,self.binding,keys,args[2:4],
                 (backup,digest(backup)),(self.docs,digest(self.docs)))
 
+    def snapshot_inputs(self):
+        from hashlib import sha256
+        from cyberengine.store import snapshot
+        args = self.recovery_inputs()
+        pin = review_provider.retain(*args)
+        image = args[0].parent/'snapshot'
+        snapshot(self.cfg,'harbor',image)
+        return (image.parent/'pair', self.cfg, self.binding, args[0], pin,
+                image, sha256(image.read_bytes()).hexdigest(), Ed25519PrivateKey.generate())
+
+    def test_image_pair_without_original_store_queue_or_inbox(self):
+        from scripts import provider_image
+        import shutil
+        args = self.snapshot_inputs()
+        expected = provider_image.retain(*args)
+        path = self.cfg['_root']/'harbor'/'state.db'
+        path.rename(path.with_suffix('.stopped'))
+        self.auth.unlink()
+        shutil.rmtree(self.inbox)
+        shutil.rmtree(self.state)
+        result = provider_image.review(*args[1:6],args[0],expected,args[7].public_key().public_bytes_raw())
+        self.assertEqual(result['snapshot'],dict(revoked_plans=1, result='fail', pending_operations=0,
+                         promoted=False, resume_authorized=False, distinct_keys=6))
+        self.assertEqual(result['provenance']['matched_grants'], 4)
+        self.assertEqual(result['cadence']['matched_status_reads'], 4)
+        self.assertEqual(result['release'], 'held')
+        self.assertFalse(path.exists())
+
+    def test_image_pair_checks_replacement_enrollment_separately(self):
+        from scripts import provider_image
+        from cyberengine.store import verify
+
+        self.recovery_inputs()
+        replacement = self.enroll()
+
+        def check():
+            with txn(self.cfg, 'harbor', False) as db:
+                head = verify(db, self.cfg, 'harbor')
+            return provider_image.withdrawals(self.cfg, self.binding, head)
+
+        with self.assertRaises(ValueError):
+            check()
+        self.act(replacement, 'pause')
+        with self.assertRaises(ValueError):
+            check()
+        self.act(replacement, 'revoke')
+        self.assertEqual(check(), dict(revoked_plans=2, result='fail'))
+
+    def test_image_pair_requires_both_original_pins_and_separate_signer(self):
+        from scripts import provider_image
+        args = self.snapshot_inputs()
+        for i,value in [(4, '1'*64), (6, '0'*64), (7, self.observer), (7, self.clock)]:
+            with self.subTest(index=i), self.assertRaises(ValueError):
+                provider_image.retain(*args[:i], value, *args[i+1:])
+            self.assertFalse(args[0].exists())
+        provider_image.retain(*args)
+        with self.assertRaises(FileExistsError):
+            provider_image.retain(*args)
+        with self.assertRaises(ValueError):
+            check_document(json.loads(args[0].read_bytes()))
+
+    def test_image_pair_rejects_another_valid_snapshot_of_the_same_head(self):
+        from scripts import provider_image
+        from cyberengine.store import snapshot
+        args = self.snapshot_inputs()
+        expected = provider_image.retain(*args)
+        replacement = args[0].parent/'replacement'
+        head = snapshot(self.cfg,'harbor',replacement)
+        self.assertEqual(head, json.loads(args[0].read_bytes())['body']['head'])
+        public = args[7].public_key().public_bytes_raw()
+        with self.assertRaises(ValueError):
+            provider_image.review(*args[1:5], replacement, args[0], expected, public)
+        with self.assertRaises(InvalidSignature):
+            provider_image.review(*args[1:6], args[0], expected, self.reader)
+
+    def test_image_pair_refuses_changed_policy_scope_and_resigned_head(self):
+        from scripts import provider_image
+        args = self.snapshot_inputs()
+        expected = provider_image.retain(*args)
+        public = args[7].public_key().public_bytes_raw()
+        inputs = (*args[1:6],args[0],expected,public)
+        for i, value in [(0, dict(self.cfg, issuer='different')),
+                         (1, ['summit',*self.binding[1:]]), (3, '0'*64),(6,'f'*64)]:
+            with self.subTest(index=i), self.assertRaises(ValueError):
+                provider_image.review(*inputs[:i],value,*inputs[i+1:])
+        body = json.loads(args[0].read_bytes())['body']
+        other = args[0].parent/'changed'
+        pin = custody.save(other, custody.sign(args[7], dict(body, head='1'*64)))
+        with self.assertRaises(ValueError):
+            provider_image.review(*inputs[:5],other,pin,public)
+
+    def test_image_pair_refuses_a_later_ledger_even_with_a_new_image_pin(self):
+        from hashlib import sha256
+        from scripts import provider_image
+        from cyberengine.store import snapshot
+        from cryptography.exceptions import InvalidTag
+        args = self.snapshot_inputs()
+        self.request('analyst','assessment-status')
+        image = args[0].parent/'later'
+        snapshot(self.cfg,'harbor',image)
+        with self.assertRaises(InvalidTag):
+            provider_image.retain(*args[:5],image,sha256(image.read_bytes()).hexdigest(),args[7])
+        self.assertFalse(args[0].exists())
+
     def test_combined_review_after_original_journal_and_inputs_removed(self):
         import shutil
         args = self.recovery_inputs()

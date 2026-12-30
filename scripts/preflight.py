@@ -431,6 +431,9 @@ def provider_quality(row, verdict):
                  matched_deadline=True, continuity=dict(harbor='reviewer_signed', summit='unchanged'))
     replay = dict(rejected=['different_enrollment','swapped_keys','wrong_digest','swapped_status'],
                   matched_generations=3, promoted=False, independent_custody=False,
+                  snapshot=dict(revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
+                                promoted=False,resume_authorized=False,
+                                rejected=['different_image','different_pin','peer_tenant']),
                   provenance=dict(matched_grants=row['bound_grants'],deliveries=1,distinct_keys=5,
                                   same_terminal_head=True,journal_required=False,independent_custody=False,
                                   rejected=['missing_grants','swapped_status','grant_as_delivery','resigned_order']),
