@@ -146,6 +146,10 @@ class WatermarkHandleLost(RuntimeError):
     """The read-only range request lost its local Kafka broker handle."""
 
 
+class WatermarkLeaderChanged(RuntimeError):
+    """The old leader rejected a range read during the controlled leader transfer."""
+
+
 class ReaderRetired(RuntimeError):
     """Planned local reader shutdown after the first half of Summit's retained history."""
 
@@ -163,7 +167,7 @@ def replay_histories(check_topics, replay, clock=monotonic, *, retirement=False)
             require(clock() < deadline, 'publisher history deadline')
             try:
                 counts[tenant] = replay(tenant, deadline)
-            except WatermarkHandleLost:
+            except (WatermarkHandleLost, WatermarkLeaderChanged):
                 if retried:
                     raise
                 retried = True

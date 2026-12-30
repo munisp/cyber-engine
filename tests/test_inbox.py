@@ -95,18 +95,58 @@ class SignedPositions(unittest.TestCase):
 class PrefixRecovery(unittest.TestCase):
     """Offline replay ordering and failure boundaries, independent of native brokers."""
 
+    def test_leader_change_cannot_renew_the_watermark_retry_budget(self):
+        from scripts.quorum import replay_histories, WatermarkLeaderChanged, WatermarkHandleLost
+        for first,last in [(WatermarkHandleLost,WatermarkLeaderChanged),
+                           (WatermarkLeaderChanged,WatermarkHandleLost),
+                           (WatermarkLeaderChanged,WatermarkLeaderChanged)]:
+            errors=iter([first,last])
+            calls=[]
+            def fail(tenant,deadline):
+                calls.append(tenant)
+                raise next(errors)()
+            with self.assertRaises(last):
+                replay_histories(lambda:None,fail)
+            self.assertEqual(calls,['harbor','harbor'])
+
+    def test_leader_change_requires_transfer_and_a_complete_new_pair(self):
+        from scripts.preflight import check_history_readers
+        def result(tenant,verified,ranges=2,outcome='complete'):
+            return dict(tenant=tenant,verified=verified,ranges=ranges,outcome=outcome)
+        complete=[result('harbor',12),result('summit',12)]
+        opening=result('harbor',0,0,'leader_changed')
+        closing=result('summit',12,1,'leader_changed')
+        check_history_readers([opening,*complete],1)
+        check_history_readers([complete[0],closing,*complete],1)
+        for rows in ([opening,opening,*complete],[opening,complete[1]],
+                     [complete[0],closing,complete[1]],
+                     [opening,result('harbor',0,0,'watermark_lost'),*complete],
+                     [opening|dict(verified=1),*complete],
+                     [opening|dict(ranges=1,verified=11),*complete]):
+            with self.assertRaises(ValueError):
+                check_history_readers(rows,1)
+        for phase in (0,2):
+            rows=[result('harbor',phase*12),result('summit',phase*12)]
+            if phase==2:
+                rows=[rows[0],result('summit',12,1,'retired'),*rows]
+            check_history_readers(rows,phase)
+            with self.assertRaises(ValueError):
+                check_history_readers([opening,*rows],phase)
+
     def test_lost_second_range_discards_first_result_and_rechecks_both_topics(self):
-        from scripts.quorum import replay_histories, WatermarkHandleLost
-        calls=[]
-        def read(tenant,deadline):
-            calls.append((tenant,deadline))
-            if len(calls)==3:
-                raise WatermarkHandleLost()
-            return len(calls)
-        result=replay_histories(lambda:calls.append('topics'),read,clock=lambda:len(calls))
-        self.assertEqual(result,dict(harbor=5,summit=6))
-        self.assertEqual(calls,['topics',('harbor',31),('summit',32),'topics',
-                                ('harbor',31),('summit',32),'topics'])
+        from scripts.quorum import replay_histories, WatermarkHandleLost, WatermarkLeaderChanged
+        for loss in (WatermarkHandleLost, WatermarkLeaderChanged):
+            with self.subTest(error=loss):
+                calls=[]
+                def read(tenant,deadline):
+                    calls.append((tenant,deadline))
+                    if len(calls)==3:
+                        raise loss()
+                    return len(calls)
+                result=replay_histories(lambda:calls.append('topics'),read,clock=lambda:len(calls))
+                self.assertEqual(result,dict(harbor=5,summit=6))
+                self.assertEqual(calls,['topics',('harbor',31),('summit',32),'topics',
+                                        ('harbor',31),('summit',32),'topics'])
 
     def test_changed_topic_blocks_reader_reopen(self):
         from scripts.quorum import replay_histories, WatermarkHandleLost

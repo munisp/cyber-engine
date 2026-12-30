@@ -13,7 +13,7 @@ PRIVATE_PURPOSES = {'cyber-engine/provider-cadence/v1', 'cyber-engine/provider-c
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/interrupted-delivery/v2','cyber-engine/delivery-backup/v1','cyber-engine/delivery-backup/v2'}
 
 
-PRIVATE_FIELDS = {'checkpoint_reviewers','password','private_key','client_secret','client_key_data','client_key',
+PRIVATE_FIELDS = {'auditid','audit_id','checkpoint_reviewers','password','private_key','client_secret','client_key_data','client_key',
                   'status_reads','access_token','refresh_token','id_token','bearer_token','api_key',
                   'secret_access_key','authkey_raw','token'}
 

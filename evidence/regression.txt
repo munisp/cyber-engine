@@ -516,9 +516,12 @@ test_velero_recovery_requires_both_signed_pairs_and_fresh_process_checks (tests.
 test_velero_recovery_requires_fresh_scope_and_empty_plane (tests.test_hold.PreflightTests.test_velero_recovery_requires_fresh_scope_and_empty_plane) ... ok
 test_velero_requires_backup_only_denial_and_reader_file_evidence (tests.test_hold.PreflightTests.test_velero_requires_backup_only_denial_and_reader_file_evidence) ... ok
 test_velero_requires_both_server_exits_and_discarded_cli_result (tests.test_hold.PreflightTests.test_velero_requires_both_server_exits_and_discarded_cli_result) ... ok
+test_velero_requires_complete_metadata_audit (tests.test_hold.PreflightTests.test_velero_requires_complete_metadata_audit) ... ok
 test_velero_requires_paired_metadata_and_scope_checks (tests.test_hold.PreflightTests.test_velero_requires_paired_metadata_and_scope_checks) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
 test_changed_topic_blocks_reader_reopen (tests.test_inbox.PrefixRecovery.test_changed_topic_blocks_reader_reopen) ... ok
+test_leader_change_cannot_renew_the_watermark_retry_budget (tests.test_inbox.PrefixRecovery.test_leader_change_cannot_renew_the_watermark_retry_budget) ... ok
+test_leader_change_requires_transfer_and_a_complete_new_pair (tests.test_inbox.PrefixRecovery.test_leader_change_requires_transfer_and_a_complete_new_pair) ... ok
 test_lost_second_range_discards_first_result_and_rechecks_both_topics (tests.test_inbox.PrefixRecovery.test_lost_second_range_discards_first_result_and_rechecks_both_topics) ... ok
 test_original_deadline_applies_on_reopen_and_after_last_read (tests.test_inbox.PrefixRecovery.test_original_deadline_applies_on_reopen_and_after_last_read) ... ok
 test_planned_close_and_handle_loss_share_the_original_deadlines (tests.test_inbox.PrefixRecovery.test_planned_close_and_handle_loss_share_the_original_deadlines) ... ok
@@ -816,6 +819,14 @@ test_screening_is_discarded_when_files_change (tests.test_restart.GuardedRestart
 test_stale_cli_exits_before_web_stack_import (tests.test_restart.GuardedRestart.test_stale_cli_exits_before_web_stack_import) ... ok
 test_unanchored_append_allowed_offline_but_blocks_restart (tests.test_restart.GuardedRestart.test_unanchored_append_allowed_offline_but_blocks_restart) ... ok
 test_valid_screen_installs_nothing_and_full_replay_covers_both_tenants (tests.test_restart.GuardedRestart.test_valid_screen_installs_nothing_and_full_replay_covers_both_tenants) ... ok
+test_cli_identity_and_request_must_match_the_surrounding_backup_reads (tests.test_restore_audit.RestoreAuditTests.test_cli_identity_and_request_must_match_the_surrounding_backup_reads) ... ok
+test_denials_cannot_be_replaced_by_another_actor_or_positive (tests.test_restore_audit.RestoreAuditTests.test_denials_cannot_be_replaced_by_another_actor_or_positive) ... ok
+test_missing_boot_or_missing_scope_exclusions (tests.test_restore_audit.RestoreAuditTests.test_missing_boot_or_missing_scope_exclusions) ... ok
+test_no_recovered_access_for_retired_reader (tests.test_restore_audit.RestoreAuditTests.test_no_recovered_access_for_retired_reader) ... ok
+test_receipt_must_be_unique_on_wire (tests.test_restore_audit.RestoreAuditTests.test_receipt_must_be_unique_on_wire) ... ok
+test_shutdown_prefix_cannot_lose_or_gain_a_confirmation (tests.test_restore_audit.RestoreAuditTests.test_shutdown_prefix_cannot_lose_or_gain_a_confirmation) ... ok
+test_summary_separates_completed_reads_from_interrupted_read (tests.test_restore_audit.RestoreAuditTests.test_summary_separates_completed_reads_from_interrupted_read) ... ok
+test_swapped_http_ids_and_cross_boot_reuse_rejected (tests.test_restore_audit.RestoreAuditTests.test_swapped_http_ids_and_cross_boot_reuse_rejected) ... ok
 test_active_and_paused_snapshots_block_even_with_matching_signatures (tests.test_restore_delivery.Recovery.test_active_and_paused_snapshots_block_even_with_matching_signatures) ... ok
 test_before_withdrawal_and_incomplete_journal (tests.test_restore_delivery.Recovery.test_before_withdrawal_and_incomplete_journal) ... ok
 test_independent_digests_key_scope_and_private_image (tests.test_restore_delivery.Recovery.test_independent_digests_key_scope_and_private_image) ... ok
@@ -1024,6 +1035,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1024 tests in 345.101s
+Ran 1035 tests in 324.066s
 
 OK

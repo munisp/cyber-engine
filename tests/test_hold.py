@@ -463,6 +463,15 @@ class PreflightTests(unittest.TestCase):
                 ('receipt_reopens',3),('receipt_reopens',4.0),('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
                 ('setup_reads',6),('ownership_checks',26.0)]])
 
+    def test_velero_requires_complete_metadata_audit(self):
+        path=['checks','velero','provider','audit']
+        self.assert_evidence_rejected('providers',[(path,None),(path+['level'],'RequestResponse')]+[
+            (path+[key],bad) for key,n in [
+                ('boots',4),('matched_pairs',6),('cli_reads',16),('bracketed_cli_reads',6),
+                ('scope_denials',24),('withdrawal_denials',8),('metadata_reads',24),
+                ('partial_denials',2),('retained_restore',1),('prefix_reads',3),('interrupted_prefixes',1)]
+            for bad in (n-1,n+1,float(n),True,None)])
+
     def test_velero_requires_both_server_exits_and_discarded_cli_result(self):
         path=['checks','velero','provider','interruption']
         self.assert_evidence_rejected('providers',[(path,None)]+[

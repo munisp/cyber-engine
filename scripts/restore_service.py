@@ -22,7 +22,7 @@ from cyberengine import exports
 from cyberengine.reports import timestamp
 from cyberengine.relay import read_file
 from cyberengine.store import digest
-from scripts import restore_pins
+from scripts import restore_audit, restore_pins
 from scripts.restore_pins import BACKUP, validate_pin
 from cyberengine.stage import write_private
 from scripts.lab import HOST,address,require,wait
@@ -194,6 +194,7 @@ def observe(lab,home,authorized):
     certificates(root)
     peer,kv = 'http://'+address(),'http://'+address()
     endpoint = address()
+    audit = restore_audit.Audit(root)
     def boot():
         lab.start('etcd',['etcd','--name=only','--data-dir=kv','--listen-client-urls='+kv,
             '--advertise-client-urls='+kv,'--listen-peer-urls='+peer,
@@ -204,7 +205,7 @@ def observe(lab,home,authorized):
             '--authorization-mode=RBAC','--client-ca-file=clients.pem','--tls-cert-file='+str(lab.ca),
             '--tls-private-key-file='+str(lab.key),'--service-cluster-ip-range=10.250.0.0/24',
             '--service-account-issuer=https://localhost','--service-account-signing-key-file=account.key',
-            '--service-account-key-file=account.key'])
+            '--service-account-key-file=account.key',*audit.flags()])
     boot()
     base = 'https://'+endpoint
     def client(who):
@@ -321,13 +322,13 @@ def observe(lab,home,authorized):
                 raise RuntimeError('accepted another restore scope')
 
 
-        def fetch(namespace):
+        def fetch(namespace,tags=None):
             response=readers[namespace].get(backups.format(namespace)+'/'+BACKUP,headers={'Accept':METADATA})
-            return response.raise_for_status().content
+            return restore_audit.capture(response.raise_for_status(),tags).content
 
-        def confirm(namespace):
+        def confirm(namespace,tags=None):
             response=readers[namespace].get(path.format(namespace)+'/review',headers={'Accept':METADATA})
-            return response.raise_for_status().content
+            return restore_audit.capture(response.raise_for_status(),tags).content
 
         def read(namespace):
             check_receipt(namespace)
@@ -349,26 +350,34 @@ def observe(lab,home,authorized):
             collection=path.format(namespace)
             authorized()
             wait(lambda:client.get(collection+'/review').is_success,'reader access')
+            tags=[]
             for kind,denied in [('name',collection+'/other'),('namespace',path.format(other)+'/review'),
                                 ('list',collection)]:
                 authorized()
-                require(owner.get(denied).is_success and client.get(denied).status_code==403,
-                        'missing restore exclusion '+kind)
+                require(owner.get(denied).is_success,'missing restore fixture')
+                response=client.get(denied)
+                require(response.status_code==403,'missing restore exclusion '+kind)
+                if kind!='list':
+                    restore_audit.capture(response,tags)
                 counts[kind+'_denials']+=1
             base_path=backups.format(namespace)
             for kind,denied in [('name',base_path+'/other'),('namespace',backups.format(other)+'/'+BACKUP),
                                 ('list',base_path)]:
                 authorized()
-                require(owner.get(denied).is_success and client.get(denied,headers={'Accept':METADATA}).status_code==403,
-                        'missing backup exclusion '+kind)
+                require(owner.get(denied).is_success,'missing backup fixture')
+                response=client.get(denied,headers={'Accept':METADATA})
+                require(response.status_code==403,'missing backup exclusion '+kind)
+                if kind!='list':
+                    restore_audit.capture(response,tags)
                 lineage[kind+'_denials']+=1
             observations=[]
             def backup_metadata(ns):
-                raw=fetch(ns)
+                raw=fetch(ns,tags)
                 observations.append(ns)
                 return raw
             result=paired_read(namespace,pins[namespace],backup_pins[namespace],backup_metadata,read,
-                               authorized,confirm=confirm,failure_control=namespace=='control')
+                               authorized,confirm=lambda ns:confirm(ns,tags),failure_control=namespace=='control')
+            audit.record(namespace,'pair',tags)
             require(observations==[namespace]*3,'incomplete backup observations')
             lineage['metadata_reads']+=len(observations)
             check_receipt(namespace)
@@ -402,9 +411,14 @@ def observe(lab,home,authorized):
         def withdrawn(namespace,expected,expected_backup,after_restart=False):
             authorized()
             target=path.format(namespace)+'/review'
+            tags=[]
             def denied():
                 authorized()
-                return readers[namespace].get(target).status_code==403
+                response=readers[namespace].get(target)
+                if response.status_code!=403:
+                    return False
+                restore_audit.capture(response,tags)
+                return True
             if after_restart:
                 require(denied(),'withdrawn role returned after restart')
             else:
@@ -414,8 +428,10 @@ def observe(lab,home,authorized):
                     'withdrawal changed fixture')
             authorized()
             resource=backups.format(namespace)+'/'+BACKUP
-            require(readers[namespace].get(resource,headers={'Accept':METADATA}).status_code==403,
-                    'backup role survived withdrawal')
+            response=readers[namespace].get(resource,headers={'Accept':METADATA})
+            require(response.status_code==403,'backup role survived withdrawal')
+            restore_audit.capture(response,tags)
+            audit.record(namespace,'withdrawn',tags)
             verify_backup(owner.get(resource,headers={'Accept':METADATA}).raise_for_status().content,
                           expected_backup,namespace)
             lineage['retired_denials']+=1
@@ -524,7 +540,7 @@ def observe(lab,home,authorized):
         reject_changed(read('control'),pin,replacement,'restore UID changed')
         counts['late_replacement_rejected']+=1
 
-        def withdraw_backup_only(namespace):
+        def withdraw_backup_only(namespace,tags):
             require(namespace=='control','withdrawal outside control')
             roles=role_path.format(namespace)+'roles/one-report'
             authorized()
@@ -539,6 +555,7 @@ def observe(lab,home,authorized):
                 authorized()
                 response=peer_reader.get(resource,headers={'Accept':METADATA})
                 if response.status_code==403:
+                    restore_audit.capture(response,tags)
                     return True
                 verify_backup(response.raise_for_status().content,new_backup,namespace)
                 return False
@@ -548,14 +565,15 @@ def observe(lab,home,authorized):
             verify_backup(owner.get(resource,headers={'Accept':METADATA}).raise_for_status().content,
                           new_backup,namespace)
             authorized()
-            return confirm(namespace)
+            return confirm(namespace,tags)
 
         def retire():
             # Two in-flight observations share the same disposable control pair.
             # The inner one loses only Backup access. The outer one loses both.
             confirmed=[]
+            tags=[]
             def partial(namespace):
-                raw=withdraw_backup_only(namespace)
+                raw=withdraw_backup_only(namespace,tags)
                 verify_metadata(raw,replacement,namespace,'restore')
                 confirmed.append(namespace)
                 return raw
@@ -565,6 +583,8 @@ def observe(lab,home,authorized):
                 require(confirmed==['control'] and exc.request.method=='GET' and
                         exc.request.url.path==resource and exc.request.headers.get('Accept')==METADATA and
                         exc.response.status_code==403,'unexpected partial withdrawal failure')
+                restore_audit.capture(exc.response,tags)
+                audit.record('control','partial',tags)
                 lineage['backup_only_denial']=exc.response.status_code
                 lineage['restore_still_readable']=len(confirmed)
             else:
@@ -605,8 +625,9 @@ def observe(lab,home,authorized):
             return confirm(ns)
 
         before=recovery['cli_reads_checked']
+        prefix=[]
         try:
-            paired_read('default',pins['default'],backup_pins['default'],fetch,read,
+            paired_read('default',pins['default'],backup_pins['default'],lambda ns:fetch(ns,prefix),read,
                         authorized,confirm=lose_servers)
         except httpx.TransportError as exc:
             request=exc.request
@@ -617,6 +638,7 @@ def observe(lab,home,authorized):
             raise RuntimeError('unconfirmed restore escaped interruption')
         lost=recovery['cli_reads_checked']-before
         require(lost==1,'expected one interrupted CLI result')
+        audit.record('default','interrupted',prefix)
         restart(stopped=True)
         empty()
         prior=counts['retired_denials']+lineage['retired_denials']
@@ -630,7 +652,11 @@ def observe(lab,home,authorized):
         withdrawn('default',pins['default'],backup_pins['default'])
         authorized()
         require(failure_reads==[0,1] and 'status' not in result,'control isolation')
-        return result,dict(failure_control=dict(phase='Failed',result=expected_failure[0],
+        lab.stop('kubernetes')
+        lab.stop('etcd')
+        summary=restore_audit.reconcile(audit.boots)
+        authorized()
+        return result,dict(audit=summary,failure_control=dict(phase='Failed',result=expected_failure[0],
                            before_restart=failure_reads.count(0),after_restart=failure_reads.count(1)),
                            phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,

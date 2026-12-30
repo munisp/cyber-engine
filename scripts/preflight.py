@@ -606,7 +606,11 @@ def check_providers(report):
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
-                           'workloads','isolation','backup','receipts','failure_control','interruption'})
+                           'workloads','isolation','backup','receipts','failure_control','interruption','audit'})
+    exact(restore['audit'],dict(level='Metadata',boots=4,matched_pairs=6,cli_reads=16,
+                               bracketed_cli_reads=6,metadata_reads=24,withdrawal_denials=8,
+                               scope_denials=24,partial_denials=2,retained_restore=1,
+                               prefix_reads=3,interrupted_prefixes=1))
     outage=restore['interruption']
     require(type(outage) is dict and type(outage.get('recovery_ms')) is int and
             0 < outage['recovery_ms'] < 600000)
@@ -704,7 +708,8 @@ def check_history_readers(records, phase):
                 set(row) == {'tenant','verified','ranges','outcome'} and row['tenant'] == expected)
         verified, ranges = row['verified'], row['ranges']
         require(integers([verified,ranges]))
-        if row['outcome'] == 'watermark_lost':
+        if row['outcome'] in ('watermark_lost','leader_changed'):
+            require(row['outcome']!='leader_changed' or phase==1)
             # Only opening and closing bounds can be retried. Never a partial poll.
             require(not lost and (ranges,verified) in ((0,0),(1,size)))
             lost = True

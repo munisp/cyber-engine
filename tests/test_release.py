@@ -181,7 +181,7 @@ class SignedRelease(unittest.TestCase):
                                control='access-policy',report={})).encode()
         for name in ('stream.jsonl','stream.ndjson','renamed.txt'):
             check_source(name,public+b'\n'+public)
-            for row in (report,b'{"purpose":"staging-audit"}',b'{"token":"synthetic"}',
+            for row in (report,b'{"auditID":"synthetic"}',b'{"audit_id":"synthetic"}',b'{"purpose":"staging-audit"}',b'{"token":"synthetic"}',
                         b'{"a":1,"a":2}',b'{"truncated"'):
                 with self.subTest(name=name,row=row),self.assertRaises(ValueError):
                     check_source(name,b'\xef\xbb\xbf'+public+b'\n'+row+b'\n'+public)

@@ -9,7 +9,7 @@ from cyberengine.inbox import Stream,position,apply,topic_generation
 from cyberengine.store import digest
 from scripts.lab import require
 from scripts import standby
-from scripts.quorum import initial_descriptions,confirm_prefix,replay_histories,WatermarkHandleLost,ReaderRetired
+from scripts.quorum import initial_descriptions,confirm_prefix,replay_histories,WatermarkHandleLost,WatermarkLeaderChanged,ReaderRetired
 from time import monotonic
 
 
@@ -139,6 +139,26 @@ def consume(settings,db_options,stream,key,manifest,start,end,owner=None):
         consumer.close()
 
 
+def read_bounds(client,part,timeout,size,record):
+    """Only an uncached read may signal a restart of both tenant histories."""
+    try:
+        pair=client.get_watermark_offsets(part,timeout=timeout,cached=False)
+    except KafkaException as exc:
+        if not exc.args or not isinstance(exc.args[0],KafkaError):
+            raise
+        code=exc.args[0].code()
+        if code==KafkaError._DESTROY_BROKER:
+            record['outcome']='watermark_lost'
+            raise WatermarkHandleLost('broker lost during range read') from exc
+        # Only the leader-loss phase has a twelve-message sender commitment.
+        if code==KafkaError.NOT_LEADER_FOR_PARTITION and size==12:
+            record['outcome']='leader_changed'
+            raise WatermarkLeaderChanged('leader changed during range read') from exc
+        raise
+    record['ranges']+=1
+    return pair
+
+
 class Recovery:
     def __init__(self,lab,readers,admin,cluster,topics,keys):
         self.lab,self.readers,self.admin=lab,readers,admin
@@ -182,16 +202,7 @@ class Recovery:
                     require(left>0,'publisher history deadline')
                     return min(left,15)
                 def bounds():
-                    try:
-                        pair=client.get_watermark_offsets(part,timeout=remaining(),cached=False)
-                        record['ranges']+=1
-                        return pair
-                    except KafkaException as exc:
-                        if (exc.args and isinstance(exc.args[0],KafkaError) and
-                                exc.args[0].code()==KafkaError._DESTROY_BROKER):
-                            record['outcome']='watermark_lost'
-                            raise WatermarkHandleLost('broker lost during range read') from exc
-                        raise
+                    return read_bounds(client,part,remaining(),len(manifest),record)
                 count=confirm_prefix(stream,manifest,self.keys[tenant],bounds,
                                      lambda:client.poll(remaining()),verified=verified)
                 record['outcome']='complete'
