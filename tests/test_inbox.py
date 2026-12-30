@@ -150,6 +150,75 @@ class PrefixRecovery(unittest.TestCase):
             self.assertEqual(calls,['harbor'])
 
 
+    def test_planned_close_and_handle_loss_share_the_original_deadlines(self):
+        from scripts.quorum import replay_histories, ReaderRetired, WatermarkHandleLost
+        for failures in ((ReaderRetired,WatermarkHandleLost),(WatermarkHandleLost,ReaderRetired)):
+            reads=[]
+            checks=[]
+            def read(tenant,deadline):
+                reads.append((tenant,deadline))
+                if tenant=='summit' and len(reads)<=4:
+                    raise failures[len(reads)//2-1]()
+                return 24
+            result=replay_histories(lambda:checks.append(len(reads)),read,clock=lambda:len(reads),
+                                    retirement=True)
+            self.assertEqual(result,dict(harbor=24,summit=24))
+            self.assertEqual(reads,[('harbor',30),('summit',31)]*3)
+            self.assertEqual(checks,[0,2,4,6])
+
+    def test_retirement_cannot_hide_a_second_lost_handle(self):
+        from scripts.quorum import replay_histories, ReaderRetired, WatermarkHandleLost
+        failures=iter((WatermarkHandleLost,ReaderRetired,WatermarkHandleLost))
+        def read(tenant,deadline):
+            if tenant=='summit':
+                raise next(failures)()
+            return 24
+        with self.assertRaises(WatermarkHandleLost):
+            replay_histories(lambda:None,read,retirement=True)
+        self.assertEqual(list(failures),[])
+
+    def test_wrong_missing_or_repeated_reader_retirement_stops_the_pair(self):
+        from scripts.quorum import replay_histories, ReaderRetired
+        for role,count,planned in [('harbor',24,True),('summit',12,True),('summit',24,False),
+                                   ('summit',24,True),(None,24,True)]:
+            def read(tenant,deadline):
+                if tenant==role:
+                    raise ReaderRetired()
+                return count
+            with self.subTest(role=role,count=count,planned=planned),self.assertRaisesRegex(
+                    RuntimeError,'reader retirement'):
+                replay_histories(lambda:None,read,retirement=planned)
+
+
+class ReaderEvidence(unittest.TestCase):
+    def test_loss_may_only_interrupt_opening_or_closing_ranges(self):
+        from scripts.preflight import check_history_readers
+        def entry(t,n,r,status):
+            return dict(tenant=t,verified=n,ranges=r,outcome=status)
+        h=entry('harbor',24,2,'complete')
+        s=entry('summit',24,2,'complete')
+        pause=[h,entry('summit',12,1,'retired')]
+        for n,r in ((0,0),(24,1)):
+            for loss in ([entry('harbor',n,r,'watermark_lost')],
+                         [h,entry('summit',n,r,'watermark_lost')]):
+                check_history_readers(loss+pause+[h,s],2)
+                check_history_readers(pause+loss+[h,s],2)
+                for bad in (loss+loss+pause+[h,s],pause+loss+[s],loss+pause+[h],pause+[h,s]+loss):
+                    with self.assertRaises(ValueError):
+                        check_history_readers(bad,2)
+        for n,r in ((1,0),(12,1),(0,1),(24,2),(24,True),(24.0,1)):
+            with self.assertRaises(ValueError):
+                check_history_readers([entry('harbor',n,r,'watermark_lost')]+pause+[h,s],2)
+
+    def test_initial_empty_history_still_requires_both_bounds(self):
+        from scripts.preflight import check_history_readers
+        pair=[dict(tenant=t,verified=0,ranges=2,outcome='complete') for t in ('harbor','summit')]
+        check_history_readers(pair,0)
+        for bad in (pair[::-1],pair[:1],pair*2,[pair[0]|dict(ranges=1),pair[1]]):
+            with self.assertRaises(ValueError):
+                check_history_readers(bad,0)
+
+
 class ProducerProofs(unittest.TestCase):
     """Offline signed records for the publisher checks. No broker runs here."""
 
@@ -165,6 +234,16 @@ class ProducerProofs(unittest.TestCase):
         data = dict(offset=index, partition=0, topic=self.stream.topic, error=None,
                     key=item['ref'].encode(), value=seal(item, self.key))
         return SimpleNamespace(**{k:lambda v=v:v for k,v in (data|changes).items()})
+
+    def test_reader_progress_excludes_unverified_or_out_of_order_receipts(self):
+        from scripts.quorum import confirm_prefix
+        for bad in (self.message(11,key=b'wrong'),self.message(12)):
+            progress=[]
+            stream=iter([self.message(i) for i in range(11)]+[bad])
+            with self.assertRaises((ValueError,RuntimeError)):
+                confirm_prefix(self.stream,self.manifest[:24],self.key,lambda:(0,24),
+                               stream.__next__,verified=progress.append)
+            self.assertEqual(progress,list(range(1,12)))
 
     def test_prior_receipts_checked_from_zero_on_each_resume(self):
         from scripts.quorum import confirm_prefix

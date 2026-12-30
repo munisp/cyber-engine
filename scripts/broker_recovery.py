@@ -9,7 +9,7 @@ from cyberengine.inbox import Stream,position,apply,topic_generation
 from cyberengine.store import digest
 from scripts.lab import require
 from scripts import standby
-from scripts.quorum import initial_descriptions,confirm_prefix,replay_histories,WatermarkHandleLost
+from scripts.quorum import initial_descriptions,confirm_prefix,replay_histories,WatermarkHandleLost,ReaderRetired
 from time import monotonic
 
 
@@ -149,15 +149,27 @@ class Recovery:
         install(lab.pg)
         self.records={t:dict(start_positions=[],committed=0,redeliveries=0) for t in TENANTS}
 
-    def prefixes(self,expected):
+    def prefixes(self,expected,*,retirement):
         """Use each tenant's read-only identity before allowing either publisher."""
+        histories={t:tuple(map(digest,expected[t])) for t in TENANTS}
+        require(not retirement or all(len(v)==24 for v in histories.values()),'retirement phase')
+        pending=retirement
+        readers=[]
         def check_topics():
             require(describe(self.admin,self.cluster,self.topics)==self.streams,
                     'topic changed during replay')
 
         def replay(tenant,deadline):
             stream=self.streams[tenant]
-            manifest=tuple(map(digest,expected[tenant]))
+            manifest=histories[tenant]
+            record=dict(tenant=tenant,verified=0,ranges=0,outcome='pending')
+            def verified(count):
+                nonlocal pending
+                record['verified']=count
+                if pending and tenant=='summit' and count==12:
+                    pending=False
+                    record['outcome']='retired'
+                    raise ReaderRetired('planned close before final range check')
             client=Consumer(self.readers[tenant]|{'group.id':'inbox-'+tenant,
                 'enable.auto.commit':False,'enable.auto.offset.store':False,
                 'auto.offset.reset':'error','allow.auto.create.topics':False})
@@ -171,18 +183,25 @@ class Recovery:
                     return min(left,15)
                 def bounds():
                     try:
-                        return client.get_watermark_offsets(part,timeout=remaining(),cached=False)
+                        pair=client.get_watermark_offsets(part,timeout=remaining(),cached=False)
+                        record['ranges']+=1
+                        return pair
                     except KafkaException as exc:
                         if (exc.args and isinstance(exc.args[0],KafkaError) and
                                 exc.args[0].code()==KafkaError._DESTROY_BROKER):
+                            record['outcome']='watermark_lost'
                             raise WatermarkHandleLost('broker lost during range read') from exc
                         raise
-                return confirm_prefix(stream,manifest,self.keys[tenant],bounds,
-                                      lambda:client.poll(remaining()))
+                count=confirm_prefix(stream,manifest,self.keys[tenant],bounds,
+                                     lambda:client.poll(remaining()),verified=verified)
+                record['outcome']='complete'
+                return count
             finally:
                 client.close()
+                readers.append(record)
 
-        return replay_histories(check_topics,replay)
+        counts=replay_histories(check_topics,replay,retirement=retirement)
+        return counts,readers
 
     def drain(self,expected,phase):
         require(phase in (0,1,2) and all(len(v['start_positions'])==phase for v in self.records.values()),

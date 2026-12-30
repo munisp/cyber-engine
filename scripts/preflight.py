@@ -692,6 +692,34 @@ def check_custody(report):
     require(json.dumps(report,sort_keys=True)==json.dumps(expected,sort_keys=True))
 
 
+def check_history_readers(records, phase):
+    """Derive permissible progress independently from the write phase and reader order."""
+    require(type(records) is list and 2 <= len(records) <= 6)
+    size = phase*12
+    lost = retired = finished = False
+    expected = 'harbor'
+    for row in records:
+        require(not finished and type(row) is dict and
+                set(row) == {'tenant','verified','ranges','outcome'} and row['tenant'] == expected)
+        verified, ranges = row['verified'], row['ranges']
+        require(integers([verified,ranges]))
+        if row['outcome'] == 'watermark_lost':
+            # Only opening and closing bounds can be retried. Never a partial poll.
+            require(not lost and (ranges,verified) in ((0,0),(1,size)))
+            lost = True
+        elif row['outcome'] == 'retired':
+            require(phase == 2 and expected == 'summit' and not retired and (ranges,verified) == (1,12))
+            retired = True
+        else:
+            require(row['outcome'] == 'complete' and (ranges,verified) == (2,size))
+            if expected == 'harbor':
+                expected = 'summit'
+                continue
+            finished = True
+        expected = 'harbor'
+    require(finished and retired == (phase == 2))
+
+
 def check_kafka_writes(kafka):
     marks=kafka['recovery_marks_us']
     require(type(marks) is list and len(marks)==4 and integers(marks)
@@ -701,10 +729,11 @@ def check_kafka_writes(kafka):
     require(type(writes) is list and len(writes)==3)
     for i,(phase,allowed) in enumerate([('initial',{1}),('leader_loss',{2,3}),('rejoined',{1,2,3})]):
         row=writes[i]
-        require(type(row) is dict and set(row)=={'leaders','prefixes','verified_reports','phase'}
+        require(type(row) is dict and set(row)=={'leaders','prefixes','verified_reports','phase','readers'}
                 and row['phase']==phase and type(row['leaders']) is dict
                 and set(row['leaders'])=={'harbor','summit'} and integers(row['leaders'].values())
                 and set(row['leaders'].values())<=allowed)
+        check_history_readers(row['readers'],i)
         exact(row['prefixes'],dict(harbor=12*i,summit=12*i))
         exact(row['verified_reports'],dict(harbor=12,summit=12))
 

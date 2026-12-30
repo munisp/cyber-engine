@@ -238,7 +238,7 @@
   "metrics": {
     "events": 57,
     "event_bytes": 22473,
-    "p95_seconds": 19,
+    "p95_seconds": 18,
     "by_state": {
       "acknowledged": 1,
       "closed": 1,
@@ -288,7 +288,7 @@
     "policy_matches": true
   },
   "business_recovery": {
-    "restore_seconds": 0.00178,
+    "restore_seconds": 0.000295,
     "lost_committed_rows": 0,
     "totals": {
       "STN": [
@@ -319,7 +319,7 @@
       "identity": "Managed identity, MFA, secrets lifecycle and key custody",
       "distribution": "Reviewed dependency, image, license and provenance evidence"
     },
-    "scope_version": "845539719d3f5ec7a90a53cb9963428e2cddc5214dd900cc3c56b219f2bc4ea3",
+    "scope_version": "bef8b588368acf5c04a6096c454c6ea0234026b11fd52e94ecff9aa7f2eae01c",
     "supplier_access_current": true,
     "expired_subjects": [],
     "unowned_assets": [],
@@ -333,27 +333,27 @@
       "harbor": {
         "verified_receipts": 40,
         "slowest_ms": [
-          218.73,
-          209.46,
-          198.32,
-          197.18,
-          196.41
+          357.06,
+          352.17,
+          324.44,
+          316.52,
+          289.04
         ],
-        "p95_ms": 198.32
+        "p95_ms": 324.44
       },
       "summit": {
         "verified_receipts": 40,
         "slowest_ms": [
-          131.51,
-          126.78,
-          105.98,
-          89.89,
-          83.62
+          147.1,
+          146.35,
+          132.95,
+          127.68,
+          114.43
         ],
-        "p95_ms": 105.98
+        "p95_ms": 132.95
       }
     },
-    "p95_ms": 196.41
+    "p95_ms": 289.04
   },
   "source_recovery": {
     "collector_recovery": {

@@ -23,6 +23,16 @@ The Apache archive returned HTTP 503 during dependency setup. For [the replay co
 
 The inventory hash covers the output of `find bin config libs -type f | LC_ALL=C sort | xargs sha256sum` from the extracted Kafka directory. The three launch scripts matched the Apache Kafka 4.0.0 source tag. All 20 Kafka 4.0.0 JARs differed in archive bytes from Maven Central. The entry names and every uncompressed entry matched. This comparison does not establish archive identity, publisher signature verification or independent distribution approval.
 
+## Kafka reader recovery before publishing
+
+In `make resilience`, the two publishers wait until both read-only consumers have verified the retained receipts against the original signed messages and ordered commitments. Each phase expects 0, 12 or 24 prior receipts per tenant. Consumers start at offset zero, make uncached range requests before and after replay and never store or commit offsets. The supervisor checks the cluster and both topic generations before every attempt and again before publication.
+
+After broker rejoin the lab deliberately closes Summit's consumer after verification of its twelfth retained receipt. Harbor has already verified 24. Neither result permits a write. Fresh consumers must verify all 24 receipts for each tenant from zero. This is a controlled close of a disposable reader. It does not establish recovery from a host outage.
+
+A destroyed local broker handle during an opening or closing range request permits one additional replay per phase. A second loss stops publication. The planned close neither consumes nor renews this allowance. Retries preserve each reader's original 30-second deadline. Permission errors, changed topics, invalid signatures, offsets out of order, polling failures and changed ranges stop publication.
+
+In `evidence/resilience.json`, each entry of `kafka.write_checks` includes an ordered `readers` list. Each row names a synthetic tenant, counts verified messages and successful range reads, and records the outcome. A lost handle with zero range reads means the opening check failed. One range read and a fully verified prefix mean the closing check failed. Only the planned retirement may end with a partially verified prefix. Review requires a final uninterrupted pair in Harbor then Summit order. Replayed records never count as new deliveries.
+
 ## Reproduce
 
 Use a disposable, single-user Debian 13 amd64 VM with CPython 3.12, OpenJDK 21, Go 1.27.5, Node 20+, GNU Make, curl, tar, unzip, dpkg-deb and normal Debian runtime libraries. For all suites reserve at least 12 GiB of scratch space and 12 GiB of RAM for this setup. Use an unprivileged account. Review the distribution manifest, Go modules and Python pins before enabling package downloads. Keep the scratch path short, private and outside the repository.

@@ -461,6 +461,7 @@ test_resealed_provider_checks_require_internal_authorization (tests.test_hold.Pr
 test_resealed_provider_pass_preserves_prior_gap (tests.test_hold.PreflightTests.test_resealed_provider_pass_preserves_prior_gap) ... ok
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
+test_resealed_reader_history_requires_interruption_and_complete_replay (tests.test_hold.PreflightTests.test_resealed_reader_history_requires_interruption_and_complete_replay) ... ok
 test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix (tests.test_hold.PreflightTests.test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_restart_needs_both_exact_ledger_prefixes (tests.test_hold.PreflightTests.test_resealed_restart_needs_both_exact_ledger_prefixes) ... ok
@@ -503,12 +504,18 @@ test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wr
 test_changed_topic_blocks_reader_reopen (tests.test_inbox.PrefixRecovery.test_changed_topic_blocks_reader_reopen) ... ok
 test_lost_second_range_discards_first_result_and_rechecks_both_topics (tests.test_inbox.PrefixRecovery.test_lost_second_range_discards_first_result_and_rechecks_both_topics) ... ok
 test_original_deadline_applies_on_reopen_and_after_last_read (tests.test_inbox.PrefixRecovery.test_original_deadline_applies_on_reopen_and_after_last_read) ... ok
+test_planned_close_and_handle_loss_share_the_original_deadlines (tests.test_inbox.PrefixRecovery.test_planned_close_and_handle_loss_share_the_original_deadlines) ... ok
+test_retirement_cannot_hide_a_second_lost_handle (tests.test_inbox.PrefixRecovery.test_retirement_cannot_hide_a_second_lost_handle) ... ok
 test_single_retry_only_for_watermark_handle_loss (tests.test_inbox.PrefixRecovery.test_single_retry_only_for_watermark_handle_loss) ... ok
+test_wrong_missing_or_repeated_reader_retirement_stops_the_pair (tests.test_inbox.PrefixRecovery.test_wrong_missing_or_repeated_reader_retirement_stops_the_pair) ... ok
 test_missing_changed_and_reordered_interior_records_stop_resume (tests.test_inbox.ProducerProofs.test_missing_changed_and_reordered_interior_records_stop_resume) ... ok
 test_prior_receipts_checked_from_zero_on_each_resume (tests.test_inbox.ProducerProofs.test_prior_receipts_checked_from_zero_on_each_resume) ... ok
 test_range_loss_or_new_tail_stops_the_next_write (tests.test_inbox.ProducerProofs.test_range_loss_or_new_tail_stops_the_next_write) ... ok
+test_reader_progress_excludes_unverified_or_out_of_order_receipts (tests.test_inbox.ProducerProofs.test_reader_progress_excludes_unverified_or_out_of_order_receipts) ... ok
 test_reports_may_arrive_in_any_order_but_each_must_match_its_submission (tests.test_inbox.ProducerProofs.test_reports_may_arrive_in_any_order_but_each_must_match_its_submission) ... ok
 test_wrong_ack_binding_fails_even_with_all_offsets (tests.test_inbox.ProducerProofs.test_wrong_ack_binding_fails_even_with_all_offsets) ... ok
+test_initial_empty_history_still_requires_both_bounds (tests.test_inbox.ReaderEvidence.test_initial_empty_history_still_requires_both_bounds) ... ok
+test_loss_may_only_interrupt_opening_or_closing_ranges (tests.test_inbox.ReaderEvidence.test_loss_may_only_interrupt_opening_or_closing_ranges) ... ok
 test_damaged_prefix_or_missing_reference_blocks_resume (tests.test_inbox.SignedPositions.test_damaged_prefix_or_missing_reference_blocks_resume) ... ok
 test_known_signature_at_wrong_position_or_key_is_rejected (tests.test_inbox.SignedPositions.test_known_signature_at_wrong_position_or_key_is_rejected) ... ok
 test_mutable_or_unbounded_sender_history_is_rejected (tests.test_inbox.SignedPositions.test_mutable_or_unbounded_sender_history_is_rejected) ... ok
@@ -1000,6 +1007,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1000 tests in 393.627s
+Ran 1007 tests in 303.607s
 
 OK

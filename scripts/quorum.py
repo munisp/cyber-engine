@@ -146,26 +146,41 @@ class WatermarkHandleLost(RuntimeError):
     """The read-only range request lost its local Kafka broker handle."""
 
 
-def replay_histories(check_topics, replay, clock=monotonic):
-    """Retry only a lost range query, reopening both streams under the same deadlines."""
+class ReaderRetired(RuntimeError):
+    """Planned local reader shutdown after the first half of Summit's retained history."""
+
+
+def replay_histories(check_topics, replay, clock=monotonic, *, retirement=False):
+    """One loss retry per phase. A separate planned retirement never resets that budget."""
+    require(type(retirement) is bool, 'invalid reader retirement plan')
     deadlines = {}
-    for attempt in range(2):
+    retried = retired = False
+    for _ in range(3):
         check_topics()
         counts = {}
-        try:
-            for tenant in TENANTS:
-                deadline = deadlines.setdefault(tenant, clock()+30)
-                require(clock() < deadline, 'publisher history deadline')
+        for tenant in TENANTS:
+            deadline = deadlines.setdefault(tenant, clock()+30)
+            require(clock() < deadline, 'publisher history deadline')
+            try:
                 counts[tenant] = replay(tenant, deadline)
-                require(clock() < deadline, 'publisher history deadline')
-        except WatermarkHandleLost:
-            if attempt:
-                raise
-            # No writes or offset commits have occurred. Discard partial
-            # results and revalidate both topic generations before reopening.
-            continue
-        check_topics()
-        return counts
+            except WatermarkHandleLost:
+                if retried:
+                    raise
+                retried = True
+                break
+            except ReaderRetired:
+                require(retirement and not retired and tenant == 'summit' and counts == {'harbor':24},
+                        'unexpected reader retirement')
+                retired = True
+                break
+            require(clock() < deadline, 'publisher history deadline')
+        else:
+            require(retirement == retired, 'missing reader retirement')
+            check_topics()
+            return counts
+        # All opened consumers have closed. Recheck topic generations
+        # before restarting at offset zero, discarding even a verified peer.
+    raise RuntimeError('publisher history retry limit')
 
 
 def check_range(bounds, count):
@@ -173,7 +188,7 @@ def check_range(bounds, count):
             and bounds==(0,count), 'unexpected retained receipt range')
 
 
-def confirm_prefix(stream, manifest, key, bounds, read):
+def confirm_prefix(stream, manifest, key, bounds, read, *, verified=None):
     """Replay a bounded sender commitment. Never advance a group offset."""
     count=len(manifest)
     require(type(manifest) is tuple and count in (0,12,24), 'unexpected producer history')
@@ -181,6 +196,8 @@ def confirm_prefix(stream, manifest, key, bounds, read):
     for n in range(count):
         offset,_=decode(stream,manifest,key,read())
         require(offset==n, 'receipt prefix reordered')
+        if verified is not None:
+            verified(n+1)
     check_range(bounds(),count)
     return count
 
@@ -333,7 +350,8 @@ group.initial.rebalance.delay.ms=0
         require(phase<3 and len(stages)==phase+1 and
                 all(len(expected[t])==phase*12 for t in TENANTS),'wrong sender phase')
         # No writes until both retained prefixes match, including their topic IDs.
-        prefixes=recovery.prefixes(expected)
+        prefixes,readers=recovery.prefixes(expected,retirement=phase==2)
+        require(prefixes=={t:len(expected[t]) for t in TENANTS},'incomplete pre-publication histories')
         validated=monotonic_ns()
         deliveries={t:[] for t in TENANTS}
         for t,topic in topics.items():
@@ -349,7 +367,7 @@ group.initial.rebalance.delay.ms=0
         require(pending==[0,0],'missing broker acknowledgement')
         reports={t:confirm_acks(recovery.streams[t],tuple(map(digest,expected[t])),
                                 keys[t],deliveries[t]) for t in TENANTS}
-        writes.append(dict(phase=stages[-1],leaders=dict(leaders),prefixes=prefixes,
+        writes.append(dict(phase=stages[-1],leaders=dict(leaders),prefixes=prefixes,readers=readers,
                            verified_reports=reports))
         return validated,monotonic_ns()
     recovery=Recovery(lab,clients['reader'],admin,cluster,topics,keys)

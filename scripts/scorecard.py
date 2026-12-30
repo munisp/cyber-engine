@@ -84,6 +84,8 @@ def main(target):
     custody=read('evidence/custody.json')
     check_custody(custody)
     pg,kafka=resilience['postgres'],resilience['kafka']
+    losses = [f"{w['phase']} / {r['tenant']} / {'closing' if r['ranges'] else 'opening'}"
+              for w in kafka['write_checks'] for r in w['readers'] if r['outcome']=='watermark_lost']
     cluster = read('evidence/cluster.json')
     live = data('service-checks')
     components = sum(len(names.split(', ')) for _,names,_ in live)
@@ -349,6 +351,7 @@ at the same second. The initial gap stayed unknown. A repeat evaluation adds no 
 <table><thead><tr><th>Service</th><th>Observed result</th><th>Scope limit</th></tr></thead><tbody>
 <tr><td>Kafka provenance</td><td>Both drills checked the same pinned {native['kafka_origin']['source']} and {native['kafka_origin']['files']} installed files before formatting, before each broker launch and after shutdown. Independent distribution review is pending.</td></tr>
 <tr><td>Kafka</td><td>{sum(row['verified'] for row in kafka['tenants'].values())} receipts matched after leader loss and rejoin. All {sum(sum(row['verified_reports'].values()) for row in kafka['write_checks'])} delivery reports matched. Degraded writes confirmed in {kafka['write_recovery_ms']/1000:.3f} s.</td><td>Three brokers shared one host.</td></tr>
+<tr><td>Kafka reader recovery</td><td>Summit closed after verifying 12 of 24 retained receipts. Both readers then verified all 24 each from offset zero. Lost broker handles during range checks ({len(losses)}) — {escape(', '.join(losses)) if losses else 'none observed'}.</td><td>Planned reader closure is separate from broker failure. Replayed receipts are excluded from delivery totals.</td></tr>
 <tr><td>Kafka recovery timing</td><td>Stop {stopped/1000:.2f} ms, observe new leaders {(elected-stopped)/1000:.2f} ms, verify prior receipts {(checked-elected)/1000:.2f} ms, publish and check acknowledgements {(acked-checked)/1000:.2f} ms.</td><td>Includes local checks and client waits. The leadership interval measures when the client observed both leaders.</td></tr>
 <tr><td>Kafka access</td><td>Both publishers saw their own topic at all three brokers before sending. Initial denials during propagation totaled {sum(state=='denied' for rows in kafka['publisher_observations'].values() for _,state in rows)}. {sum(len(decisions) for phase in kafka['broker_denials'].values() for decisions in phase.values())} broker denials across three phases under mutual TLS. All three brokers denied Harbor metadata after convergence. Observed visible replies during withdrawal: {sum(status=='visible' for _,status in kafka['withdrawal_observations']['after'])}. Summit still read its signed receipt.</td><td>Disposable certificates and new connections only. Independent key custody remains open.</td></tr>
 <tr><td>Kafka to PostgreSQL</td><td>Consumers resumed from offsets {kafka['inbox']['harbor']['start_positions'][1]} and {kafka['inbox']['summit']['start_positions'][1]} after promotion. They reconciled {sum(row['committed'] for row in kafka['inbox'].values())} receipts and {sum(row['redeliveries'] for row in kafka['inbox'].values())} deliberate redeliveries.</td><td>One host and a supervised switch. Sender history remained available.</td></tr>

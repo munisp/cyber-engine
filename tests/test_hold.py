@@ -966,6 +966,17 @@ class PreflightTests(unittest.TestCase):
         self.data[path]=original
         self.seal()
 
+    def test_resealed_reader_history_requires_interruption_and_complete_replay(self):
+        path=['kafka','write_checks',2,'readers']
+        history=json.loads(self.data['evidence/resilience.json'])['kafka']['write_checks'][2]['readers']
+        index,=[i for i,row in enumerate(history) if row['outcome']=='retired']
+        changes=[(path,None),(path,history[-2:]),(path,history[:-1]),(path,history[:-2]+history[-1:]),
+                 (path+[index,'verified'],11),(path+[index,'verified'],12.0),
+                 (path+[index,'ranges'],True),(path+[index,'tenant'],'harbor'),
+                 (path+[index,'outcome'],'watermark_lost'),
+                 (path+[len(history)-1,'ranges'],1),(path+[len(history)-2,'verified'],23)]
+        self.assert_evidence_rejected('resilience',changes)
+
     def test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks(self):
         changes = []
         marks = json.loads(self.data['evidence/resilience.json'])['kafka']['recovery_marks_us']
