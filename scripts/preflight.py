@@ -426,14 +426,14 @@ def provider_quality(row, verdict):
             and following >= 60 and elapsed+following < 900)
     guard = dict(checkpoint_tenants=2, stale_exit=3, missing_peer_exit=3, reviewer_exit=3,
                  matched_deadline=True, continuity=dict(harbor='reviewer_signed', summit='unchanged'))
-    replay = dict(rejected=['different_enrollment','swapped_keys','wrong_digest'],
+    replay = dict(rejected=['different_enrollment','swapped_keys','wrong_digest','swapped_status'],
                   matched_generations=3, promoted=False, independent_custody=False,
                   release='held', customer_acceptance='pending')
     exact(timing, dict(offline_replay=replay, guard=guard, shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=elapsed,
                        late_seconds=elapsed-60, generation=generation, same_report=True,
                        before_due_seconds=lead, offline_past_due_seconds=offline,
                        recovery_seconds=recovery, following_seconds=following, verified_stopped_checkpoints=2,
-                       same_open_case=True, manual_run=False, new_observations=0))
+                       same_open_case=True, manual_run=False, new_observations=0, matched_status_reads=4))
     require(type(row.get('chain')) is dict and type(row['chain'].get('history')) is dict)
     quality = row['chain']['history'].get('quality')
     require(type(quality) is dict and type(quality.get('reasons')) is dict)

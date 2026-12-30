@@ -78,31 +78,38 @@ class GrantReview(unittest.TestCase):
     def review(self,docs,observer=None,pin=None):
         return review_chain(*self.args,grants=(observer or self.reader,docs,pin or digest(docs)))
 
-    def cadence_trial(self, manual=0, changed=False):
-        from scripts.provider_cadence import stopped_checkpoint
+    def cadence_trial(self, manual=0, changed=False, reader='analyst'):
+        from scripts.provider_cadence import stopped_checkpoint, read_status
+
+        def status():
+            return read_status(self.c, '', self.token(reader))
+
         self.send()
         self.act(self.plan,'run')
         cycle(self.cfg,'harbor')
-        first = self.request('analyst','assessment-status')
+        first = status()
         due = first['due']
         self.clock = Ed25519PrivateKey.generate()
         with patch('cyberengine.checkpoints.now',return_value=due-55):
             prior = stopped_checkpoint(self.cfg,first,self.clock)
         if changed:
-            self.request('analyst','assessment-status')
+            status()
         with patch('cyberengine.checkpoints.now',return_value=due+3):
             overdue = stopped_checkpoint(self.cfg,first,self.clock)
         if manual == 1:
             self.act(self.plan,'run')
         cycle(self.cfg,'harbor',lambda:due+5)
-        second = self.request('analyst','assessment-status')
+        with patch("cyberengine.api.now", return_value=due+5):
+            second = status()
         if manual == 2:
             self.act(self.plan,'run')
         cycle(self.cfg,'harbor',lambda:second['due']+1)
-        third = self.request('analyst','assessment-status')
-        self.act(self.plan,'revoke')
+        with patch("cyberengine.api.now", return_value=second['due']+1):
+            third = status()
+            self.act(self.plan,'revoke')
+            revoked = status()
         checkpoint = anchor.seal(self.cfg,'harbor',Ed25519PrivateKey.generate())
-        return checkpoint['body']['head'], ('lifespan_complete',first,second,third,prior,overdue)
+        return checkpoint['body']['head'], ('lifespan_complete',first,second,third,revoked,prior,overdue)
 
     def retained(self, manual=0):
         head, trial = self.cadence_trial(manual=manual)
@@ -128,6 +135,94 @@ class GrantReview(unittest.TestCase):
         self.request('analyst','assessment-status')
         with self.assertRaises(ValueError):
             review_cadence.reconcile(*args)
+
+    def test_four_real_status_responses_span_owner_withdrawal(self):
+        head, trial, _, archive, args = self.retained()
+        statuses = trial[1:5]
+        self.assertEqual([s['state'] for s in statuses], ['active']*3 + ['revoked'])
+        self.assertIsNone(statuses[-1]['due'])
+        self.assertEqual(len({s['_read']['request'] for s in statuses}), 4)
+        self.assertEqual(len({s['_read']['tag'] for s in statuses}), 4)
+        self.assertEqual(self.replay_trial(head, trial)['matched_status_reads'], 4)
+        self.assertEqual(review_cadence.reconcile(*args)['cadence']['matched_status_reads'], 4)
+        self.assertNotIn(b'report_ref', archive.read_bytes())
+        for private in (args[2], statuses[0]['_read'], {'status_reads': args[2]['body']['status_reads']},
+                        {'purpose': 'cyber-engine/provider-cadence/v1'}):
+            with self.assertRaises(ValueError):
+                check_document(private)
+
+    def test_valid_owner_status_does_not_count_as_analyst_receipt(self):
+        head, trial = self.cadence_trial(reader='owner')
+        with self.assertRaisesRegex(RuntimeError, 'unmatched analyst receipt'):
+            self.replay_trial(head, trial)
+
+    def test_resigned_reads_cannot_change_request_actor_or_worker(self):
+        _, _, signer, _, args = self.retained()
+        body = args[2]['body']
+        reads = body['status_reads']
+        for change in (dict(tag=reads[0]['tag']), dict(request='e'*32),
+                       dict(worker=dict(checked=1, retry_after=None)),
+                       dict(worker=dict(checked=True, retry_after=None)),
+                       dict(worker=dict(checked=1, retry_after=3)), dict(actor='owner')):
+            changed = [reads[0], reads[1] | change, *reads[2:]]
+            packet = custody.sign(signer, body | dict(status_reads=changed))
+            with self.subTest(change=change), self.assertRaises((ValueError, RuntimeError)):
+                review_cadence.reconcile(*args[:2], packet, digest(packet), *args[4:])
+
+    def test_reordered_duplicate_or_incomplete_status_reads_are_refused(self):
+        _, _, signer, _, args = self.retained()
+        body = args[2]['body']
+        reads = body['status_reads']
+        for changed in (reads[:3], reads + reads[:1], reads[:2] + reads[2:][::-1],
+                        reads[:1]*2 + reads[2:], reads[::-1]):
+            packet = custody.sign(signer, body | dict(status_reads=changed))
+            with self.assertRaises((ValueError, RuntimeError)):
+                review_cadence.reconcile(*args[:2], packet, digest(packet), *args[4:])
+
+    def test_unapproved_worker_fields_never_reach_private_archive(self):
+        _, trial, signer, archive, args = self.retained()
+        proof = trial[1]['_read']
+        proof['worker'] = dict(checked=1, retry_after=None, extra='unrelated')
+        other = archive.with_name('other')
+        with self.assertRaises(RuntimeError):
+            review_cadence.retain(other, self.binding, trial, args[2]['body']['terminal'], signer, args[-1])
+        self.assertFalse(other.exists())
+
+    def test_active_reply_cannot_stand_in_for_revoked_read(self):
+        head, trial = self.cadence_trial()
+        with self.assertRaisesRegex(RuntimeError, 'withdrawn response'):
+            self.replay_trial(head, trial[:4] + (trial[3],) + trial[-2:])
+
+    def test_recovered_pass_is_unknown_to_analyst_after_owner_withdrawal(self):
+        # Leave a real gap case open before a corrective synthetic report arrives.
+        self.act(self.plan, 'run')
+        cycle(self.cfg, 'harbor')
+        gap, = self.request('analyst', 'assessment-status')['results']
+        self.assertEqual(gap['reason'], 'missing')
+        self.issue(report={'result': True})
+        _, trial, _, _, args = self.retained()
+        current, = trial[3]['results']
+        after, = trial[4]['results']
+        self.assertEqual(current['result'], 'pass')
+        self.assertEqual(current['incident'], gap['incident'])
+        self.assertEqual((after['result'], after['reason']), ('unknown', 'revoked'))
+        self.assertNotIn('report_ref', after)
+        self.assertIsNone(after['evidence'])
+        result = review_cadence.reconcile(*args)
+        self.assertEqual(result['cadence']['matched_status_reads'], 4)
+        self.assertEqual(result['cadence']['generation'], 4)
+
+    def test_withdrawal_removes_positive_claim_and_preserves_history(self):
+        from scripts.provider_cadence import withdrawn
+        proof = dict(request='a'*32, tag='b'*64, worker=None)
+        item = dict(result='pass', reason='reported', report_ref='r', evidence='e',
+                    signal_ref='s', summary={}, incident='prior')
+        last = dict(bindings=[['access-policy','app']], state='active', due=37, results=[item])
+        result = withdrawn(last, proof)
+        self.assertEqual(result['results'], [dict(incident='prior', result='unknown',
+                                                  reason='revoked', evidence=None)])
+        self.assertEqual(last['results'][0]['result'], 'pass')
+        self.assertEqual(last['due'], 37)
 
     def test_offline_schedule_requires_bound_scope_and_distinct_pins(self):
         _, _, _, _, args = self.retained()
@@ -164,7 +259,7 @@ class GrantReview(unittest.TestCase):
             late_seconds=5, generation=3, same_report=True, same_open_case=True,
             before_due_seconds=55, offline_past_due_seconds=3, recovery_seconds=2,
             following_seconds=61, verified_stopped_checkpoints=2,
-            manual_run=False, new_observations=0))
+            manual_run=False, new_observations=0, matched_status_reads=4))
 
     def test_elapsed_time_alone_cannot_prove_automatic_execution(self):
         head, trial = self.cadence_trial(manual=1)

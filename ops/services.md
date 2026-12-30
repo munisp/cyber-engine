@@ -158,7 +158,15 @@ One operator controls these synthetic keys. A signed local continuation cannot e
 
 Restart the API and wait for one overdue evaluation. Then wait for the next scheduled evaluation, due 60 seconds after the recovered evaluation. Both must reuse the original report, observation time, verdict, evidence and open case. Neither may add a new observation. After withdrawal, the reviewer verifies both signed checkpoints against the retained public key and the tenant ledger. The checkpoint position must follow or equal the original scheduler receipt and precede the recovered one. Three consecutive scheduler receipts must match the persisted generations. Any intervening command, enrollment, observation or extra evaluation invalidates the measurement.
 
-After withdrawal, save the signed schedule archive with `scripts.review_cadence.retain`. Keep its digest and the two trusted public keys separately. The archive contains local checkpoint receipts and digests of the binding and scheduled observations. Retain the encrypted tenant snapshot and its corresponding policy and audit key privately. The disposable drill discards these materials on teardown. Only aggregate results enter the public record.
+#### Proving which status replies the analyst received
+
+For each provider, the lab records four analyst reads with distinct request IDs. The first follows the baseline evaluation and precedes the first stopped checkpoint. The second follows recovery and precedes the next scheduled evaluation. The third follows that evaluation and precedes owner withdrawal. The last follows withdrawal, before a replacement enrollment. Other readiness polls do not count.
+
+After withdrawal, save the signed schedule archive with `scripts.review_cadence.retain`. Keep its digest and the two trusted public keys separately. Version 2 retains the request ID, receipt tag and worker timing for each selected reply alongside the two checkpoints, terminal receipt and observation digests. Keep all these records, the encrypted tenant snapshot, its policy and audit key private. The disposable drill discards them on teardown. A version 1 archive lacks the status receipts. Preserve it as historical evidence and use a fresh exercise for the new check.
+
+A separate process reconstructs the four responses using the quarantined history, the scoped binding and the retained worker timing. It recomputes each request and response digest and matches the analyst, audit tag and position in the tenant ledger. It requires an owner withdrawal receipt. A revoked view has no next deadline and masks a previous pass as unknown while preserving the historical assessment. The synthetic reviewer also checks a newly signed copy with the last two receipts exchanged. That copy must fail even with its own matching digest.
+
+The public count `cadence.matched_status_reads` covers only these four reads. Three generations still reference one report. A worker timestamp or a successful analyst read cannot establish continuous availability or independent approval.
 
 For the isolated Wazuh fixture, run the following against a private copy of the recovered ledger with the original tenant policy and audit key.
 

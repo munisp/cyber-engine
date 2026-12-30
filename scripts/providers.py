@@ -89,7 +89,7 @@ def check_retired_copy(db,cfg,head,plans,report,tag):
                        (tag,ref)).fetchone()[0]==1,'restored delivery receipt')
 
 
-def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin, timing):
+def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin, timing, transposed):
     """A new process gets a standalone quarantined ledger and public verification inputs."""
     cfg = load(lab.path)
     with tempfile.TemporaryDirectory(dir=lab.root) as tmp:
@@ -106,15 +106,18 @@ def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin
         write_private(root/'clock.pub', witness)
         write_private(root/'archive', read_file(archive,8192))
 
-        def run(scope=binding, expected=pin, keys=('audit.pub','clock.pub')):
+        write_private(root/'transposed', canonical(transposed).encode())
+
+        def run(scope=binding, expected=pin, keys=('audit.pub','clock.pub'), source='archive'):
             return subprocess.run([sys.executable,'-m','scripts.review_cadence',root/'settings',*scope,
-                                   root/keys[0],root/keys[1],root/'archive','--expected',expected],
+                                   root/keys[0],root/keys[1],root/source,'--expected',expected],
                                   capture_output=True,env=lab.env,timeout=40)
 
         rejected = []
         for label, options in [('different_enrollment',dict(scope=['harbor',fresh,*binding[2:]])),
                                ('swapped_keys',dict(keys=('clock.pub','audit.pub'))),
-                               ('wrong_digest',dict(expected='0'*64))]:
+                               ('wrong_digest',dict(expected='0'*64)),
+                               ('swapped_status',dict(source='transposed',expected=digest(transposed)))]:
             result = run(**options)
             require(result.returncode == 2 and not result.stdout and
                     result.stderr.startswith(b'Review blocked.'),'unexpected cadence refusal')
@@ -675,8 +678,10 @@ def exercise(lab,home,service,control,asset,expected):
                                   same_case=True,new_evidence=True,state=cases[0]['state'])
     previous,case_fault=interrupted_case(lab,previous,api,actor,report,cases)
     clock_witness=Ed25519PrivateKey.generate()
-    trial,previous,guard=provider_cadence.restart(lab,api,report,cases[0],clock_witness,previous)
-    api('owner','assessment-command',dict(enrollment=enrollment,command='revoke'))
+    def read_status():
+        return provider_cadence.read_status(lab.client, lab.api, tokens['analyst'])
+
+    trial,previous,guard=provider_cadence.restart(lab,api,report,cases[0],clock_witness,previous,read_status)
     api(actor,'assessment-grant',status=403)
     api(actor,'assessment-report',report,status=404)
     # Reauthorize the same pair with a different plan. Neither an old envelope
@@ -745,6 +750,10 @@ def exercise(lab,home,service,control,asset,expected):
     schedule=lab.root/'cadence.json'
     witness=clock_witness.public_key().public_bytes_raw()
     schedule_pin=review_cadence.retain(schedule,binding,trial,receipt,auditor,witness)
+    # A matching signature and pin cannot move a withdrawal receipt into the active window.
+    original = json.loads(read_file(schedule,8192))['body']
+    reads = original['status_reads']
+    transposed = custody.sign(auditor, original | dict(status_reads=reads[:2]+reads[2:][::-1]))
     del trial,clock_witness,auditor
     chain=review_chain(*inputs,grants=grants,quality=True)
     require(chain['grant_bound'] and chain==review_chain(*inputs[:6],restored,*inputs[7:],grants=grants,quality=True),
@@ -776,7 +785,7 @@ def exercise(lab,home,service,control,asset,expected):
             outstanding_adverse=0,latest_referenced=True),'provider history after withdrawal')
     recovery=recovery_drill(lab,[enrollment,fresh],report,tag)
     cadence['offline_replay']=replay_recovered_cadence(lab,binding,fresh,inputs[7],witness,
-                                                       schedule,schedule_pin,cadence)
+                                                       schedule,schedule_pin,cadence,transposed)
     _,scope_fault=interrupted_scope(lab,previous,api,actor,report)
     return dict(provider=facts,cadence=cadence | dict(guard=guard),drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
                 bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,

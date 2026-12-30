@@ -353,6 +353,12 @@ The two trials used the same executable inputs, two planned API stops and 400 ba
 | Concurrent setup and local checks | 11 / 13 | 287.99 ms | `f1abb4a8841d13fb15197953e8e0788c6e328b37d94e68745432878c795d9a60` |
 | Standalone stream | 8 / 8 | 161.38 ms | `59c867e221e396b23ee01f57c3b59e167add4c97f3d9a7e71fbb6aa813b49b2b` |
 
-The [stream report](../evidence/stream.json) records the standalone trial. The concurrent trial supplied the first regression input. Neither single observation establishes a performance trend. The availability gate remains open.
+The [archived stream report](https://github.com/munisp/cyber-engine/blob/9e42f25228fea4711d5337584d83251590a1a6ae/evidence/stream.json) records the standalone trial. The concurrent trial supplied the first regression input. Neither single observation establishes a performance trend. The availability gate remains open.
 
 This checkpoint reran the provider, cluster audit, detection, framework, financial, custody, stream and local API exercises. The general service, browser desk and full resilience reports remain [previous evidence](https://github.com/munisp/cyber-engine/tree/7d21f89285bba278beff6b67d37f83f8903ff330/evidence). The separate API monitor check covers only local outage and recovery.
+
+#### Provider status review trial on 30 December
+
+The [new stream trial](../evidence/stream.json) overlapped other local checks and dependency setup. Each tenant captured 200 batches on time. Each missed 22 delivery deadlines. Both histories reconciled, with zero missing or additional rows across 20,000 events. The pooled send-to-receipt p95 was 305.97 ms. This excludes any wait before sending. Keep delivery targets open.
+
+The provider exercise reconciled four analyst receipts per provider after withdrawal using a separate process and a quarantined ledger. It used one authorized synthetic report per provider, with three consecutive scheduler evaluations selected for review. The general service, browser desk and full resilience reports remain [historical inputs](https://github.com/munisp/cyber-engine/tree/9e42f25228fea4711d5337584d83251590a1a6ae/evidence). The local API monitor ran separately.

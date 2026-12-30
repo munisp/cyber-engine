@@ -15,8 +15,8 @@ from legacy.defense import unique_keys
 from scripts import anchor, provider_cadence, queue_custody
 from scripts.assessment_review import review
 
-PURPOSE = 'cyber-engine/provider-cadence/v1'
-FIELDS = {'binding', 'terminal', 'shutdown', 'witness', 'stopped', 'observations'}
+PURPOSE = 'cyber-engine/provider-cadence/v2'
+FIELDS = {'binding', 'terminal', 'shutdown', 'witness', 'stopped', 'observations', 'status_reads'}
 STATUS = ('enrollment', 'state', 'expires', 'generation', 'last_run', 'due', 'results')
 
 
@@ -31,11 +31,15 @@ def observation(status):
 
 def retain(path, binding, trial, terminal, auditor, witness):
     """Keep signed checkpoints and digests. Omit tokens, reports and case details."""
-    shutdown, before, recovered, following, prior, overdue = trial
+    shutdown, before, recovered, following, revoked, prior, overdue = trial
     require(auditor.public_key().public_bytes_raw() != witness)
     require(all(digest(doc) == pin for doc, pin in (prior, overdue)))
+    for row in (before, recovered, following, revoked):
+        # Validate the small allowlist before serializing any caller-supplied metadata.
+        provider_cadence.reconstruct({}, [], row['_read'])
     body = dict(purpose=PURPOSE, binding=digest(binding), terminal=terminal,
                 shutdown=shutdown, witness=digest(witness.hex()), stopped=[prior[0], overdue[0]],
+                status_reads=[row['_read'] for row in (before, recovered, following, revoked)],
                 observations=[observation(row) for row in (before, recovered, following)])
     return anchor.save(path, queue_custody.sign(auditor, body))
 
@@ -68,13 +72,15 @@ def reconcile(cfg, binding, packet, expected, auditor, witness):
                     for g, at, raw in reversed(rows)]
         require(len(statuses) == 3 and [observation(s) for s in statuses] == body['observations'])
         require(plan['due'] == statuses[-1]['due'] and statuses[-1]['last_run'] <= terminal['body']['at'])
-        revoke = digest([{}, dict(command='revoke', enrollment=enrollment), dict(state='revoked')])
-        require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-command' AND ref=?",
-                           (revoke,)).fetchone()[0] == 1)
+        reads = body['status_reads']
+        require(type(reads) is list and len(reads) == 4)
+        statuses = [provider_cadence.reconstruct(row, [[control, asset]], proof)
+                    for row, proof in zip(statuses, reads[:3], strict=True)]
+        revoked = provider_cadence.withdrawn(statuses[-1], reads[-1])
     require(type(body['stopped']) is list and len(body['stopped']) == 2)
     prior, overdue = [(doc, digest(doc)) for doc in body['stopped']]
     require(overdue[0]['body']['at'] <= terminal['body']['at'])
-    trial = (body['shutdown'], *statuses, prior, overdue)
+    trial = (body['shutdown'], *statuses, revoked, prior, overdue)
     timing = provider_cadence.confirm(cfg, head, trial, Ed25519PublicKey.from_public_bytes(witness))
     return dict(cadence=timing, release='held', customer_acceptance='pending')
 

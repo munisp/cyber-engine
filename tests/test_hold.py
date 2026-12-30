@@ -1183,6 +1183,12 @@ class PreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect(self.data)
 
+    def test_provider_review_needs_all_four_status_receipts(self):
+        self.assert_evidence_rejected('providers', [
+            (['checks', name, 'cadence', 'matched_status_reads'], count)
+            for name in ('misp', 'opencti', 'velero', 'wazuh')
+            for count in (None, True, 3, 4.0, 5)])
+
     def test_resealed_provider_cadence_requires_quarantined_review(self):
         self.assert_evidence_rejected('providers',[
             (['checks',name,'cadence','offline_replay',field],bad)
