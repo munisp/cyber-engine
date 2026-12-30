@@ -92,6 +92,64 @@ class SignedPositions(unittest.TestCase):
             check_resilience(report)
 
 
+class PrefixRecovery(unittest.TestCase):
+    """Offline replay ordering and failure boundaries, independent of native brokers."""
+
+    def test_lost_second_range_discards_first_result_and_rechecks_both_topics(self):
+        from scripts.quorum import replay_histories, WatermarkHandleLost
+        calls=[]
+        def read(tenant,deadline):
+            calls.append((tenant,deadline))
+            if len(calls)==3:
+                raise WatermarkHandleLost()
+            return len(calls)
+        result=replay_histories(lambda:calls.append('topics'),read,clock=lambda:len(calls))
+        self.assertEqual(result,dict(harbor=5,summit=6))
+        self.assertEqual(calls,['topics',('harbor',31),('summit',32),'topics',
+                                ('harbor',31),('summit',32),'topics'])
+
+    def test_changed_topic_blocks_reader_reopen(self):
+        from scripts.quorum import replay_histories, WatermarkHandleLost
+        checks=[]
+        def topics():
+            checks.append('topics')
+            if len(checks)>1:
+                raise RuntimeError('generation changed')
+        def lost(tenant,deadline):
+            checks.append(tenant)
+            raise WatermarkHandleLost()
+        with self.assertRaisesRegex(RuntimeError,'generation changed'):
+            replay_histories(topics,lost)
+        self.assertEqual(checks,['topics','harbor','topics'])
+
+    def test_single_retry_only_for_watermark_handle_loss(self):
+        from scripts.quorum import replay_histories, WatermarkHandleLost, BrokerLost
+        for error,expected in [(WatermarkHandleLost,2),(BrokerLost,1),(ValueError,1),
+                               (PermissionError,1),(TimeoutError,1)]:
+            calls=[]
+            def failed(tenant,deadline):
+                calls.append(tenant)
+                raise error()
+            with self.subTest(error=error),self.assertRaises(error):
+                replay_histories(lambda:None,failed)
+            self.assertEqual(calls,['harbor']*expected)
+
+    def test_original_deadline_applies_on_reopen_and_after_last_read(self):
+        from scripts.quorum import replay_histories, WatermarkHandleLost
+        for lost in (False,True):
+            ticks=[0]
+            calls=[]
+            def read(tenant,deadline):
+                calls.append(tenant)
+                ticks[0]=30
+                if lost:
+                    raise WatermarkHandleLost()
+                return 12
+            with self.assertRaisesRegex(RuntimeError,'publisher history deadline'):
+                replay_histories(lambda:None,read,clock=lambda:ticks[0])
+            self.assertEqual(calls,['harbor'])
+
+
 class ProducerProofs(unittest.TestCase):
     """Offline signed records for the publisher checks. No broker runs here."""
 

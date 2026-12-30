@@ -142,6 +142,32 @@ def create_streams(names,connect,create):
     raise AssertionError('unreachable')
 
 
+class WatermarkHandleLost(RuntimeError):
+    """The read-only range request lost its local Kafka broker handle."""
+
+
+def replay_histories(check_topics, replay, clock=monotonic):
+    """Retry only a lost range query, reopening both streams under the same deadlines."""
+    deadlines = {}
+    for attempt in range(2):
+        check_topics()
+        counts = {}
+        try:
+            for tenant in TENANTS:
+                deadline = deadlines.setdefault(tenant, clock()+30)
+                require(clock() < deadline, 'publisher history deadline')
+                counts[tenant] = replay(tenant, deadline)
+                require(clock() < deadline, 'publisher history deadline')
+        except WatermarkHandleLost:
+            if attempt:
+                raise
+            # No writes or offset commits have occurred. Discard partial
+            # results and revalidate both topic generations before reopening.
+            continue
+        check_topics()
+        return counts
+
+
 def check_range(bounds, count):
     require(type(bounds) is tuple and len(bounds)==2 and all(type(n) is int for n in bounds)
             and bounds==(0,count), 'unexpected retained receipt range')

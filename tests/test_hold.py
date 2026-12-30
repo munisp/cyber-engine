@@ -1459,7 +1459,8 @@ class PreflightTests(unittest.TestCase):
             if i in (66,133):
                 start = max(due, *(v[-1][1] for v in tracks.values()))
                 barriers.append([start, start+pauses[len(barriers)]])
-                due = barriers[-1][1]
+                # Two distinct one-microsecond launches precede batch 67.
+                due = barriers[-1][1] + (2 if i == 66 else 0)
             for t, track in tracks.items():
                 start = max(due, track[-1][1] if track else 0)
                 track.append([start, start+round(samples[t][i]*1_000_000)])
@@ -1478,6 +1479,9 @@ class PreflightTests(unittest.TestCase):
                     review_overlap_us=0,overlap_us=int(delay==0),records=(133,267)[i])
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
+            refusal_checks={
+                role:dict(reason=reason,imports_us=[barriers[0][1]+n,barriers[0][1]+n+1])
+                for n,(role,reason) in enumerate((('stale','audit_tail'),('reviewer','signature')),1)},
             release_checks=[dict(live_us=dict(harbor=[end-3,end-2],summit=[end-2,end-1]),
                                  review_us=[end-1,end],verified_reads=dict(harbor=3,summit=3),
                                  verified_backlog={t:dict(batches=n,events=n*50) for t in tracks})
@@ -1495,6 +1499,21 @@ class PreflightTests(unittest.TestCase):
             (['planned_imports_us',0,1], pauses[0][0]+1),
             (['planned_imports_us',1,0], pauses[0][1]-1),
             (['planned_imports_us',1,0], pauses[1][0])])
+
+    def test_restart_refusals_require_distinct_preparations_and_exact_reasons(self):
+        report = json.loads(self.data['evidence/stream.json'])
+        start = report['refusal_checks']['stale']['imports_us'][0]
+        pause = report['pacing']['restart_checks_us'][1][0]
+        sent = min(track[66][0] for track in report['pacing']['send_and_receipt_us'].values())
+        self.assert_evidence_rejected('stream', [
+            (['refusal_checks'], {}), (['refusal_checks','reviewer'], None),
+            (['refusal_checks','stale','reason'], 'signature'),
+            (['refusal_checks','reviewer','reason'], 'audit_tail'),
+            (['refusal_checks','reviewer','imports_us'], [start, pause]),
+            (['refusal_checks','reviewer','imports_us'], [sent+1, pause]),
+        ] + [(['refusal_checks',role,'imports_us'],bad)
+             for role in ('stale','reviewer')
+             for bad in ([False,1],[0,1],[start,start],[start,pause+1],[start,float(pause)],[])])
 
     def test_resealed_restart_needs_both_exact_ledger_prefixes(self):
         changes = []
@@ -1644,7 +1663,7 @@ class PreflightTests(unittest.TestCase):
         check_stream(baseline | result)
         for tenant in ('harbor','summit'):
             self.assertEqual(result['capture'][tenant]['resume_windows'], [
-                dict(overdue=1, saved=1, drain_us=100_000, later_misses=1),
+                dict(overdue=1, saved=1, drain_us=100_002, later_misses=1),
                 dict(overdue=1, saved=1, drain_us=100_000, later_misses=0)])
 
     def test_restart_split_preserves_uncaptured_and_never_counts_the_next_window(self):
@@ -1672,7 +1691,7 @@ class PreflightTests(unittest.TestCase):
             check_stream(baseline | result)
         for tenant, saved in [('harbor',67),('summit',66)]:
             self.assertEqual(result['capture'][tenant]['resume_windows'][0],
-                             dict(overdue=67, saved=saved, drain_us=6_700_000, later_misses=0))
+                             dict(overdue=67, saved=saved, drain_us=6_700_002, later_misses=0))
 
     def test_resealed_restart_split_needs_both_tenants_and_both_windows(self):
         changes = []
@@ -1688,7 +1707,8 @@ class PreflightTests(unittest.TestCase):
         from scripts.preflight import check_stream
         baseline = json.loads(self.data['evidence/stream.json'])
         samples = {'harbor':[.1]*200,'summit':[.1]*133+[.6]*67}
-        result = self.paced(samples, (1_500_000, 500_000))
+        # Keep the pause plus both process launches at exactly 1.5 seconds.
+        result = self.paced(samples, (1_499_998, 500_000))
         check_stream(baseline | result)
         h = result['pacing']['tenants']['harbor']
         s = result['pacing']['tenants']['summit']

@@ -43,6 +43,48 @@ class PlannedStop(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_document({'nested': [packet]})
 
+    def test_refusal_handoffs_are_private_and_only_for_renewal(self):
+        for role in ('stale', 'reviewer'):
+            body = self.body | dict(purpose=handoff.purpose(role))
+            pin = handoff.publish(self.folder, body, self.key, role)
+            with self.assertRaises(ValueError):
+                handoff.verify(self.folder, pin, self.public, body['challenge'], self.config, role)
+            path = self.folder/(role+'.json')
+            with self.assertRaisesRegex(ValueError,'private staging evidence'):
+                check_document([dict(copy=json.loads(path.read_bytes()))])
+            path.unlink()
+            body['batches'] = 133
+            pin = handoff.publish(self.folder, body, self.key, role)
+            self.assertEqual(handoff.verify(self.folder, pin, self.public, body['challenge'],
+                                            self.config, role), body)
+            with self.assertRaises(ValueError):
+                handoff.verify(self.folder, pin, self.public, digest('other'), self.config, role)
+            with self.assertRaises(ValueError):
+                handoff.verify(self.folder, pin, self.public, body['challenge'],
+                               self.config | dict(extra=True), role)
+            # Even a valid signature cannot turn a refusal into a startup.
+            path.rename(self.folder/'handoff.json')
+            with self.assertRaises(ValueError):
+                self.confirm(pin)
+            (self.folder/'handoff.json').unlink()
+
+    def test_refusal_roles_cannot_be_exchanged(self):
+        body = self.body | dict(purpose=handoff.purpose('stale'), batches=133)
+        pin = handoff.publish(self.folder, body, self.key, 'reviewer')
+        with self.assertRaises(ValueError):
+            handoff.verify(self.folder, pin, self.public, body['challenge'], self.config, 'reviewer')
+        with self.assertRaises(ValueError):
+            handoff.handoff_path(self.folder, 'other')
+
+    def test_unrelated_denial_cannot_confirm_either_refusal(self):
+        path = bootstrap(self.root/'engine')
+        config = json.loads(path.read_bytes()) | dict(require_restart_checkpoints=True)
+        path.write_text(canonical(config))
+        for role in ('stale', 'reviewer'):
+            with self.assertRaisesRegex(ValueError, 'invalid inventory restart handoff'):
+                handoff.confirm_refusal(role, path, [])
+        self.assertFalse(list(path.parent.rglob('*.db')))
+
     def test_fresh_launch_and_config_are_required(self):
         pin = handoff.publish(self.folder, self.body, self.key)
         with self.assertRaises(ValueError):

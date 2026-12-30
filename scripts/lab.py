@@ -335,7 +335,7 @@ group.initial.rebalance.delay.ms=0
                 'expected a checkpoint refusal before serving')
         return result.returncode
 
-    def reject_changed_reviewer(self, checkpoints):
+    def reject_changed_reviewer(self, checkpoints, *, reject=None):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         original = self.path.read_bytes()
         changed = json.loads(original)
@@ -343,7 +343,7 @@ group.initial.rebalance.delay.ms=0
         changed['checkpoint_reviewers']['harbor']['reviewer'] = replacement.hex()
         try:
             self.path.write_text(canonical(changed))
-            return self.reject_restart(checkpoints)
+            return (self.reject_restart if reject is None else reject)(checkpoints)
         finally:
             self.path.write_bytes(original)
 

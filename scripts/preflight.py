@@ -214,6 +214,21 @@ def check_stream(report):
         require(earliest <= start < ready <= pause)
         require(all(start <= row[first][0] for row in pacing['send_and_receipt_us'].values()))
         earliest = resumed
+    # Both refusal processes import only during the second delivery window.
+    # Their distinct launches precede the first resumed batch on either track.
+    trials = stream.pop('refusal_checks', None)
+    require(type(trials) is dict and set(trials) == {'stale', 'reviewer'})
+    earliest = imports[1][0]
+    for role, reason in (('stale', 'audit_tail'), ('reviewer', 'signature')):
+        trial = trials[role]
+        require(type(trial) is dict and set(trial) == {'imports_us', 'reason'}
+                and trial['reason'] == reason)
+        stamps = trial['imports_us']
+        require(type(stamps) is list and len(stamps) == 2 and integers(stamps))
+        start, ready = stamps
+        require(earliest < start < ready <= pacing['restart_checks_us'][1][0])
+        require(all(start <= row[66][0] for row in pacing['send_and_receipt_us'].values()))
+        earliest = start
     capture = stream.pop('capture',None)
     check_capture(capture,pacing)
     check_release_windows(stream.pop('release_checks', None), pacing, capture)

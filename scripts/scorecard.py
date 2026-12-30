@@ -301,7 +301,11 @@ Later misses include deadlines at or after resumption. These client timings cann
 {(stream['planned_imports_us'][1][1]-stream['planned_imports_us'][1][0])/1000:.2f} ms.
 This work counts toward the original schedule and precedes the pauses.
 Each replacement waited for a private signed handoff before guarded startup.
-Both planned stops completed application shutdown. The second pause includes two deliberate refusals before the web application loads. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
+Both planned stops completed application shutdown. For the second pause, two more processes imported the restart checks during delivery.
+They took {(stream['refusal_checks']['stale']['imports_us'][1]-stream['refusal_checks']['stale']['imports_us'][0])/1000:.2f} and
+{(stream['refusal_checks']['reviewer']['imports_us'][1]-stream['refusal_checks']['reviewer']['imports_us'][0])/1000:.2f} ms respectively.
+After shutdown they verified rejection of the stale audit position and the changed reviewer signature.
+Import durations can overlap. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
 <table><thead><tr><th>After batch</th><th>Pin files</th><th>Drain and stop</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""
     for batch, phase in zip((66,133), stream['pacing']['restart_phases_us'], strict=True):
         html_out += f"<tr><td>{batch}</td>"

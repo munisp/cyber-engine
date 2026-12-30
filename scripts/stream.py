@@ -842,6 +842,9 @@ def exercise(lab):
     replays = []
     supervisor = Ed25519PrivateKey.generate()
     preparations = []
+    trials = {}
+    imports = {}
+    refusals = {}
     release_checks = []
     handoffs = 0
     origin = time.monotonic_ns()
@@ -858,6 +861,11 @@ def exercise(lab):
                 challenge, stamps = stream_restart.prepared(lab, started, origin)
                 require(stamps[-1] <= paused, 'late standby')
                 preparations.append(stamps)
+                challenges = {}
+                for role, began in trials.items():
+                    challenges[role], imports[role] = stream_restart.prepared(lab, began, origin, role)
+                    require(imports[role][-1] <= paused, 'late refusal process')
+                require(len({challenge, *challenges.values()}) == 1+len(trials), 'reused challenge')
                 boundary = pause_senders(boxes, n)
                 boxes.clear()
                 stopped = clock()
@@ -871,7 +879,13 @@ def exercise(lab):
 
                 # Finish checkpoint signing before file replay. Only the
                 # reviewer refusal may overlap, using the frozen config above.
-                stale_exit = lab.reject_restart(previous) if previous else None
+                def refuse(role, proofs):
+                    code, reason = stream_restart.reject(
+                        lab, proofs, supervisor, challenges[role], boundary, role)
+                    refusals[role] = dict(imports_us=imports[role], reason=reason)
+                    return code
+
+                stale_exit = refuse('stale', previous) if previous else None
                 reviewed_from = clock() if previous else drained
                 previous, continuity = lab.checkpoints(previous)
                 lab.cfg['require_restart_checkpoints'] = True
@@ -880,7 +894,13 @@ def exercise(lab):
 
                 def review():
                     nonlocal reviewer_exit, launch
-                    reviewer_exit = lab.reject_changed_reviewer(previous) if stale_exit else None
+                    if stale_exit:
+                        # Prove both original signatures and current ledger positions
+                        # are valid immediately before changing just one reviewer.
+                        from cyberengine.checkpoints import screen_restart
+                        screen_restart(config, previous)
+                    reviewer_exit = lab.reject_changed_reviewer(
+                        previous, reject=lambda proofs: refuse('reviewer', proofs)) if stale_exit else None
                     require(stopped_config(lab, stopped_cfg) == config, 'changed replay configuration')
                     proofs = {proof[0]: proof for proof in previous}
                     require(set(proofs) == set(TENANTS) and len(previous) == len(TENANTS),
@@ -964,6 +984,8 @@ def exercise(lab):
                                    startup=ready-launch, validation=resumed-ready))
             if end in RESTARTS:
                 started = stream_restart.prepare(lab)
+                if previous:
+                    trials = {role: stream_restart.prepare(lab, role) for role in stream_restart.REFUSALS}
             window = publish_window(pool, publish, n, end, clock, INTERVAL_MS*1000, staged)
             for t in TENANTS:
                 timings[t].extend(window[t])
@@ -995,7 +1017,8 @@ def exercise(lab):
     return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
         witness=dict(verified_records=verified, independent_custody=False),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
-        planned_imports_us=preparations, signed_handoffs=handoffs, release_checks=release_checks,
+        refusal_checks=refusals, planned_imports_us=preparations,
+        signed_handoffs=handoffs, release_checks=release_checks,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
         restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)

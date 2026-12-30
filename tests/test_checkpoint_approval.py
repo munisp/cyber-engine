@@ -63,6 +63,30 @@ class SignedRenewal(unittest.TestCase):
     def renew(self,doc):
         return advance(self.cfg,'harbor',self.prior,self.signer,self.pin,self.reviewed,approval=doc)
 
+    def test_stale_position_and_changed_reviewer_have_distinct_refusals(self):
+        from cyberengine.checkpoints import screen_restart
+        from scripts.stream_restart import confirm_refusal
+        # A second config in the same directory leaves the shared fixture intact.
+        path=self.path.with_name('renewal.json')
+        self.addCleanup(path.unlink,missing_ok=True)
+        config=json.loads(self.path.read_bytes()) | dict(
+            require_restart_checkpoints=True,checkpoint_reviewers=deepcopy(self.policy))
+        path.write_text(canonical(config))
+        self.assertEqual(confirm_refusal('stale',path,self.proofs),'audit_tail')
+        with self.assertRaises(ValueError):
+            confirm_refusal('reviewer',path,self.proofs)
+        current=[row for row in self.proofs if row[0]!='harbor']
+        current.append(self.proof('harbor',self.signer,self.renew(self.sign())))
+        screen_restart(load(path),current)
+        for role in ('reviewer','stale'):
+            with self.assertRaisesRegex(ValueError,'unexpected restart clearance'):
+                confirm_refusal(role,path,current)
+        config['checkpoint_reviewers']['harbor']['reviewer']=public(Ed25519PrivateKey.generate())
+        path.write_text(canonical(config))
+        self.assertEqual(confirm_refusal('reviewer',path,current),'signature')
+        with self.assertRaises(ValueError):
+            confirm_refusal('stale',path,current)
+
     def test_two_keys_guard_growth_and_idle_tenant(self):
         doc=self.renew(self.sign())
         body=doc['body']
