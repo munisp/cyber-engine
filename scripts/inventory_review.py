@@ -7,12 +7,14 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import tempfile
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from cyberengine.relay import read_file
-from cyberengine.store import canonical, digest, load
+from cyberengine.stage import write_private
+from cyberengine.store import MAX_ARCHIVE, canonical, digest, key, load, recover
 from cyberengine.types import Batch
 from legacy.defense import unique_keys
 from scripts.event_review import reconcile, require
@@ -131,7 +133,7 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
 
 
 def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, interrupted_at=None,
-           *, captures=None, stopped_after=None, witness_tip=None):
+           *, captures=None, stopped_after=None, witness_tip=None, final_tip=None):
     path, producer, pin = sender
     require(len({k.public_bytes_raw() for k in (producer, auditor, witness)}) == 3)
     rows = entries(cfg, tenant, sender)
@@ -140,6 +142,9 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
         return transcript(paths, pin, rows, witness, interrupted_at, assets, captures,
                           stopped_after=stopped_after, witness_tip=witness_tip)
     tags, tip, size, sealed, floor = scan()
+    if final_tip is not None:
+        require(interrupted_at is None and stopped_after is None and witness_tip is None
+                and sealed and floor == len(rows) and type(final_tip) is str and tip == final_tip)
     packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
     result = reconcile(cfg, tenant, 'inventory', packet, producer, pin, receipt, auditor,
                        checkpoint, tags=tags, retention=True, interrupted_at=interrupted_at,
@@ -159,7 +164,42 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
         result['verified_capture_pins'] = captured
         result['verified_capture_seals'] = captured if sealed else 0
         result['witnessed_capture_floor'] = floor
+    if final_tip is not None:
+        result.update(final_tip_matched=True)
     return dict(result, verified_witness_records=size, captured_batches=captured, resume_authorized=False)
+
+
+def review_image(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, *,
+                 captures, final_tip, image, image_sha256):
+    """Check a complete sender against a pinned encrypted copy in a fresh directory."""
+    require(cfg['mode'] == 'isolated' and tenant in ('harbor', 'summit') and captures is not None)
+    require(type(final_tip) is str and re.fullmatch('[0-9a-f]{64}', final_tip))
+    require(digest(receipt) == checkpoint and receipt['body']['version'] == 3
+            and receipt['body']['tenant'] == tenant)
+    # The normal audit confirmation below verifies both signatures and the exact
+    # position. Also keep the reviewer separate from both sender-side keys.
+    reviewer = cfg['checkpoint_reviewers'][tenant]['reviewer']
+    require(reviewer not in (sender[1].public_bytes_raw().hex(), witness.public_bytes_raw().hex()))
+    raw = read_file(image, MAX_ARCHIVE)
+    require(sha256(raw).hexdigest() == image_sha256)
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch).resolve()
+        sealed = root / 'snapshot'
+        write_private(sealed, raw)
+        folder = root / tenant
+        folder.mkdir(mode=0o700)
+        for purpose in ('audit', 'backup'):
+            write_private(folder / (purpose + '.key'), key(cfg, tenant, purpose))
+        # Preserve the complete reviewer policy but open only this tenant's copy.
+        isolated = dict(cfg, _root=root)
+        target = root / 'quarantine'
+        status = recover(isolated, tenant, sealed, receipt['body']['head'], target)
+        require(status['policy_matches'])
+        (target / 'recovered.db').rename(folder / 'state.db')
+        result = review(isolated, tenant, sender, receipt, auditor, checkpoint, paths,
+                        witness, captures=captures, final_tip=final_tip)
+        return dict(result, image_verified=True, reviewer_signed=True, promoted=False,
+                    pending_operations=status['pending_reconciliation'])
 
 
 def main():
@@ -175,18 +215,29 @@ def main():
     mode.add_argument('--stopped-after', type=int, help='Acknowledged batches before a partial capture stop')
     parser.add_argument('--witness-tip', help='Retained final receipt or intent digest for a partially captured export')
     parser.add_argument('--capture-pins', type=Path)
+    parser.add_argument('--image', type=Path, help='Private encrypted snapshot for complete journal review')
+    parser.add_argument('--image-sha256')
+    parser.add_argument('--final-tip', help='Separately retained digest of the final signed receipt')
     args = parser.parse_args()
 
     def public(path):
         return Ed25519PublicKey.from_public_bytes(read_file(path, 32))
 
     try:
-        result = review(load(args.config), args.tenant, (args.manifest, public(args.producer), args.expected),
-                        json.loads(read_file(args.receipt, 4096), object_pairs_hook=unique_keys),
-                        public(args.auditor), args.checkpoint, (args.outbox, args.journal, args.pins),
-                        public(args.witness), args.interrupted_at, captures=args.capture_pins,
-                        stopped_after=args.stopped_after, witness_tip=args.witness_tip)
-    except (InvalidSignature, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
+        inputs = (load(args.config), args.tenant, (args.manifest, public(args.producer), args.expected),
+                  json.loads(read_file(args.receipt, 4096), object_pairs_hook=unique_keys),
+                  public(args.auditor), args.checkpoint, (args.outbox, args.journal, args.pins),
+                  public(args.witness))
+        bundle = (args.image, args.image_sha256, args.final_tip)
+        if any(value is not None for value in bundle):
+            require(os.geteuid() != 0 and all(bundle) and args.interrupted_at is None
+                    and args.stopped_after is None and args.witness_tip is None)
+            result = review_image(*inputs, captures=args.capture_pins, final_tip=args.final_tip,
+                                  image=args.image, image_sha256=args.image_sha256)
+        else:
+            result = review(*inputs, args.interrupted_at, captures=args.capture_pins,
+                            stopped_after=args.stopped_after, witness_tip=args.witness_tip)
+    except (InvalidSignature, InvalidTag, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
             IndexError, AttributeError, RecursionError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve the stopped histories.\n')
     print(json.dumps(result, sort_keys=True))

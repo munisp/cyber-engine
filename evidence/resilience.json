@@ -98,19 +98,11 @@
           "visible"
         ],
         [
-          2,
-          "visible"
-        ],
-        [
-          2,
+          3,
           "visible"
         ],
         [
           1,
-          "visible"
-        ],
-        [
-          3,
           "visible"
         ]
       ],
@@ -120,79 +112,11 @@
           "visible"
         ],
         [
-          1,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
           3,
+          "visible"
+        ],
+        [
+          1,
           "visible"
         ]
       ]
@@ -202,16 +126,16 @@
       "summit": "receipt_verified"
     },
     "recovery_marks_us": [
-      47298,
-      13163963,
-      14809714,
-      16889373
+      81994,
+      12461869,
+      15069886,
+      16751670
     ],
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
         3,
-        3
+        2
       ]
     ],
     "tenants": {
@@ -243,6 +167,34 @@
     "withdrawal_observations": {
       "after": [
         [
+          2,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          3,
+          "denied"
+        ],
+        [
+          3,
+          "denied"
+        ],
+        [
+          3,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
           3,
           "denied"
         ],
@@ -252,20 +204,16 @@
         ],
         [
           1,
-          "denied"
-        ],
-        [
-          2,
           "denied"
         ]
       ],
       "before": [
         [
-          3,
+          2,
           "visible"
         ],
         [
-          1,
+          2,
           "visible"
         ],
         [
@@ -274,6 +222,14 @@
         ],
         [
           2,
+          "visible"
+        ],
+        [
+          2,
+          "visible"
+        ],
+        [
+          1,
           "visible"
         ]
       ]
@@ -379,7 +335,7 @@
         }
       }
     ],
-    "write_recovery_ms": 16889
+    "write_recovery_ms": 16752
   },
   "kafka_origin": {
     "checks": [
@@ -404,36 +360,36 @@
       },
       "disabled": {
         "lifetime_seconds": 300,
-        "remaining_seconds": 295
+        "remaining_seconds": 293
       },
       "retired": {
         "lifetime_seconds": 300,
-        "remaining_seconds": 252
+        "remaining_seconds": 242
       }
     },
     "disabled": 403,
     "handoff_ms": {
-      "initial": 45942,
-      "rollover": 43226
+      "initial": 61350,
+      "rollover": 51066
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
     "issuer_start": {
       "initial": {
-        "build_ms": 56002,
-        "copy_ms": 1092,
+        "build_ms": 28675,
+        "copy_ms": 1555,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 44021,
+        "ready_ms": 59117,
         "realm": "engine",
         "signing_bits": 2048
       },
       "rollover": {
-        "build_ms": 56002,
-        "copy_ms": 1225,
+        "build_ms": 28675,
+        "copy_ms": 1452,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 41328,
+        "ready_ms": 48982,
         "realm": "engine",
         "signing_bits": 2048
       }
@@ -449,7 +405,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 420,
+    "recovery_ms": 364,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

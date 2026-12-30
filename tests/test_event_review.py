@@ -456,6 +456,90 @@ class CollectorReview(unittest.TestCase):
                 review(*args, interrupted_at=2, captures=captures)
             self.assertFalse((paths[0]/'2.claim').exists())
 
+    def inventory_image(self):
+        from hashlib import sha256
+        from scripts.anchor import advance, approve, review, save
+        from scripts.event_spool import WitnessedOutbox
+        from cyberengine.store import snapshot
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        reviewer, witness = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+        policy = dict(custodian=self.auditor.public_key().public_bytes_raw().hex(),
+                      reviewer=reviewer.public_key().public_bytes_raw().hex(), baseline=digest(self.receipt))
+        cfg = dict(self.cfg, tenants={'harbor': self.scope}, checkpoint_reviewers={'harbor': policy})
+        source = root/'manifest'
+        sender = source, self.sender.public_key(), save(source, self.packet)
+        paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
+        captures = root/'captures'
+        for path in (*paths, captures):
+            path.mkdir(mode=0o700)
+        box = WitnessedOutbox(*paths, cfg, 'harbor', sender, witness, create=True, captures=captures)
+        for i, (batch, tag) in enumerate(zip(self.batches, self.tags, strict=True)):
+            box.capture(i, batch)
+            box.reserve(i)
+            box.record(i, tag)
+        self.request('custodian', 'hold', dict(enabled=True))
+        prior = (self.receipt, self.auditor.public_key(), digest(self.receipt))
+        decision = review(cfg, 'harbor', *prior)['review_digest']
+        approval = approve(cfg, 'harbor', self.receipt, reviewer, prior[2], decision)
+        current = advance(cfg, 'harbor', self.receipt, self.auditor, prior[2], decision, approval=approval)
+        image = root/'copy'
+        self.assertEqual(snapshot(cfg, 'harbor', image), current['body']['head'])
+        return dict(cfg=cfg, tenant='harbor', sender=sender, receipt=current, auditor=prior[1],
+                    checkpoint=digest(current), paths=paths, witness=witness.public_key(),
+                    captures=captures, final_tip=box.tip, image=image,
+                    image_sha256=sha256(image.read_bytes()).hexdigest())
+
+    def test_inventory_snapshot_needs_no_original_database_and_preserves_hold(self):
+        from scripts.inventory_review import review_image
+        args = self.inventory_image()
+        folder = self.cfg['_root']/'harbor'
+        (folder/'state.db').rename(folder/'offline.db')
+        result = review_image(**args)
+        self.assertEqual(result['retention']['reverified_batches'], 2)
+        self.assertEqual(result['matched_events'], 3)
+        self.assertTrue(result['retention']['tenant_hold'])
+        for field in ('reviewer_signed', 'image_verified', 'final_tip_matched'):
+            self.assertIs(result[field], True)
+        self.assertFalse(result['promoted'] or result['resume_authorized'])
+        self.assertFalse((folder/'state.db').exists())
+
+    def test_inventory_snapshot_rejects_unbound_inputs_even_with_a_matching_live_store(self):
+        from scripts.inventory_review import review_image
+        args = self.inventory_image()
+        stale = (args['paths'][2]/'2.pin').read_text()
+        for change in [dict(final_tip=stale), dict(final_tip=None), dict(captures=None),
+                       dict(image_sha256='a'*64), dict(checkpoint=digest(self.receipt)),
+                       dict(receipt=self.receipt, checkpoint=digest(self.receipt)), dict(tenant='summit'),
+                       dict(auditor=self.sender.public_key()), dict(witness=self.sender.public_key())]:
+            with self.subTest(fields=list(change)), self.assertRaises((ValueError, InvalidSignature)):
+                review_image(**(args | change))
+
+    def test_inventory_snapshot_requires_original_reviewer_even_with_new_custodian_signature(self):
+        from scripts.inventory_review import review_image
+        args = self.inventory_image()
+        body = args['receipt']['body']
+        body['approval']['signature'] = '0'*128
+        packet = dict(body=body, signature=self.auditor.sign(canonical(body).encode()).hex())
+        with self.assertRaises(InvalidSignature):
+            review_image(**(args | dict(receipt=packet, checkpoint=digest(packet))))
+
+    def test_inventory_snapshot_rejects_rehashed_corruption_and_missing_sender_proof(self):
+        from hashlib import sha256
+        from cryptography.exceptions import InvalidTag
+        from scripts.inventory_review import review_image
+        args = self.inventory_image()
+        seal_path = args['paths'][2]/'1.seal'
+        seal_path.unlink()
+        with self.assertRaises(ValueError):
+            review_image(**args)
+        image = args['image']
+        image.write_bytes(image.read_bytes()[:-1])
+        with self.assertRaises(InvalidTag):
+            review_image(**(args | dict(image_sha256=sha256(image.read_bytes()).hexdigest())))
+
     def test_read_only_replay_checks_every_signed_capture_count_and_legacy_absence(self):
         from scripts.event_spool import WitnessedOutbox
         from scripts.inventory_review import review
@@ -581,6 +665,10 @@ class CollectorReview(unittest.TestCase):
                 self.review(tags=self.tags[:1],retention=True,interrupted_at=2),
                 verified_witness_records=4,captured_batches=2))
             box.record(1,self.tags[1])
+            for option in ('--image', '--image-sha256', '--final-tip'):
+                blocked = subprocess.run(args+[option, 'a'*64], capture_output=True, timeout=25)
+                self.assertEqual((blocked.returncode, blocked.stdout), (2, b''))
+                self.assertEqual(blocked.stderr, b'Review blocked. Preserve the stopped histories.\n')
             good = subprocess.run(args,capture_output=True,timeout=25)
             self.assertEqual(good.returncode,0,good.stderr)
             self.assertEqual(json.loads(good.stdout),dict(

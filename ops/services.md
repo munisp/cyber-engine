@@ -439,6 +439,24 @@ python -m scripts.inventory_review "$CONFIG" "$TENANT" "$MANIFEST" "$PRODUCER_PU
   --expected "$MANIFEST_DIGEST" --checkpoint "$CHECKPOINT_DIGEST"
 ```
 
+For a completed sender, add all three options
+`--image "$IMAGE" --image-sha256 "$IMAGE_DIGEST" --final-tip "$FINAL_TIP"`
+to verify a private encrypted snapshot in quarantine. Use a version 3 checkpoint
+with the original reviewer policy. Retain the snapshot digest and the digest of
+the final signed receipt separately before interruption. Keep the capture pins,
+original journal and producer manifest. Omit both partial stop options and
+`--witness-tip`. An incomplete set of image arguments blocks the check.
+
+The reviewer needs the tenant audit and backup keys beside the private
+configuration. It opens the verified copy in a temporary directory without
+using the original database. It checks the final receipt digest against the
+complete signed journal and reconciles every delivery with the restored ledger
+and its retention history. Pending operation counts require separate review.
+No sender resumes and no database is promoted. The paced drill runs this check
+in a separate process per tenant and compares the results with the stopped
+database after forced API loss. This exercises local recovery with surviving
+sender files and keys. It does not test loss of the host or independent custody.
+
 For a stop immediately after a receipt, before capture finishes, add `--stopped-after N --witness-tip "$TIP"` and supply `--capture-pins`. N is the positive number of acknowledged batches. TIP is the digest of the last signed receipt record, retained by the supervisor at that stop. Never calculate it from the stopped journal during review. Keep it private. This mode cannot be combined with `--interrupted-at`.
 
 The signed count must account for every saved batch and be smaller than the planned total. Both passes check the exact receipt tip, each capture signature and every stored batch including unsent ones. The signed tenant ledger must contain exactly the acknowledged prefix for that collector. Extra files, missing evidence, an open intent, an older journal format or a later commit block review. The unverified suffix may contain lost work. A consistent partial review returns exit 3 with counts only and leaves release held. Exit 2 indicates blocked review. Neither authorizes writes, reenrollment or replay.

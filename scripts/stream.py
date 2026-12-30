@@ -4,6 +4,9 @@ from threading import Event, Lock
 from contextlib import closing
 import json
 import sqlite3
+import subprocess
+import sys
+from hashlib import sha256
 import ssl
 import httpx
 import os
@@ -637,7 +640,28 @@ def interruption_drill(lab, *, partial=False):
     return dict(checkpoint_tenants=guarded, tenants=outcomes)
 
 
-def crash_recovery(lab,call,senders,previous,witnesses):
+def check_saved_image(lab, tenant, sender, witness, final_tip, proof, image, pin):
+    """Run the offline CLI with public verification keys and the pre-loss pins."""
+    from cyberengine.stage import write_private
+    name, auditor, receipt, checkpoint = proof
+    require(name == tenant, 'wrong image reviewer')
+    manifest_path, producer, expected = sender
+    with tempfile.TemporaryDirectory(dir=lab.root) as scratch:
+        folder = Path(scratch)
+        write_private(folder/'producer', producer.public_bytes_raw())
+        write_private(folder/'witness', witness.public_bytes_raw())
+        result = subprocess.run([
+            sys.executable, '-m', 'scripts.inventory_review', lab.path, tenant,
+            manifest_path, folder/'producer', receipt, auditor, *state_paths(lab.root, tenant),
+            folder/'witness', '--expected', expected, '--checkpoint', checkpoint,
+            '--capture-pins', lab.root/(tenant+'.captures'), '--final-tip', final_tip,
+            '--image', image, '--image-sha256', pin],
+            capture_output=True, timeout=90)
+        require(result.returncode == 0, 'offline inventory image review failed')
+        return json.loads(result.stdout, object_pairs_hook=unique_keys)
+
+
+def crash_recovery(lab,call,senders,previous,witnesses,final_tips):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
@@ -645,8 +669,17 @@ def crash_recovery(lab,call,senders,previous,witnesses):
     # Capture the committed positions before interruption, separately from
     # the post-stop reconciliation and encrypted recovery checks below.
     proofs,continuity=lab.checkpoints(previous)
+    from cyberengine.store import MAX_ARCHIVE
+    saved = {}
+    for proof in proofs:
+        t = proof[0]
+        image = lab.root/(t+'.before-loss')
+        head = snapshot(cfg, t, image)
+        saved[t] = proof, image, sha256(read_file(image, MAX_ARCHIVE)).hexdigest(), head
+    require(set(saved) == set(TENANTS) and len(proofs) == 2, 'incomplete inventory copies')
     lab.interrupt_engine()
     recovered={}
+    comparisons={}
     histories={}
     source_edits=0
     for tenant in TENANTS:
@@ -658,6 +691,14 @@ def crash_recovery(lab,call,senders,previous,witnesses):
         require(result['matched_receipts']==ROUNDS and result['matched_events']==SIZE*ROUNDS and result['matched_batches']==ROUNDS,
                 'collector history mismatch')
         histories[tenant]=result
+        proof, image, pin, before = saved[tenant]
+        require(before == checkpoint['body']['head'], 'ledger moved after inventory copy')
+        comparison = check_saved_image(lab, tenant, senders[tenant], witnesses[tenant],
+                                       final_tips[tenant], proof, image, pin)
+        expected = dict(result, final_tip_matched=True, reviewer_signed=True, image_verified=True,
+                        pending_operations=0, promoted=False)
+        require(canonical(comparison) == canonical(expected), 'inventory recovery disagreement')
+        comparisons[tenant] = comparison
         archive=lab.root/(tenant+'.backup')
         directory=lab.root/(tenant+'-quarantine')
         head=snapshot(cfg,tenant,archive)
@@ -695,7 +736,7 @@ def crash_recovery(lab,call,senders,previous,witnesses):
     call('harbor','custodian','expire',enabled,409)
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
-    return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,sender_history=histories,recovered=recovered,offline_deletions_rejected=2,
+    return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,sender_history=histories,pre_loss_images=comparisons,recovered=recovered,offline_deletions_rejected=2,
                 source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True),proofs
 
@@ -1020,7 +1061,8 @@ def exercise(lab):
         require(checked.position == boxes[t].position, 'final witness mismatch')
         verified[t].append(checked.sequence)
     witnesses = {t:key.public_key() for t,key in keys.items()}
-    recovery,proofs = crash_recovery(lab,call,senders,previous,witnesses)
+    final_tips = {t:boxes[t].tip for t in TENANTS}
+    recovery,proofs = crash_recovery(lab,call,senders,previous,witnesses,final_tips)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)

@@ -255,6 +255,9 @@ def check_stream(report):
     recovery=dict(termination='after_ack',continuity=advanced,checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,sender_history=histories,recovered=dict(harbor=10000,summit=10000),
                   offline_deletions_rejected=2,source_edits_rejected=6,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
+    recovery['pre_loss_images'] = {
+        t: dict(row, final_tip_matched=True, reviewer_signed=True, image_verified=True,
+                pending_operations=0, promoted=False) for t, row in histories.items()}
     exact(stream.pop('witness', None), dict(verified_records={t:[133,267,401] for t in ('harbor','summit')},
                                             original_captures=dict(harbor=200, summit=200),
                                             independent_custody=False))

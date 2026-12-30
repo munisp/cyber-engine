@@ -1305,6 +1305,18 @@ class PreflightTests(unittest.TestCase):
             for key,value in [('matched_events',9999),('matched_batches',200.0),('matched_receipts',199),
                               ('customer_acceptance','approved'),('release','approved')]])
 
+    def test_pre_loss_inventory_requires_exact_review_and_no_promotion(self):
+        path = ['crash_recovery', 'pre_loss_images']
+        changes = [(path, {})]
+        for t in ('harbor', 'summit'):
+            row = path + [t]
+            changes += [(row+[field], value) for field, value in [
+                ('final_tip_matched', 1), ('image_verified', False), ('reviewer_signed', False),
+                ('matched_receipts', 199), ('pending_operations', False), ('promoted', True),
+                ('resume_authorized', True), ('customer_acceptance', 'approved')]]
+            changes.append((row+['retention','tenant_hold'], t != 'harbor'))
+        self.assert_evidence_rejected('stream', changes)
+
     def test_retention_claims_bind_each_sender_and_checkpoint(self):
         for name, prefix, suffix in [
                 ('cluster', ['tenants'], ['history']),
@@ -1692,6 +1704,18 @@ class PreflightTests(unittest.TestCase):
                          dict(peak=2,at_send=1,in_flight=2,on_time_tail=0))
         self.assertEqual(receipt_backlog([[0,10],[10,20]],10),
                          dict(peak=0,at_send=0,in_flight=0,on_time_tail=2))
+
+    def test_late_receipts_partition_at_each_original_deadline(self):
+        from scripts.scorecard import deadline_states
+        # First receipt on time. Two queued batches straddle resume. A later
+        # deadline expires while the earlier send is still in progress.
+        track = [[0,10], [25,26], [30,32], [32,51], [51,52], [61,62]]
+        self.assertEqual(deadline_states([0,20,21,31,44,61], track, 10, [[10,25]]),
+                         dict(uncaptured=1, paused=1, behind_prior=1, waiting=1, sending=1))
+        self.assertEqual(deadline_states([11], [[12,15]], 10, [[0,12]]),
+                         dict(uncaptured=1, paused=0, behind_prior=0, waiting=0, sending=0))
+        with self.assertRaises(ValueError):
+            deadline_states([0,1], [[0,1],[10,11]], 10, [])
 
     def test_restart_split_counts_only_strictly_overdue_deadlines(self):
         from scripts.preflight import check_stream

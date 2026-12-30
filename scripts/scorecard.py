@@ -57,6 +57,29 @@ def window_close(captures,track,interval_us):
     return dict(**totals,drain_us=max(0,previous_receipt-cutoff))
 
 
+def deadline_states(captures, track, interval_us, pauses):
+    """Classify each late receipt by the observed state at its own deadline."""
+    window_close(captures, track, interval_us)
+    counts = dict(uncaptured=0, paused=0, behind_prior=0, waiting=0, sending=0)
+    previous = 0
+    for n, (saved, (start, end)) in enumerate(zip(captures, track, strict=True), 1):
+        deadline = n * interval_us
+        if end > deadline:
+            if saved > deadline:
+                state = 'uncaptured'
+            elif start < deadline:
+                state = 'sending'
+            elif any(left <= deadline < right for left, right in pauses):
+                state = 'paused'
+            elif previous > deadline:
+                state = 'behind_prior'
+            else:
+                state = 'waiting'
+            counts[state] += 1
+        previous = end
+    return counts
+
+
 def main(target):
     r = read('evidence/loopback.json')
     tests = p('evidence/regression.txt').read_text()
@@ -246,6 +269,11 @@ def main(target):
                          f"<td>{row['above_interval']}</td></tr>")
     html_out += f"""</tbody></table><p>The sender scheduled one batch per tenant every 600 ms.
 Batch duration includes local readback, claim and receipt storage. It excludes restart downtime. The interval describes the test schedule. Production targets remain open.</p>
+<h3>Recovery from the pre-interruption copy</h3>
+<p>A separate local process checked {sum(r['matched_receipts'] for r in stream['crash_recovery']['pre_loss_images'].values())}
+receipts against the encrypted tenant snapshots, original sender journals and retained final digests.
+The reviewer and custodian signatures came from the same lab operator. These are the same deliveries counted above.
+No restored database was promoted.</p>
 <h3>Local capture while delivery pauses</h3>
 <p>Offline review verified {sum(t['verified_capture_seals'] for t in stream['crash_recovery']['sender_history'].values())} capture signatures. In a separate interruption drill, {sum(t['paired_loss_rejected'] for t in stream['interrupted_senders']['tenants'].values())} tenants rejected recovery when an unsent batch and its digest were removed together from a copy. After removing the signature too, {sum(t['triple_loss_rejected'] for t in stream['interrupted_senders']['tenants'].values())} tenants still blocked recovery using the signed count. Before restart, the offline reviewer matched {sum(t['prefix_review']['matched_receipts'] for t in stream['interrupted_senders']['tenants'].values())} receipts across both tenants. Each tenant had one additional saved batch without a receipt and one unverified batch. The original files survived restart. In the four-batch drill, {sum(t['review']['ledger_status']=='committed' for t in stream['partial_senders']['tenants'].values())} of two open claims appeared in the signed ledgers. Both receipts remained unknown. Each tenant had one later signed capture and one unverified batch. The operator retained all signing keys. A capture signature cannot confirm delivery or approve a retry.</p>
 <p>Capture time starts at the scheduled slot and ends after the local file and directory sync. Peak unconfirmed batches include requests in flight. The final columns count batches saved during each restart check.</p>
@@ -290,6 +318,19 @@ The final column counts consecutive on-time receipts at the end of the run.</p>
         html_out += (f"<tr><td>{escape(tenant)}</td><td>{summary['peak']}</td>"
                      f"<td>{summary['at_send']}</td><td>{summary['in_flight']}</td>"
                      f"<td>{summary['on_time_tail']}</td></tr>")
+    html_out += "</tbody></table>"
+    html_out += """<h3>Where each late batch was at its deadline</h3>
+<p>Each miss appears once. A capture at the deadline counts as saved. A send starting at the
+deadline has no time left. Restart checks include shutdown and validation up to resumption.
+These observations describe client state and cannot establish the cause of a delay.</p>
+<table><thead><tr><th>Tenant</th><th>Capture incomplete</th><th>Saved and paused</th>
+<th>Behind prior receipt</th><th>Otherwise waiting to send</th><th>Send started earlier</th></tr></thead><tbody>"""
+    for tenant, track in stream['pacing']['send_and_receipt_us'].items():
+        states = deadline_states(stream['capture'][tenant]['captured_us'], track,
+                                 stream['interval_ms']*1000, stream['pacing']['restart_checks_us'])
+        if sum(states.values()) != stream['pacing']['tenants'][tenant]['missed_slots']:
+            raise ValueError('incomplete deadline accounting')
+        html_out += f"<tr><td>{escape(tenant)}</td>" + ''.join(f'<td>{n}</td>' for n in states.values()) + '</tr>'
     html_out += "</tbody></table>"
     html_out += """<h3>Outstanding receipts when sending resumes</h3>
 <p>Each row covers the next 67 batches. Overdue counts deadlines strictly before the end of the restart checks.
