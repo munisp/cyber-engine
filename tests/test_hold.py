@@ -442,7 +442,7 @@ class PreflightTests(unittest.TestCase):
         from scripts.preflight import inspect
         path='evidence/providers.json'
         original=self.data[path]
-        for count in (113,173,174,175,187,189):
+        for count in (113,173,174,175,187,188,189,200,202):
             report=json.loads(original)
             row=report['checks']['misp']
             row['bound_grants']=count
@@ -657,6 +657,13 @@ class PreflightTests(unittest.TestCase):
                              (['history','latest_referenced'],1),(['history','latest_referenced'],False),
                              (['history','failures'],int(name not in ('misp','wazuh'))),
                              (['history','unknowns'],int(name!='velero'))]])
+
+    def test_misp_module_recovery_requires_discard_and_pinned_reopens(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks','misp','provider','recovery',field],bad)
+            for field,bad in [('export_opens',4),('export_opens',5.0),
+                              ('discarded_responses',0),('discarded_responses',True),
+                              ('interruption_exit',0),('independent_custody',True)]])
 
     def test_resealed_misp_module_restart_needs_both_imports(self):
         self.assert_evidence_rejected('providers',[

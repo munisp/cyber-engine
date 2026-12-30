@@ -94,19 +94,11 @@
     "publisher_observations": {
       "harbor": [
         [
-          3,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
-        ],
-        [
           2,
+          "visible"
+        ],
+        [
+          1,
           "visible"
         ],
         [
@@ -115,12 +107,20 @@
         ],
         [
           1,
+          "visible"
+        ],
+        [
+          3,
           "visible"
         ]
       ],
       "summit": [
         [
-          2,
+          1,
+          "visible"
+        ],
+        [
+          3,
           "visible"
         ],
         [
@@ -129,6 +129,10 @@
         ],
         [
           1,
+          "visible"
+        ],
+        [
+          2,
           "visible"
         ]
       ]
@@ -138,16 +142,16 @@
       "summit": "receipt_verified"
     },
     "recovery_marks_us": [
-      96161,
-      11165170,
-      13539440,
-      15206105
+      38741,
+      9794452,
+      11584481,
+      13343235
     ],
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
         1,
-        2
+        3
       ]
     ],
     "tenants": {
@@ -179,65 +183,21 @@
     "withdrawal_observations": {
       "after": [
         [
-          1,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          2,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
-          1,
-          "denied"
-        ],
-        [
           3,
+          "denied"
+        ],
+        [
+          2,
+          "denied"
+        ],
+        [
+          1,
           "denied"
         ]
       ],
       "before": [
         [
-          1,
+          2,
           "visible"
         ],
         [
@@ -250,6 +210,14 @@
         ],
         [
           3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          1,
           "visible"
         ]
       ]
@@ -301,7 +269,7 @@
         }
       }
     ],
-    "write_recovery_ms": 15206
+    "write_recovery_ms": 13343
   },
   "kafka_origin": {
     "checks": [
@@ -322,7 +290,7 @@
     "denial_windows": {
       "before_pin": {
         "lifetime_seconds": 300,
-        "remaining_seconds": 299
+        "remaining_seconds": 300
       },
       "disabled": {
         "lifetime_seconds": 300,
@@ -330,32 +298,32 @@
       },
       "retired": {
         "lifetime_seconds": 300,
-        "remaining_seconds": 240
+        "remaining_seconds": 251
       }
     },
     "disabled": 403,
     "handoff_ms": {
-      "initial": 72080,
-      "rollover": 54762
+      "initial": 55039,
+      "rollover": 43084
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
     "issuer_start": {
       "initial": {
-        "build_ms": 35048,
-        "copy_ms": 2014,
+        "build_ms": 22815,
+        "copy_ms": 829,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 69488,
+        "ready_ms": 53305,
         "realm": "engine",
         "signing_bits": 2048
       },
       "rollover": {
-        "build_ms": 35048,
-        "copy_ms": 1760,
+        "build_ms": 22815,
+        "copy_ms": 1289,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 52581,
+        "ready_ms": 41354,
         "realm": "engine",
         "signing_bits": 2048
       }
@@ -371,7 +339,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 307,
+    "recovery_ms": 398,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

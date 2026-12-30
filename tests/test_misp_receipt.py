@@ -104,3 +104,66 @@ class ReceiptTests(unittest.TestCase):
                 receipt.seal(path, self.authorized, self.org, self.event, self.attr,
                              replace(self.rev, **change))
             self.assertFalse(path.exists())
+
+    def archive(self):
+        from scripts.misp_export import retain
+        return retain(self.path.with_name('export'), self.w, self.authorized, self.attr)
+
+    def test_encrypted_export_reopens_without_original_projection(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        raw = archive.path.read_text()
+        for item in (self.org, self.event, self.uid, self.attr['value'], self.grant['enrollment'],
+                     archive.key.hex()):
+            self.assertNotIn(item, raw)
+        with self.assertRaises(ValueError):
+            check_document(json.loads(raw))
+        with self.assertRaises(FileExistsError):
+            self.archive()
+        expected = digest(self.attr)
+        del self.attr
+        for _ in range(2):
+            self.assertEqual(digest(restore(archive, self.w, self.authorized)), expected)
+        self.assertEqual(archive.path.read_text(), raw)
+
+    def test_export_requires_both_retained_inputs_and_original_key(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        for other in [replace(archive, key=bytes(32)), replace(archive, pin='0'*64)]:
+            with self.assertRaises(RuntimeError):
+                restore(other, self.w, self.authorized)
+        self.path.unlink()
+        with self.assertRaises(RuntimeError):
+            restore(archive, self.w, self.authorized)
+
+    def test_export_resealed_ciphertext_and_grant_substitution_refused(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        for change in [dict(tenant='summit'), dict(enrollment='c'*64),
+                       dict(bindings=[['misp-attribute','another']]),dict(expires=now())]:
+            with self.assertRaises(RuntimeError):
+                restore(archive, self.w, lambda:self.grant | change)
+        packet = json.loads(archive.path.read_bytes())
+        data = packet['ciphertext']
+        packet['ciphertext'] = ('0' if data[0]!='0' else '1') + data[1:]
+        archive.path.write_text(canonical(packet))
+        with self.assertRaises(RuntimeError):
+            restore(replace(archive,pin=digest(packet)), self.w, self.authorized)
+
+    def test_export_withdrawal_on_return_prevents_use(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        calls = iter([self.grant, self.grant | dict(expires=now())])
+        with self.assertRaisesRegex(RuntimeError,'inactive'):
+            restore(archive,self.w,lambda: next(calls))
+
+    def test_export_change_during_final_grant_check_blocks_release(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        calls = iter([False,True])
+        def checked():
+            if next(calls):
+                archive.path.write_text('{}')
+            return self.authorized()
+        with self.assertRaisesRegex(RuntimeError,'export changed'):
+            restore(archive,self.w,checked)

@@ -393,6 +393,7 @@ test_interruption_evidence_cannot_swap_delivery_states (tests.test_hold.Prefligh
 test_late_batch_accounting_uses_finite_schedule_and_exact_boundaries (tests.test_hold.PreflightTests.test_late_batch_accounting_uses_finite_schedule_and_exact_boundaries) ... ok
 test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings (tests.test_hold.PreflightTests.test_loaded_delivery_preserves_unknown_and_requires_two_positive_timings) ... ok
 test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree (tests.test_hold.PreflightTests.test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree) ... ok
+test_misp_module_recovery_requires_discard_and_pinned_reopens (tests.test_hold.PreflightTests.test_misp_module_recovery_requires_discard_and_pinned_reopens) ... ok
 test_opencti_recovery_time_must_include_the_last_launch (tests.test_hold.PreflightTests.test_opencti_recovery_time_must_include_the_last_launch) ... ok
 test_opencti_requires_both_application_roles_to_retire (tests.test_hold.PreflightTests.test_opencti_requires_both_application_roles_to_retire) ... ok
 test_opencti_scope_requires_both_index_fences_and_retirement_after_restart (tests.test_hold.PreflightTests.test_opencti_scope_requires_both_index_fences_and_retirement_after_restart) ... ok
@@ -584,6 +585,11 @@ test_reader_binding_does_not_coerce_permissions_or_accept_reused_keys (tests.tes
 test_recovered_event_still_belongs_to_the_same_private_organization (tests.test_misp_reader.MispReaderTests.test_recovered_event_still_belongs_to_the_same_private_organization) ... ok
 test_same_uuid_does_not_authorize_a_new_revision_or_reallocated_row (tests.test_misp_reader.MispReaderTests.test_same_uuid_does_not_authorize_a_new_revision_or_reallocated_row) ... ok
 test_sibling_denial_must_be_specific_and_contain_no_export (tests.test_misp_reader.MispReaderTests.test_sibling_denial_must_be_specific_and_contain_no_export) ... ok
+test_encrypted_export_reopens_without_original_projection (tests.test_misp_receipt.ReceiptTests.test_encrypted_export_reopens_without_original_projection) ... ok
+test_export_change_during_final_grant_check_blocks_release (tests.test_misp_receipt.ReceiptTests.test_export_change_during_final_grant_check_blocks_release) ... ok
+test_export_requires_both_retained_inputs_and_original_key (tests.test_misp_receipt.ReceiptTests.test_export_requires_both_retained_inputs_and_original_key) ... ok
+test_export_resealed_ciphertext_and_grant_substitution_refused (tests.test_misp_receipt.ReceiptTests.test_export_resealed_ciphertext_and_grant_substitution_refused) ... ok
+test_export_withdrawal_on_return_prevents_use (tests.test_misp_receipt.ReceiptTests.test_export_withdrawal_on_return_prevents_use) ... ok
 test_missing_ambiguous_or_exposed_receipt_fails_closed (tests.test_misp_receipt.ReceiptTests.test_missing_ambiguous_or_exposed_receipt_fails_closed) ... ok
 test_no_rebinding_to_another_organization_event_or_attribute (tests.test_misp_receipt.ReceiptTests.test_no_rebinding_to_another_organization_event_or_attribute) ... ok
 test_projection_has_to_match_the_signed_export (tests.test_misp_receipt.ReceiptTests.test_projection_has_to_match_the_signed_export) ... ok
@@ -980,6 +986,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 980 tests in 302.618s
+Ran 986 tests in 303.134s
 
 OK
