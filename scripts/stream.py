@@ -161,6 +161,54 @@ def verify_restart_reads(config, tenant, tail, samples):
     return len(actual)
 
 
+def retain_reads(path, signer, tenant, batches, tail, samples):
+    """Seal a successful live comparison before allowing delivery to resume."""
+    require(len(samples) == 3 and type(batches) is int and batches > 0, 'incomplete read proof')
+    body = dict(purpose='stream-restart-reads-v1', tenant=tenant, batches=batches,
+                seq=tail['seq'], head=tail['tag'], reads=samples)
+    return save(path, dict(body=body, signature=signer.sign(canonical(body).encode()).hex()))
+
+
+def recovered_reads(db, tenant, public, cuts, receipts):
+    """Match independently pinned response digests against the verified recovery image.
+
+    The drill has one inventory writer per tenant. Locate each cut by counting
+    accepted batches in ledger order, without using positions from the sidecars.
+    """
+    require(len(receipts) == len(cuts) > 0 and tuple(sorted(set(cuts))) == cuts,
+            'incomplete read retention')
+    anchors = list(db.execute(
+        "SELECT seq,tag FROM audit WHERE actor=? AND verb='events' ORDER BY seq",
+        (tenant+'-inventory',)))
+    observed = iter(db.execute(
+        "SELECT seq,prev,actor,verb,tag,ref FROM audit WHERE verb IN ('audit','metrics') ORDER BY seq"))
+    roles = (('custodian','audit'), ('analyst','metrics'), ('analyst','metrics'))
+    windows = []
+    for count, (path, pin) in zip(cuts, receipts, strict=True):
+        require(type(count) is int and 0 < count <= len(anchors), 'missing restart cut')
+        seq, head = anchors[count-1]
+        previous = head
+        samples = []
+        for offset, (role, op) in enumerate(roles, 1):
+            row = next(observed, None)
+            require(row is not None and tuple(row[:4]) == (seq+offset, previous, tenant+'-'+role, op),
+                    'misplaced recovered read')
+            previous = row[4]
+            samples.append((row[4], row[5]))
+        raw = read_file(path, 4096)
+        require(sha256(raw).hexdigest() == pin, 'changed read proof')
+        packet = json.loads(raw, object_pairs_hook=unique_keys)
+        body = dict(purpose='stream-restart-reads-v1', tenant=tenant, batches=count,
+                    seq=seq, head=head, reads=samples)
+        signature = bytes.fromhex(packet['signature'])
+        require(raw == canonical(dict(body=body, signature=signature.hex())).encode(),
+                'unmatched recovered response')
+        public.verify(signature, canonical(body).encode())
+        windows.append(dict(after_batch=count, verified_reads=len(samples)))
+    require(next(observed, None) is None, 'unaccounted recovered read')
+    return windows
+
+
 def stopped_config(lab, expected):
     """Freeze the exact stopped configuration before the reviewer refusal trial."""
     raw = read_file(lab.path, 1_048_576)
@@ -810,7 +858,7 @@ def check_saved_image(lab, tenant, sender, witness, final_tip, proof, image, pin
         return json.loads(result.stdout, object_pairs_hook=unique_keys)
 
 
-def crash_recovery(lab,call,senders,previous,witnesses,final_tips):
+def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_key,receipts):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
@@ -830,6 +878,7 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips):
     recovered={}
     comparisons={}
     histories={}
+    retained_reads={}
     source_edits=0
     for tenant in TENANTS:
         auditor=Ed25519PrivateKey.generate()
@@ -855,7 +904,10 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips):
         require(result['policy_matches'] and result['event']==SIZE*ROUNDS,'recovery count or scope')
         recovered[tenant]=result['event']
         with closing(sqlite3.connect(directory/'recovered.db')) as db:
+            db.execute('BEGIN')
             require(verify(db,cfg,tenant)==head,'recovered head')
+            retained_reads[tenant] = recovered_reads(db, tenant, read_key, RESTARTS, receipts[tenant])
+            db.rollback()
             for sql,reason in [
                 ('DELETE FROM event WHERE rowid=(SELECT min(rowid) FROM event)','missing unretired event'),
                 ("UPDATE health SET dropped=dropped+1 WHERE source='inventory'",'source health integrity'),
@@ -886,7 +938,7 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips):
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
     return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,sender_history=histories,pre_loss_images=comparisons,recovered=recovered,offline_deletions_rejected=2,
-                source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
+                retained_reads=retained_reads, source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True),proofs
 
 
@@ -1047,6 +1099,8 @@ def exercise(lab):
     trials = {}
     imports = {}
     refusals = {}
+    read_signer = Ed25519PrivateKey.generate()
+    receipts = {t: [] for t in TENANTS}
     release_checks = []
     handoffs = 0
     origin = time.monotonic_ns()
@@ -1119,7 +1173,7 @@ def exercise(lab):
                 # Only the live validation requests share this turn. Capture and
                 # normal publishing remain independent for the two tenants.
                 turn = Lock()
-                reads, windows = {}, {}
+                reads, windows, steps = {}, {}, {}
 
                 def validate(t):
                     with turn:
@@ -1135,14 +1189,17 @@ def exercise(lab):
                         match_live_tail(tail, reply['data'])
                         matches[t]['live_tail'] = True
                         reads[t] = [(reply['audit_tag'], digest([params, None, reply['data']]))]
+                        steps[t] = dict(audit=clock())
                         for attempt in range(2):
                             if attempt:
                                 invalid = [batch(t,-1)[0],batch(t,0)[0]]
                                 call(t,'inventory','events',dict(events=invalid),409)
+                                steps[t]['rejection'] = clock()
                             data, sample = metric_evidence.measure(lab.client, lab.api, t, tokens[t,'analyst'])
                             require(data['events'] == n*SIZE, 'wrong event count during restart')
                             reads[t].append((sample[1], sample[2]))
-                        windows[t] = [start, clock()]
+                            steps[t]['after' if attempt else 'before'] = clock()
+                        windows[t] = [start, steps[t]['after']]
 
                 def authorize(observed, restored):
                     start = clock()
@@ -1154,7 +1211,11 @@ def exercise(lab):
                         confirm(observed)
 
                     backlog = review_backlog(restored, staged, observed, n, start, check_ledgers)
-                    release_checks.append(dict(live_us=windows, verified_reads=verified_reads,
+                    for t in TENANTS:
+                        path = lab.root / f'{t}.{n}.reads.receipt'
+                        pin = retain_reads(path, read_signer, t, n, tails[t], reads[t])
+                        receipts[t].append((path, pin))
+                    release_checks.append(dict(live_us=windows, completed_us=steps, verified_reads=verified_reads,
                                                verified_backlog=backlog,
                                                review_us=[start, clock()]))
 
@@ -1211,7 +1272,8 @@ def exercise(lab):
         verified[t].append(checked.sequence)
     witnesses = {t:key.public_key() for t,key in keys.items()}
     final_tips = {t:boxes[t].tip for t in TENANTS}
-    recovery,proofs = crash_recovery(lab,call,senders,previous,witnesses,final_tips)
+    recovery,proofs = crash_recovery(lab,call,senders,previous,witnesses,final_tips,
+                                   read_signer.public_key(),receipts)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)

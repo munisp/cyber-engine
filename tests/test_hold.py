@@ -1569,7 +1569,24 @@ class PreflightTests(unittest.TestCase):
                 (key+['review_us'], [b[1], 2**63])])
         self.assert_evidence_rejected('stream', changes)
 
-    def paced(self, samples, pauses=(15,17)):
+    def test_restart_step_order_and_retention_survive_resealing(self):
+        report = json.loads(self.data['evidence/stream.json'])
+        kept = ['crash_recovery','retained_reads']
+        changes = [(kept, {}), (kept+['summit'], [])]
+        for i, group in enumerate(report['release_checks']):
+            for t, points in group['completed_us'].items():
+                path = ['release_checks',i,'completed_us',t]
+                changes.extend([(path, {}), (path+['audit'], True),
+                                (path+['audit'], group['live_us'][t][0]),
+                                (path+['before'], points['rejection']),
+                                (path+['rejection'], points['before']-1),
+                                (path+['after'], points['after']-1),
+                                (kept+[t,i,'after_batch'], (133,66)[i]),
+                                (kept+[t,i,'verified_reads'], 3.0),
+                                (kept+[t,i,'verified_reads'], 2)])
+        self.assert_evidence_rejected('stream', changes)
+
+    def paced(self, samples, pauses=(25,27)):
         from scripts.stream import capture_summary, pacing_summary
         tracks = {t: [] for t in samples}
         barriers = []
@@ -1601,7 +1618,9 @@ class PreflightTests(unittest.TestCase):
             refusal_checks={
                 role:dict(reason=reason,imports_us=[barriers[0][1]+n,barriers[0][1]+n+1])
                 for n,(role,reason) in enumerate((('stale','audit_tail'),('reviewer','signature')),1)},
-            release_checks=[dict(live_us=dict(harbor=[end-3,end-2],summit=[end-2,end-1]),
+            release_checks=[dict(live_us=dict(harbor=[end-9,end-5],summit=[end-5,end-1]),
+                                 completed_us={t:dict(audit=a+1,before=a+2,rejection=a+3,after=a+4)
+                                               for t,a in [('harbor',end-9),('summit',end-5)]},
                                  review_us=[end-1,end],verified_reads=dict(harbor=3,summit=3),
                                  verified_backlog={t:dict(batches=n,events=n*50) for t in tracks})
                             for first,(_,end) in zip((66,133),barriers)
@@ -1662,7 +1681,7 @@ class PreflightTests(unittest.TestCase):
     def test_replay_wait_time_is_excluded_and_early_ledger_reads_rejected(self):
         from scripts.preflight import check_stream
         baseline = json.loads(self.data['evidence/stream.json'])
-        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (16,16))
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (26,26))
         timing = result['pacing']
         row = timing['sender_replay'][1]['summit']
         start = timing['restart_checks_us'][1][0]
@@ -1710,7 +1729,7 @@ class PreflightTests(unittest.TestCase):
     def test_startup_overlap_excludes_time_after_api_ready(self):
         from scripts.preflight import check_stream
         baseline = json.loads(self.data['evidence/stream.json'])
-        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (16,16))
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (26,26))
         row = result['pacing']['sender_replay'][0]['harbor']
         row['last_us'] += 2
         check_stream(baseline | result)

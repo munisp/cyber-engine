@@ -381,6 +381,24 @@ Import durations can overlap. Successful starts still verify both complete ledge
         html_out += f"<td>{sum(group['verified_reads'].values())}</td>"
         html_out += f"<td>{group['verified_backlog']['harbor']['batches']}</td></tr>"
     html_out += "</tbody></table>"
+    html_out += """<h3>Recovered restart receipts</h3>
+<p>Each row covers one serial live check. Times include request and local validation work.
+The rejected batch generated no receipt. After the API interruption the supervisor
+compared the three signed read references with the quarantined ledger.
+The lab held the signing key and pins. Independent custody remains pending.</p>
+<table><thead><tr><th>After batch</th><th>Tenant</th><th>Audit (ms)</th>
+<th>Metrics before (ms)</th><th>Mixed rejection (ms)</th><th>Metrics after (ms)</th>
+<th>Recovered reads</th></tr></thead><tbody>"""
+    for i, group in enumerate(stream['release_checks']):
+        for tenant, row in sorted(group['completed_us'].items()):
+            recovered = stream['crash_recovery']['retained_reads'][tenant][i]
+            html_out += f"<tr><td>{recovered['after_batch']}</td><td>{escape(tenant)}</td>"
+            prior = group['live_us'][tenant][0]
+            for name in ('audit','before','rejection','after'):
+                html_out += f"<td>{(row[name]-prior)/1000:.2f}</td>"
+                prior = row[name]
+            html_out += f"<td>{recovered['verified_reads']}</td></tr>"
+    html_out += "</tbody></table>"
     html_out += """<h3>Sender checks during startup</h3>
 <p>Local file replay began after signing. On renewal it could overlap the reviewer refusal check. Ledger comparisons waited for review. Workers took turns replaying files and comparing ledgers. Each worker checked the original files again on entering its ledger turn. Queue time excludes the wait for checkpoint review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. Normal delivery remained concurrent. These durations do not measure time saved.</p>
 <table><thead><tr><th>After batch</th><th>Tenant</th><th>Signed records</th><th>Matched receipts</th>

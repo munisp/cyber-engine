@@ -92,6 +92,52 @@ class CollectorReview(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verify_restart_reads(self.cfg, 'summit', point, reads)
 
+    def test_retained_reads_replay_independently_of_the_running_sender(self):
+        from scripts.stream import recovered_reads, retain_reads
+        point, reads = self.live_reads()
+        path = self.root/(self._testMethodName+'.receipt')
+        public = self.auditor.public_key()
+        pin = retain_reads(path, self.auditor, 'harbor', 2, point, reads)
+        with self.assertRaises(FileExistsError):
+            retain_reads(path, self.auditor, 'harbor', 2, point, reads)
+        with self.assertRaises(ValueError):
+            check_source(path.name, path.read_bytes())
+        with txn(self.cfg, 'harbor', False) as db:
+            def review(key=public, expected=pin, tenant='harbor', cuts=(2,)):
+                return recovered_reads(db, tenant, key, cuts, [(path,expected)])
+            self.assertEqual(review(), [dict(after_batch=2,verified_reads=3)])
+            with self.assertRaises(InvalidSignature):
+                review(key=self.sender.public_key())
+            for changes in [dict(expected='0'*64), dict(cuts=(1,)), dict(cuts=(1,2)),
+                            dict(tenant='summit'), dict(cuts=(True,))]:
+                with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                    review(**changes)
+            path.write_bytes(path.read_bytes()+b' ')
+            with self.assertRaises(RuntimeError):
+                review()
+
+    def test_signed_but_unmatched_restart_proofs_fail_recovery(self):
+        from scripts.stream import recovered_reads, retain_reads
+        point, reads = self.live_reads()
+        for i, (tenant, tail, samples) in enumerate([
+                ('summit', point, reads), ('harbor', point, reads[::-1]),
+                ('harbor', point, [*reads[:2], (reads[2][0], digest('wrong'))]),
+                ('harbor', point | dict(seq=point['seq']+1), reads),
+                ('harbor', point | dict(tag=digest('wrong')), reads)]):
+            path = self.root/f'{self._testMethodName}-{i}.receipt'
+            pin = retain_reads(path, self.auditor, tenant, 2, tail, samples)
+            with txn(self.cfg, 'harbor', False) as db, self.assertRaises(RuntimeError):
+                recovered_reads(db, 'harbor', self.auditor.public_key(), (2,), [(path,pin)])
+
+    def test_recovery_rejects_an_unaccounted_valid_read(self):
+        from scripts.stream import recovered_reads, retain_reads
+        point, reads = self.live_reads()
+        path = self.root/(self._testMethodName+'.receipt')
+        pin = retain_reads(path, self.auditor, 'harbor', 2, point, reads)
+        self.request('analyst', 'metrics')
+        with txn(self.cfg, 'harbor', False) as db, self.assertRaisesRegex(RuntimeError, 'unaccounted'):
+            recovered_reads(db, 'harbor', self.auditor.public_key(), (2,), [(path,pin)])
+
     def test_extra_valid_read_withholds_both_senders(self):
         from scripts.stream import verify_restart_reads
         point, reads = self.live_reads()

@@ -714,6 +714,32 @@ the number of missed 600 ms slots, and both scheduled and send-to-receipt
 latency. A faster local verification step alone cannot establish service
 availability.
 
+#### Retaining the restart reads through recovery
+
+Each time the stream stops after 66 or 133 accepted batches per tenant,
+the supervisor verifies the next three read receipts against the live ledger.
+It then signs a separate private receipt for each tenant and cut, persists it
+without overwriting an earlier file and keeps its digest outside the API.
+A failed write stops resumption. The four operation end times in
+`release_checks.completed_us` cover the audit request, metrics before,
+rejected mixed batch and metrics after. They use the original monotonic
+clock. The final time must equal the end of that tenant's live window.
+
+After interrupting the API, the supervisor opens the recovered database in
+quarantine. In one read transaction it verifies the complete ledger, finds
+both cuts by counting inventory acknowledgements, then reconstructs the
+signed statements from the ordered reads. A missing or extra read, changed
+response digest, misplaced actor, wrong tenant, pin or signature stops the
+drill. The scorecard reports counts and elapsed times. Keep receipts, keys,
+request contents and ledger images private. The lab supervisor survives
+the API interruption. Its pins are local and do not establish independent
+custody or recovery after loss of that supervisor.
+
+Audit replay starts a fresh HMAC context for each tenant and verification.
+Every link copies the tenant prefix and authenticates the complete row.
+Only JSON quoting of consecutive identical actor and verb strings is reused.
+The writer still signs the canonical tuple independently.
+
 #### Live receipt checks on 29 December 2026
 
 The lab compared [the prior report](https://github.com/munisp/cyber-engine/blob/fbd1f777a34f57f2e400e86de7af0f231d086142/evidence/stream.json) with a new run that serialized the live checks and reverified three read receipts per tenant at each restart. Both runs delivered 20,000 synthetic events in 400 batches with no missing or extra rows. The new run matched all 12 reads. Both runs kept the original 600 ms schedule.

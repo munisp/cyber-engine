@@ -687,23 +687,53 @@ class SourceIntegrity(TestCase):
 
     def test_fixed_audit_encoding_matches_independent_json(self):
         import json
-        from cyberengine.store import _audit_payload
+        from cyberengine.store import _AuditReplay
+        import hmac, secrets
+        key = secrets.token_bytes(32)
         labels = ('harbor', '', 'a"b', 'x\\y', '[",[]]', 'α中🙂', 'a\x00b',
                   ''.join(map(chr, range(32))), 'line\u2028break', 'end\x7f')
-        for i, label in enumerate(labels):
-            for stamp in (0, -1, 1 << 53, (1 << 63)-1):
-                fields = [i+1, stamp, label, labels[-1-i], label*2, 'genesis']
+        for label in labels:
+            replay = _AuditReplay(key, label)
+            previous = 'genesis'
+            for i, stamp in enumerate((0, -1, 1 << 53, (1 << 63)-1)):
+                fields = [i+1, stamp, label, labels[-1-i//2], label*2, previous]
                 expected = json.dumps([label, fields], ensure_ascii=True, allow_nan=False,
                                       separators=(',', ':')).encode()
-                self.assertEqual(_audit_payload(label, *fields), expected)
+                tag = hmac.digest(key, expected, 'sha256').hex()
+                self.assertEqual(replay.check([*fields, tag], i+1, previous), tag)
+                previous = tag
+
+    def test_replay_context_cannot_cross_tenants_or_accept_reused_names(self):
+        import hmac, secrets
+        from cyberengine.store import _AuditReplay, canonical
+        key = secrets.token_bytes(32)
+        replay = _AuditReplay(key, 'harbor')
+        row = [1, 42, 'inventory', 'ingest', 'ref', 'genesis']
+        tag = hmac.digest(key, canonical(['harbor',row]).encode(), 'sha256').hex()
+        self.assertEqual(replay.check([*row, tag], 1, 'genesis'), tag)
+        for pos in (2, 3):
+            changed = row.copy()
+            changed[pos] += '-changed'
+            with self.assertRaises(ValueError):
+                replay.check([*changed, tag], 1, 'genesis')
+            self.assertEqual(replay.check([*row, tag], 1, 'genesis'), tag)
+        with self.assertRaises(ValueError):
+            _AuditReplay(key, 'summit').check([*row, tag], 1, 'genesis')
 
     def test_replay_requires_exact_record_types(self):
-        from cyberengine.store import _audit_payload
+        from cyberengine.store import _AuditReplay
         fields = ('harbor', 1, 1, 'actor', 'verb', 'reference', 'genesis')
         for pos in range(len(fields)):
             for bad in (None, True, 1.0, b'1', '1' if pos in (1, 2) else 1):
                 with self.subTest(field=pos, value=bad), self.assertRaisesRegex(ValueError, 'audit integrity'):
-                    _audit_payload(*fields[:pos], bad, *fields[pos+1:])
+                    import hmac
+                    from cyberengine.store import canonical
+                    tenant, *row = (*fields[:pos], bad, *fields[pos+1:])
+                    key = bytes(32)
+                    # Even a matching tag over a noncanonical type must fail.
+                    tag = ('0'*64 if isinstance(bad, bytes) else
+                           hmac.digest(key, canonical([tenant,row]).encode(), 'sha256').hex())
+                    _AuditReplay(key, tenant).check([*row, tag], 1, 'genesis')
 
     def test_audit_writer_refuses_ambiguous_storage_types(self):
         from cyberengine.store import audit

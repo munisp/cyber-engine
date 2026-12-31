@@ -153,7 +153,7 @@ def check_release_windows(checks, pacing, capture):
     """The two live checks must finish before the final review and resumption."""
     require(type(checks) is list and len(checks) == 2)
     for i, group in enumerate(checks):
-        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads','verified_backlog'})
+        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads','verified_backlog','completed_us'})
         exact(group['verified_reads'], dict(harbor=3, summit=3))
         live = group['live_us']
         require(type(live) is dict and set(live) == {'harbor','summit'})
@@ -164,6 +164,14 @@ def check_release_windows(checks, pacing, capture):
         for pair in [*live.values(), review]:
             require(type(pair) is list and len(pair) == 2 and integers(pair)
                     and earliest <= pair[0] < pair[1] <= end)
+        completed = group['completed_us']
+        require(type(completed) is dict and set(completed) == set(live))
+        operations = ('audit', 'before', 'rejection', 'after')
+        for tenant, (begin, finish) in live.items():
+            row = completed[tenant]
+            require(type(row) is dict and set(row) == set(operations) and integers(row.values()))
+            points = [begin] + [row[name] for name in operations]
+            require(points[-1] == finish and all(a < b for a,b in zip(points, points[1:])))
         first, second = sorted(live.values())
         require(first[1] <= second[0] and second[1] <= review[0])
         sent = (66, 133)[i]
@@ -255,6 +263,9 @@ def check_stream(report):
     recovery=dict(termination='after_ack',continuity=advanced,checkpoint_tenants=2,stale_exit=3,reviewer_exit=3,sender_history=histories,recovered=dict(harbor=10000,summit=10000),
                   offline_deletions_rejected=2,source_edits_rejected=6,hold_edits_rejected=2,hold_denials=2,
                   peer_expiry='no_pruning',cross_tenant_release=403,authorized_release=True)
+    recovery['retained_reads'] = {
+        tenant:[dict(after_batch=n, verified_reads=3) for n in (66,133)]
+        for tenant in ('harbor','summit')}
     recovery['pre_loss_images'] = {
         t: dict(row, final_tip_matched=True, reviewer_signed=True, image_verified=True,
                 pending_operations=0, promoted=False) for t, row in histories.items()}

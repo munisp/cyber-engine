@@ -250,31 +250,36 @@ def record_sources(db, cfg, t, actor):
     audit(db,cfg,t,actor,'source_state',ref)
 
 
-def _audit_payload(tenant, seq, stamp, actor, verb, ref, prev):
-    """Encode the fixed audit tuple exactly as canonical([tenant, fields]).
+class _AuditReplay:
+    """One verifier per tenant and transaction. Never cache a row or its result.
 
-    The writer still uses the general encoder. Only replay uses this fixed
-    layout. Quote every string with the standard JSON encoder, even hashes.
-    Never coerce a timestamp, identifier or SQLite blob into another type.
+    The writer uses canonical([tenant, fields]). Start each row from the
+    same tenant prefix, then append all six fields, including the parent.
+    Only the most recent actor and verb share their quoted representation.
     """
-    if (type(seq) is not int or type(stamp) is not int or type(tenant) is not str
-            or type(actor) is not str or type(verb) is not str
-            or type(ref) is not str or type(prev) is not str):
-        raise ValueError('audit integrity')
-    return (f'[{_quote(tenant)},[{seq},{stamp},{_quote(actor)},{_quote(verb)},'
-            f'{_quote(ref)},{_quote(prev)}]]').encode('ascii')
+    def __init__(self, secret, tenant):
+        if type(tenant) is not str:
+            raise ValueError('audit integrity')
+        self.base = hmac.new(secret, f'[{_quote(tenant)},['.encode('ascii'), 'sha256')
+        self.pair = None
 
-
-def check_audit_row(secret, tenant, values, seq, prev):
-    number, stamp, actor, verb, ref, parent, saved = values
-    if (number != seq or parent != prev or type(saved) is not str
-            or len(saved) != 64 or not saved.isascii()):
-        raise ValueError('audit integrity')
-    payload = _audit_payload(tenant, number, stamp, actor, verb, ref, parent)
-    tag = hmac.digest(secret, payload, 'sha256').hex()
-    if not hmac.compare_digest(tag, saved):
-        raise ValueError('audit integrity')
-    return tag
+    def check(self, values, seq, prev):
+        number, stamp, actor, verb, ref, parent, saved = values
+        if (number != seq or parent != prev or type(saved) is not str
+                or len(saved) != 64 or not saved.isascii()
+                or type(number) is not int or type(stamp) is not int
+                or type(actor) is not str or type(verb) is not str
+                or type(ref) is not str or type(parent) is not str):
+            raise ValueError('audit integrity')
+        if self.pair != (actor, verb):
+            self.names = f'{_quote(actor)},{_quote(verb)}'
+            self.pair = actor, verb
+        mac = self.base.copy()
+        mac.update(f'{number},{stamp},{self.names},{_quote(ref)},{_quote(parent)}]]'.encode('ascii'))
+        tag = mac.hexdigest()
+        if not hmac.compare_digest(tag, saved):
+            raise ValueError('audit integrity')
+        return tag
 
 
 def insert_event(db, source, kind, event, received):
@@ -350,6 +355,7 @@ def verify_sources(db, cfg, tenant):
     this checkpoint over uncommitted writes. Full verification is independent.
     """
     secret = _audit_key(db, cfg, tenant)
+    replay = _AuditReplay(secret, tenant)
     checkpoints = cfg.get('_source_prefixes', {})
     checkpoint = checkpoints.get(tenant)
     upto = checkpoint[0] if checkpoint else 0
@@ -368,7 +374,7 @@ def verify_sources(db, cfg, tenant):
         for line in encoded.split(b'\n')[:-1]:
             values = json.loads(line)
             seq += 1
-            prev = check_audit_row(secret, tenant, values, seq, prev)
+            prev = replay.check(values, seq, prev)
             if values[3]=='source_state':
                 ref = values[4]
             if values[3] in ('events','maintenance','desk.maintenance'):
@@ -400,7 +406,7 @@ def verify(db, cfg, t, *, workflow_only=False):
     source_ref = None
     source_seen = False
     prev = 'genesis'
-    secret = _audit_key(db, cfg, t)
+    replay = _AuditReplay(_audit_key(db, cfg, t), t)
     signed_events = set()
     holds = {digest([{},dict(enabled=value),dict(hold=value)]):int(value) for value in (False,True)}
     held = None
@@ -421,7 +427,7 @@ def verify(db, cfg, t, *, workflow_only=False):
     ledger = db.execute('SELECT * FROM audit ORDER BY seq')
     ledger.row_factory = None
     for i, values in enumerate(ledger, 1):
-        tag = check_audit_row(secret, t, values, i, prev)
+        tag = replay.check(values, i, prev)
         actor,verb,ref = values[2:5]
         if retired and (verb not in ('retire_event','expire') or actor!=retiring_actor):
             raise ValueError('unfinished retention batch')
