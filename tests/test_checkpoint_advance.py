@@ -152,3 +152,110 @@ class Renewal(unittest.TestCase):
             self.assertEqual(json.loads(new.read_bytes())['body']['previous'],pin.decode())
             result=json.loads(run('confirm',public,new,'--expected',new_pin))
             self.assertEqual(result['unanchored'],0)
+
+
+class JointRenewal(unittest.TestCase):
+    """Local signing uses both tenant ledgers without starting a listener."""
+
+    def setUp(self):
+        from scripts.lab import Lab
+        from cyberengine.stage import bootstrap
+        from cyberengine.store import init, load
+        lab = self.lab = Lab.__new__(Lab)
+        lab.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        lab.path = bootstrap(lab.root/'store')
+        self.cfg = load(lab.path)
+        init(self.cfg)
+        for tenant in self.cfg['tenants']:
+            self.append(tenant)
+        self.previous, _ = lab.checkpoints(None)
+        policy = json.loads(lab.path.read_bytes())
+        policy['checkpoint_reviewers'] = lab.review_policy
+        lab.path.write_text(canonical(policy))
+        self.append('harbor')
+
+    def append(self, tenant):
+        with txn(self.cfg,tenant) as db:
+            audit(db,self.cfg,tenant,tenant+'-owner','example',digest(tenant))
+
+    def test_both_reviews_and_barrier_precede_approval(self):
+        from cyberengine import checkpoints
+        order = []
+        def record(*args):
+            order.append(args[1])
+            return review(*args)
+        with patch.object(checkpoints,'review',record):
+            proofs,states = self.lab.checkpoints(self.previous, before_sign=lambda:order.append('ready'))
+        self.assertEqual(order,['harbor','summit','ready','harbor'])
+        self.assertEqual(states,dict(harbor='reviewer_signed',summit='unchanged'))
+        self.assertEqual(proofs[1][-1], self.previous[1][-1])
+        self.assertNotEqual(proofs[0][-1], self.previous[0][-1])
+        with self.assertRaises(RuntimeError):
+            self.lab.checkpoints(self.previous)
+
+    def test_peer_review_failure_cannot_issue_first_approval(self):
+        def block_peer(*args):
+            if args[1]=='summit':
+                raise ValueError('peer stopped')
+            return review(*args)
+        with patch('cyberengine.checkpoints.review',block_peer), patch('cyberengine.checkpoints.approve') as sign:
+            with self.assertRaisesRegex(ValueError,'peer stopped'):
+                self.lab.checkpoints(self.previous)
+            sign.assert_not_called()
+
+    def test_replaced_predecessor_blocks_even_an_identical_copy(self):
+        source = self.previous[1][2]
+        new = source.with_suffix('.replacement')
+        write_private(new,source.read_bytes())
+        new.replace(source)
+        with patch('cyberengine.checkpoints.approve') as sign:
+            with self.assertRaisesRegex(RuntimeError,'predecessor'):
+                self.lab.checkpoints(self.previous)
+            sign.assert_not_called()
+
+    def test_change_at_barrier_stops_approval(self):
+        def change():
+            key = self.cfg['_root']/'summit'/'audit.key'
+            new = key.with_suffix('.replacement')
+            write_private(new,key.read_bytes())
+            new.replace(key)
+        with patch('cyberengine.checkpoints.approve') as sign:
+            with self.assertRaisesRegex(RuntimeError,'checkpoint inputs'):
+                self.lab.checkpoints(self.previous,before_sign=change)
+            sign.assert_not_called()
+
+    def test_late_peer_commit_leaves_no_partial_checkpoint_set(self):
+        folders = set(self.lab.root.iterdir())
+        with self.assertRaisesRegex(ValueError,'review changed'):
+            self.lab.checkpoints(self.previous,before_sign=lambda:self.append('summit'))
+        self.assertEqual(folders,set(self.lab.root.iterdir()))
+        _,states = self.lab.checkpoints(self.previous)
+        self.assertEqual(set(states.values()),{'reviewer_signed'})
+
+    def test_wrong_refusal_exit_blocks_both_signers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from scripts.stream import renew_after_refusal
+        with ThreadPoolExecutor(1) as pool, patch('cyberengine.checkpoints.approve') as sign:
+            for code in (0,True,3.0,2):
+                with self.subTest(code=code), self.assertRaisesRegex(RuntimeError,'stale refusal'):
+                    renew_after_refusal(pool,self.lab,self.previous,lambda *_:code,lambda:1)
+            sign.assert_not_called()
+
+    def test_review_error_drains_refusal_worker(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from scripts.stream import renew_after_refusal
+        started,release,done = Event(),Event(),Event()
+        def refuse(*args):
+            started.set()
+            self.assertTrue(release.wait(5))
+            done.set()
+            return 3
+        def fail(*args):
+            self.assertTrue(started.wait(5))
+            release.set()
+            raise ValueError('review stopped')
+        with ThreadPoolExecutor(1) as pool, patch('cyberengine.checkpoints.review',fail):
+            with self.assertRaisesRegex(ValueError,'review stopped'):
+                renew_after_refusal(pool,self.lab,self.previous,refuse,lambda:1)
+            self.assertTrue(done.is_set())

@@ -1671,6 +1671,7 @@ class PreflightTests(unittest.TestCase):
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             delivery_phases=delivery_phases(tracks, {
                 t:[[a+1,b-1] for a,b in track] for t,track in tracks.items()}),
+            renewal=dict(review_us=[barriers[1][0]+2,barriers[1][0]+3], approval_us=barriers[1][0]+3),
             startup_checks=[dict(dispatched_us=end-phase['validation']-3,
                                  rechecked_us=end-phase['validation']-1)
                             for (_,end),phase in zip(barriers,phases,strict=True)],
@@ -1748,6 +1749,22 @@ class PreflightTests(unittest.TestCase):
                     [start,start],[True,end],[start,group['review_us'][0]+1],
                     [group['live_us'][tenant][1]-1,end])])
         self.assert_evidence_rejected('stream',changes)
+
+    def test_renewal_requires_both_review_and_stale_refusal_before_approval(self):
+        stream = json.loads(self.data['evidence/stream.json'])
+        phase = stream['pacing']['restart_phases_us'][1]
+        end = stream['pacing']['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown']
+        refused = end + phase['stale_refusal']
+        marks = stream['renewal']
+        self.assert_evidence_rejected('stream', [
+            (['renewal'], {}),
+            (['renewal','review_us'], [end-1,end]),
+            (['renewal','review_us'], [end,marks['approval_us']+1]),
+            (['renewal','review_us'], [end,end]),
+            (['renewal','review_us'], [True,refused]),
+            (['renewal','approval_us'], float(marks['approval_us'])),
+            (['renewal','approval_us'], refused + phase['signing']),
+            (['renewal'], dict(review_us=[end,end+1],approval_us=refused-1))])
 
     def test_startup_breakdown_rejects_missing_and_misordered_boundaries(self):
         stream=json.loads(self.data['evidence/stream.json'])

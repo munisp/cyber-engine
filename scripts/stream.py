@@ -250,6 +250,29 @@ def recovered_reads(db, tenant, public, cuts, receipts):
     return windows
 
 
+def renew_after_refusal(pool, lab, previous, refuse, clock):
+    """Overlap read-only renewal work with the stale launch. Always drain it."""
+    def trial():
+        code = refuse('stale', previous)
+        require(type(code) is int and code == 3, 'missing stale refusal')
+        return code, clock()
+
+    job = pool.submit(trial)
+    marks = {}
+    started = clock()
+
+    def barrier():
+        finished = clock()
+        code, refused = job.result()
+        marks.update(review_us=[started,finished], approval_us=clock(), refused=refused, code=code)
+
+    try:
+        proofs, continuity = lab.checkpoints(previous, before_sign=barrier)
+    finally:
+        wait([job])
+    return proofs, continuity, marks.pop('code'), marks.pop('refused'), marks
+
+
 def stopped_config(lab, expected):
     """Freeze the exact stopped configuration before the reviewer refusal trial."""
     raw = read_file(lab.path, 1_048_576)
@@ -1331,17 +1354,20 @@ def exercise(lab, archive):
                 config = stopped_config(lab, stopped_cfg)
                 tails, matches = {}, {}
 
-                # Finish checkpoint signing before file replay. Only the
-                # reviewer refusal may overlap, using the frozen config above.
+                # The stale trial reads the predecessor during joint review.
+                # The changed-reviewer trial still waits for both new signatures.
                 def refuse(role, proofs):
                     code, reason = stream_restart.reject(
                         lab, proofs, supervisor, challenges[role], boundary, role)
                     refusals[role] = dict(imports_us=imports[role], reason=reason)
                     return code
 
-                stale_exit = refuse('stale', previous) if previous else None
-                reviewed_from = clock() if previous else drained
-                previous, continuity = lab.checkpoints(previous)
+                if previous:
+                    previous, continuity, stale_exit, reviewed_from, renewal = renew_after_refusal(
+                        pool, lab, previous, refuse, clock)
+                else:
+                    stale_exit, reviewed_from = None, drained
+                    previous, continuity = lab.checkpoints(None)
                 lab.cfg['require_restart_checkpoints'] = True
                 signed = clock()
                 reviewer_exit = launch = None
@@ -1512,7 +1538,7 @@ def exercise(lab, archive):
         delivery_phases=delivery_phases(timings, calls),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
         refusal_checks=refusals, planned_imports_us=preparations, listener_notified_us=notifications,
-        startup_checks=startup_checks,
+        startup_checks=startup_checks, renewal=renewal,
         signed_handoffs=handoffs, release_checks=release_checks,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,

@@ -258,6 +258,16 @@ def check_stream(report):
     require(min(percentiles)<=latency<=max(percentiles) and (above>20)==(latency>600))
     pacing=stream.pop('pacing',None)
     check_pacing(pacing, duration, windows, latency)
+    renewal = stream.pop('renewal', None)
+    require(type(renewal) is dict and set(renewal) == {'review_us','approval_us'})
+    review = renewal['review_us']
+    approval = renewal['approval_us']
+    phase = pacing['restart_phases_us'][1]
+    drained = pacing['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown']
+    refused = drained + phase['stale_refusal']
+    require(type(review) is list and len(review) == 2 and integers(review) and type(approval) is int
+            and drained <= review[0] < review[1] <= approval
+            and refused <= approval < refused + phase['signing'])
     notices = stream.pop('listener_notified_us', None)
     require(type(notices) is list and len(notices) == 2 and integers(notices))
     startup = stream.pop('startup_checks', None)

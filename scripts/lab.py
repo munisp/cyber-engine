@@ -269,7 +269,7 @@ group.initial.rebalance.delay.ms=0
         with socket.create_connection((host,int(p)),timeout=1):
             return True
 
-    def checkpoints(self, previous):
+    def checkpoints(self, previous, *, before_sign=None):
         """Simulate review and signing by one lab operator, with pinned predecessors."""
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,Ed25519PublicKey
         from cyberengine.checkpoints import advance,approve,review,seal
@@ -277,9 +277,25 @@ group.initial.rebalance.delay.ms=0
         from cyberengine.stage import write_private
         from cyberengine.store import digest,load
         from legacy.defense import unique_keys
+        from cyberengine.private_files import versions
+
+        def proof_set(proofs):
+            ordered = tuple(sorted(proofs, key=lambda item:item[0]))
+            return ordered, versions(*(file for _,pub,path,_ in ordered for file in (pub,path)))
+
+        policy = versions(self.path)
         cfg = load(self.path)
+        audit_keys = [cfg['_root']/t/'audit.key' for t in cfg['tenants']]
+        keys = versions(*audit_keys)
+
+        def unchanged():
+            require(policy == versions(self.path) and keys == versions(*audit_keys),
+                    'changed checkpoint inputs')
+            if previous is not None:
+                require(self.last_proofs == proof_set(previous), 'replaced predecessor files')
+
         if previous is None:
-            require(not hasattr(self,'witnesses'),'missing prior checkpoint set')
+            require(before_sign is None and not hasattr(self,'witnesses'),'missing prior checkpoint set')
             self.review_policy = {}
             self.reviewers = {t:Ed25519PrivateKey.generate() for t in cfg['tenants']}
             self.witnesses = {t:Ed25519PrivateKey.generate() for t in cfg['tenants']}
@@ -288,21 +304,26 @@ group.initial.rebalance.delay.ms=0
             prior = {t:(pub,path,pin) for t,pub,path,pin in previous}
             require(len(previous)==len(prior) and prior.keys()==cfg['tenants'].keys()==self.witnesses.keys(),
                     'changed checkpoint set')
-        folder = self.root / uuid.uuid4().hex
-        folder.mkdir(mode=0o700)
-        proofs,continuity = [],{}
+            # Neither tenant may enter approval on the strength of a partial review.
+            unchanged()
+            reviews = {}
+            for t,(pub,path,pin) in prior.items():
+                old = json.loads(read_file(path,4096),object_pairs_hook=unique_keys)
+                reader = Ed25519PublicKey.from_public_bytes(read_file(pub,32))
+                reviews[t] = old, pin, review(cfg,t,old,reader,pin)
+            if before_sign is not None:
+                before_sign()
+        unchanged()
+        documents,continuity = {},{}
         for t,key in self.witnesses.items():
-            public,receipt = folder/(t+'.pub'),folder/(t+'.receipt')
             if previous is None:
                 doc = seal(cfg,t,key)
                 self.review_policy[t] = dict(custodian=key.public_key().public_bytes_raw().hex(),
                     reviewer=self.reviewers[t].public_key().public_bytes_raw().hex(),baseline=digest(doc))
                 continuity[t] = 'initial'
             else:
-                pub,path,pin = prior[t]
-                old = json.loads(read_file(path,4096),object_pairs_hook=unique_keys)
-                reader = Ed25519PublicKey.from_public_bytes(read_file(pub,32))
-                checked = review(cfg,t,old,reader,pin)
+                unchanged()
+                old,pin,checked = reviews[t]
                 reviewed = checked['review_digest']
                 approval = approve(cfg,t,old,self.reviewers[t],pin,reviewed) if checked['additional_rows'] else None
                 doc = advance(cfg,t,old,key,pin,reviewed,approval=approval)
@@ -315,9 +336,25 @@ group.initial.rebalance.delay.ms=0
                 else:
                     require(digest(doc)==pin,'unchanged tenant was re-signed')
                     continuity[t] = 'unchanged'
-            write_private(public,key.public_key().public_bytes_raw())
+            documents[t] = doc
+        # Keep both results private until every approval and advancement succeeds.
+        unchanged()
+        folder = self.root / uuid.uuid4().hex
+        folder.mkdir(mode=0o700)
+        proofs = []
+        for t,doc in documents.items():
+            public,receipt = folder/(t+'.pub'),folder/(t+'.receipt')
+            write_private(public,self.witnesses[t].public_key().public_bytes_raw())
             write_private(receipt,canonical(doc).encode())
             proofs.append((t,public,receipt,digest(doc)))
+        current = proof_set(proofs)
+        for t,pub,path,_ in proofs:
+            require(read_file(pub,32) == self.witnesses[t].public_key().public_bytes_raw()
+                    and read_file(path,4096) == canonical(documents[t]).encode(),
+                    'checkpoint publication mismatch')
+        unchanged()
+        require(current == proof_set(proofs), 'replaced checkpoint output')
+        self.last_proofs = current
         return proofs,continuity
 
     def engine_command(self, endpoint, checkpoints):

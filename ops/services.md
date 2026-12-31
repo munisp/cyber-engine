@@ -630,6 +630,16 @@ Each provider run records six planned API stops. Two follow sender interruptions
 
 During a planned pause the supervisor waits for both delivery threads, then retains a private snapshot of the tenant, manifest digest, signed journal tip, delivery position, signed capture count and file identities. This includes unsent batches already covered by the last signed receipt. The capture writer may continue adding later batches. No delivery claims or receipts may be added while paused.
 
+The lab keeps the original file identities, revisions and digests of both
+checkpoint receipts and their public keys between renewals. Use the exact
+previous set. Replacing a file with identical bytes also stops the run.
+A renewal reviews both ledgers before requesting either approval. The lab
+rechecks the policy, audit keys and predecessor files through publication.
+It rereads both outputs before returning them together. Preserve any
+incomplete directory for investigation. Only a complete returned set is
+eligible for the next step. These checks cannot make two databases atomic
+or give one operator independent custody.
+
 During the second delivery window two additional interpreters load the restart checks while the API still runs. They wait for separate private signed handoffs and neither reads the store until shutdown. Each handoff binds the specific trial, process challenge, configuration, both proof digests and both stopped sender positions. The stale trial uses the prior receipts and requires an audit tail mismatch. Before the reviewer trial the supervisor screens both current receipts with the trusted policy. Only the Harbor reviewer key then changes. The trial requires a signature rejection. Each process must reproduce the refusal through the staging startup path with exit code 3. An invalid handoff, a missing file or an unrelated refusal cannot satisfy these checks. The supervisor restores and checks the original policy before resuming.
 
 The public `refusal_checks` retain the two reasons and import intervals relative to the stream start. Both launches precede batch 67 and both imports must finish by the second pause. Imports can overlap delivery and one another. The schedule continues to count any resulting delays. The two successful startup handoffs are counted separately.
@@ -670,6 +680,20 @@ After full replay and application startup, the prepared child checks that its on
 The parent then rechecks the signed files and requires one successful HTTPS health response with the exact isolated state and two guarded tenants. It still verifies the live ledger reads and saved backlog before either sender resumes. The two public `listener_notified_us` values record when the supervisor received the complete notification, relative to the stream origin. Each must fall strictly between the launch and validated readiness of its own restart. The `startup_checks` timestamps also record the return from dispatch and completion of the signed file recheck. The scorecard separates dispatch, listener wait, recheck and HTTPS confirmation without adding them to the pause twice. These are supervisor wall times on a monotonic clock, including scheduling delays. Neither the process ID nor the notification is published.
 
 Keep handoffs inside private lab storage. The supervisor holds the trusted digest and signing key in memory. These checks do not authorize retries, establish independent custody or recover a lost supervisor. Preserve the existing offline reconciliation process if it exits. Successful validation demonstrates only the sampled states. All processes share one staging account.
+
+After the second shutdown, initial review of both predecessor receipts can
+run while the stale trial checks the old positions. Approval waits for
+both full reviews and the specific refusal. An error drains the worker and
+stops renewal. A changed tenant still requires its own fresh approval and
+a further ledger check under the writer lock. A late write can therefore
+block the whole handoff. No sender runs during these checks.
+
+The two `renewal.review_us` offsets cover loading the inputs and reviewing
+both tenants. The `approval_us` offset records when both prerequisites
+finished, before any signature request. All three use the stream clock.
+The stale phase ends when the worker confirms refusal. The signing phase
+includes any remaining review time. Never add overlapping durations to
+the pause or interpret the overlap as a measured speedup.
 
 The stream records elapsed microseconds for the initial snapshot, client drain and shutdown, stale checkpoint refusal, checkpoint signing and review, changed reviewer refusal, guarded startup and validation of both tenants. Both refusal durations must be zero on the initial checkpoint and positive on renewal. The seven durations must sum to the observed pause. Each worker records the start and finish of file replay and the start and finish of ledger reconciliation. Offline review rejects replay before checkpoint signing completes or ledger access before checkpoint review ends. It recomputes the intersection of these intervals with the reviewer refusal and startup separately. Time spent waiting between file replay and reconciliation contributes to the total pause only. Validation includes any wait for unfinished workers. Overlapping checks count once in elapsed time. The senders keep the original 600 ms schedule throughout. A late receipt includes time spent waiting to send and storing the acknowledgement. The full pause includes deliberate refusals and post-start validation, so it cannot establish a service outage objective.
 

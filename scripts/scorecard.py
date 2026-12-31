@@ -391,6 +391,17 @@ Import durations can overlap. Successful starts still verify both complete ledge
             html_out += f"<td>{value}</td>"
         html_out += f"<td>{sum(phase.values())/1000:.2f}</td></tr>"
     html_out += "</tbody></table>"
+    renewal = stream['renewal']
+    phase = stream['pacing']['restart_phases_us'][1]
+    drained = stream['pacing']['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown']
+    refused = drained + phase['stale_refusal']
+    begin, finish = renewal['review_us']
+    overlap = max(0, min(finish, refused) - begin)
+    html_out += f"""<p>After batch 133, reading and reviewing both predecessor checkpoints took
+    {(finish-begin)/1000:.2f} ms. This included {overlap/1000:.2f} ms within the stale refusal window.
+    Approval became eligible {(renewal['approval_us']-drained)/1000:.2f} ms after shutdown.
+    The Sign column includes any remaining review time after refusal. These intervals are already
+    in the pause total. Overlap alone does not measure time saved.</p>"""
     html_out += """<h3>Guarded startup breakdown (ms)</h3>
 <p>Startup includes the private listener notification and the subsequent handoff and HTTPS checks.
 The notification alone cannot release a sender. Both rows are included in the startup totals above.</p>

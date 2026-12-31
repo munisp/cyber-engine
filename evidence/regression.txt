@@ -136,6 +136,13 @@ test_integrity_stop_prevents_approval_and_dispatch_but_preserves_local_rollback 
 test_legacy_cases_require_review_before_any_new_receipt (tests.test_case_integrity.AssessmentCaseIntegrity.test_legacy_cases_require_review_before_any_new_receipt) ... ok
 test_superseded_closed_case_cannot_be_reopened_or_removed (tests.test_case_integrity.AssessmentCaseIntegrity.test_superseded_closed_case_cannot_be_reopened_or_removed) ... ok
 test_source_and_reports_are_bound (tests.test_checkpoint.CheckpointTests.test_source_and_reports_are_bound) ... ok
+test_both_reviews_and_barrier_precede_approval (tests.test_checkpoint_advance.JointRenewal.test_both_reviews_and_barrier_precede_approval) ... ok
+test_change_at_barrier_stops_approval (tests.test_checkpoint_advance.JointRenewal.test_change_at_barrier_stops_approval) ... ok
+test_late_peer_commit_leaves_no_partial_checkpoint_set (tests.test_checkpoint_advance.JointRenewal.test_late_peer_commit_leaves_no_partial_checkpoint_set) ... ok
+test_peer_review_failure_cannot_issue_first_approval (tests.test_checkpoint_advance.JointRenewal.test_peer_review_failure_cannot_issue_first_approval) ... ok
+test_replaced_predecessor_blocks_even_an_identical_copy (tests.test_checkpoint_advance.JointRenewal.test_replaced_predecessor_blocks_even_an_identical_copy) ... ok
+test_review_error_drains_refusal_worker (tests.test_checkpoint_advance.JointRenewal.test_review_error_drains_refusal_worker) ... ok
+test_wrong_refusal_exit_blocks_both_signers (tests.test_checkpoint_advance.JointRenewal.test_wrong_refusal_exit_blocks_both_signers) ... ok
 test_intervening_write_or_peer_review_cannot_authorize_current_state (tests.test_checkpoint_advance.Renewal.test_intervening_write_or_peer_review_cannot_authorize_current_state) ... ok
 test_malformed_signed_predecessors_and_clock_regression_rejected (tests.test_checkpoint_advance.Renewal.test_malformed_signed_predecessors_and_clock_regression_rejected) ... ok
 test_offline_commands_require_fresh_review_and_preserve_input (tests.test_checkpoint_advance.Renewal.test_offline_commands_require_fresh_review_and_preserve_input) ... ok
@@ -603,6 +610,7 @@ test_rehashed_service_claims_require_both_routes_and_actual_observations (tests.
 test_rehashed_workflow_restore_and_scope_claims_are_rejected (tests.test_hold.PreflightTests.test_rehashed_workflow_restore_and_scope_claims_are_rejected) ... ok
 test_release_cannot_omit_a_batch_due_at_the_decision (tests.test_hold.PreflightTests.test_release_cannot_omit_a_batch_due_at_the_decision) ... ok
 test_renewal_evidence_distinguishes_growth_from_idle_peers (tests.test_hold.PreflightTests.test_renewal_evidence_distinguishes_growth_from_idle_peers) ... ok
+test_renewal_requires_both_review_and_stale_refusal_before_approval (tests.test_hold.PreflightTests.test_renewal_requires_both_review_and_stale_refusal_before_approval) ... ok
 test_replay_wait_time_is_excluded_and_early_ledger_reads_rejected (tests.test_hold.PreflightTests.test_replay_wait_time_is_excluded_and_early_ledger_reads_rejected) ... ok
 test_replayed_provider_quality_keeps_unknown_distinct_from_missing (tests.test_hold.PreflightTests.test_replayed_provider_quality_keeps_unknown_distinct_from_missing) ... ok
 test_resealed_assessment_recovery_requires_both_tenant_histories (tests.test_hold.PreflightTests.test_resealed_assessment_recovery_requires_both_tenant_histories) ... ok
@@ -1232,6 +1240,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1232 tests in 426.407s
+Ran 1240 tests in 296.866s
 
 OK
