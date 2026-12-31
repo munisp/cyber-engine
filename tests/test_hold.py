@@ -2039,6 +2039,17 @@ class PreflightTests(unittest.TestCase):
             (complete+['captured_batches'],201),
             (complete+['resume_authorized'],True)])
 
+    def test_resealed_stream_cannot_count_provisional_response_as_receipt(self):
+        root = ['provisional_senders']
+        tenant = root+['tenants','summit']
+        review = tenant+['review']
+        self.assert_evidence_rejected('stream', [
+            (root,None), (root+['checkpoint_tenants'],1), (tenant+['revoked_status'],200),
+            (tenant+['replay_blocked'],False), (tenant+['sender_exit'],0),
+            (review+['provisional_tag_matched'],1), (review+['matched_receipts'],2),
+            (review+['ledger_status'],'absent_at_checkpoint'), (review+['receipt_status'],'confirmed'),
+            (review+['verified_witness_records'],5), (review+['resume_authorized'],True)])
+
     def test_resealed_stream_requires_persistence_before_reservation(self):
         prefix = ['capture', 'harbor']
         self.assert_evidence_rejected('stream', [

@@ -521,6 +521,28 @@ python -m scripts.inventory_review "$CONFIG" "$TENANT" "$MANIFEST" "$PRODUCER_PU
   --expected "$MANIFEST_DIGEST" --checkpoint "$CHECKPOINT_DIGEST"
 ```
 
+If the sender saved a response tag and stopped before signing its receipt, add
+`--provisional-at N --witness-tip "$INTENT_DIGEST"` to the command above.
+N is the one-based batch number. Use the last signed intent digest retained
+independently before delivery. The stopped files must match its signed capture
+count, including any sealed batches ahead of the send. Both a complete capture
+and a partial capture are supported. Keep the original files unchanged.
+
+The reviewer checks the signed intent, claim, earlier receipts and exact tag
+against the corresponding inventory commit in this tenant's pinned ledger.
+It checks file revisions across both passes and confirms the checkpoint again.
+A missing commit, changed tag, extra receipt, changed ledger or changed file
+blocks the comparison with exit 2. A matching tag yields exit 3 for manual
+review. The result includes `provisional_tag_matched=true`, `receipt_status=unknown`
+and `resume_authorized=false`. Only the earlier signed receipts count.
+A ledger match cannot show who saved the tag or recover an expired payload.
+Never use this result to sign a replacement receipt or retry a send.
+
+The isolated `make stream` exercise stops a separate sender process for each
+synthetic tenant after its second tag reaches disk. It checks the two commits
+and one signed receipt per tenant, refuses automatic replay, and verifies that
+withdrawal still applies after the API restarts at the reviewed checkpoint.
+
 For a completed sender, add all three options
 `--image "$IMAGE" --image-sha256 "$IMAGE_DIGEST" --final-tip "$FINAL_TIP"`
 to verify a private encrypted snapshot in quarantine. Use a version 3 checkpoint

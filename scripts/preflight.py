@@ -321,6 +321,16 @@ def check_stream(report):
     exact(stream.pop('witness', None), dict(verified_records={t:[133,267,401] for t in ('harbor','summit')},
                                             original_captures=dict(harbor=200, summit=200),
                                             independent_custody=False))
+    provisional = dict(interrupted_at=2, planned_batches=2, committed_batches=2, committed_events=2,
+                       matched_receipts=1, provisional_tag_matched=True, receipt_status='unknown',
+                       ledger_status='committed', review_required=True, resume_authorized=False,
+                       release='held', customer_acceptance='pending', retention=retained(2,2),
+                       verified_capture_pins=2, verified_capture_seals=2, witnessed_capture_floor=2,
+                       captured_batches=2, verified_witness_records=4, witness_tip_matched=True,
+                       unverified_batches=0, captured_not_attempted=0)
+    exact(stream.pop('provisional_senders', None), dict(checkpoint_tenants=2, tenants={
+        t:dict(sender_exit=78, replay_blocked=True, revoked_status=401, review=provisional)
+        for t in ('harbor','summit')}))
     interruptions = {}
     for tenant, code, count, status in [('harbor',74,2,'committed'), ('summit',73,1,'absent_at_checkpoint')]:
         review = dict(verified_witness_records=4, verified_capture_pins=3, verified_capture_seals=3, witnessed_capture_floor=3, captured_batches=3, interrupted_at=2, planned_batches=3, committed_batches=count,

@@ -245,6 +245,15 @@ test_peer_or_unpinned_checkpoint_cannot_resume_sender (tests.test_event_review.C
 test_planned_tail_without_commit_stays_under_review (tests.test_event_review.CollectorReview.test_planned_tail_without_commit_stays_under_review) ... ok
 test_private_journal_interruptions_leave_only_completed_phases (tests.test_event_review.CollectorReview.test_private_journal_interruptions_leave_only_completed_phases) ... ok
 test_private_receipts_are_exclusive_and_bounded (tests.test_event_review.CollectorReview.test_private_receipts_are_exclusive_and_bounded) ... ok
+test_provisional_cannot_be_downgraded_to_untagged_or_complete (tests.test_event_review.CollectorReview.test_provisional_cannot_be_downgraded_to_untagged_or_complete) ... ok
+test_provisional_cli_returns_review_required_and_no_pins (tests.test_event_review.CollectorReview.test_provisional_cli_returns_review_required_and_no_pins) ... ok
+test_provisional_is_corroborated_without_signing_or_releasing (tests.test_event_review.CollectorReview.test_provisional_is_corroborated_without_signing_or_releasing) ... ok
+test_provisional_rejects_identical_file_replacement_during_comparison (tests.test_event_review.CollectorReview.test_provisional_rejects_identical_file_replacement_during_comparison) ... ok
+test_provisional_rejects_later_audit_activity (tests.test_event_review.CollectorReview.test_provisional_rejects_later_audit_activity) ... ok
+test_provisional_requires_exact_commit_and_claim_position (tests.test_event_review.CollectorReview.test_provisional_requires_exact_commit_and_claim_position) ... ok
+test_provisional_requires_pinned_custodian_when_review_policy_exists (tests.test_event_review.CollectorReview.test_provisional_requires_pinned_custodian_when_review_policy_exists) ... ok
+test_provisional_requires_retention_and_an_unresolved_position (tests.test_event_review.CollectorReview.test_provisional_requires_retention_and_an_unresolved_position) ... ok
+test_provisional_review_distinguishes_retired_payloads (tests.test_event_review.CollectorReview.test_provisional_review_distinguishes_retired_payloads) ... ok
 test_public_witness_review_matches_acknowledged_and_unresolved_batches (tests.test_event_review.CollectorReview.test_public_witness_review_matches_acknowledged_and_unresolved_batches) ... ok
 test_read_only_replay_checks_every_signed_capture_count_and_legacy_absence (tests.test_event_review.CollectorReview.test_read_only_replay_checks_every_signed_capture_count_and_legacy_absence) ... ok
 test_receipt_sequence_matches_only_the_signed_actor_history (tests.test_event_review.CollectorReview.test_receipt_sequence_matches_only_the_signed_actor_history) ... ok
@@ -610,6 +619,7 @@ test_resealed_rotation_requires_every_phase_and_recovery (tests.test_hold.Prefli
 test_resealed_sca_receipt_requires_scope_and_fresh_process_checks (tests.test_hold.PreflightTests.test_resealed_sca_receipt_requires_scope_and_fresh_process_checks) ... ok
 test_resealed_sca_writer_must_lose_each_process_in_order (tests.test_hold.PreflightTests.test_resealed_sca_writer_must_lose_each_process_in_order) ... ok
 test_resealed_shutdown_requires_completion_and_exact_phase_totals (tests.test_hold.PreflightTests.test_resealed_shutdown_requires_completion_and_exact_phase_totals) ... ok
+test_resealed_stream_cannot_count_provisional_response_as_receipt (tests.test_hold.PreflightTests.test_resealed_stream_cannot_count_provisional_response_as_receipt) ... ok
 test_resealed_stream_requires_persistence_before_reservation (tests.test_hold.PreflightTests.test_resealed_stream_requires_persistence_before_reservation) ... ok
 test_resealed_stream_windows_require_consistent_samples (tests.test_hold.PreflightTests.test_resealed_stream_windows_require_consistent_samples) ... ok
 test_resealed_supervisor_recovery_requires_both_offline_histories (tests.test_hold.PreflightTests.test_resealed_supervisor_recovery_requires_both_offline_histories) ... ok
@@ -1196,6 +1206,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1196 tests in 389.258s
+Ran 1206 tests in 392.957s
 
 OK

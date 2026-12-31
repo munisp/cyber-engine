@@ -803,6 +803,126 @@ class CollectorReview(unittest.TestCase):
                     stop.recover_review(**args)
                 check.assert_called_once()
 
+    def provisional_sender(self, confirmed=1):
+        params = self.stopped_sender(confirmed, open_claim=True)
+        params['provisional_at'] = params.pop('interrupted_at')
+        tag = params['paths'][0]/f'{confirmed}.tag'
+        record_tag(tag, self.tags[-1])
+        return params
+
+    def test_provisional_is_corroborated_without_signing_or_releasing(self):
+        from scripts.inventory_review import review
+        params = self.provisional_sender()
+        root = params['captures'].parent
+        def state():
+            return {p:(p.stat().st_ctime_ns, p.read_bytes()) for p in root.rglob('*') if p.is_file()}
+        before = state()
+        result = review(**params)
+        self.assertEqual(state(), before)
+        self.assertEqual(result['committed_batches'], 2)
+        self.assertEqual(result['matched_receipts'], 1)
+        self.assertEqual(result['verified_witness_records'], 4)
+        self.assertEqual(result['captured_not_attempted'], 1)
+        self.assertEqual(result['unverified_batches'], 1)
+        self.assertEqual(result['ledger_status'], 'committed')
+        self.assertEqual(result['receipt_status'], 'unknown')
+        self.assertIs(result['provisional_tag_matched'], True)
+        self.assertIs(result['review_required'], True)
+        self.assertIs(result['resume_authorized'], False)
+        for private in (*self.tags, params['witness_tip'], str(root)):
+            self.assertNotIn(private, canonical(result))
+
+    def test_provisional_requires_exact_commit_and_claim_position(self):
+        from scripts.inventory_review import review
+        for confirmed in (0, 2):
+            with self.subTest(confirmed=confirmed), self.assertRaises(ValueError):
+                review(**self.provisional_sender(confirmed))
+        params = self.provisional_sender()
+        tag = params['paths'][0]/'1.tag'
+        for value in (self.tags[0], 'f'*64, self.tags[1][:63], self.tags[1].upper()):
+            tag.write_text(value)
+            with self.assertRaises(ValueError):
+                review(**params)
+        tag.unlink()
+        with self.assertRaises((ValueError, OSError)):
+            review(**params)
+
+    def test_provisional_cannot_be_downgraded_to_untagged_or_complete(self):
+        from scripts.inventory_review import review
+        params = self.provisional_sender()
+        for change in (dict(provisional_at=None, interrupted_at=2), dict(interrupted_at=2),
+                       dict(provisional_at=True), dict(stopped_after=1), dict(witness_tip=None),
+                       dict(witness_tip=digest('wrong')), dict(final_tip=params['witness_tip']),
+                       dict(captures=None), dict(tenant='summit'), dict(witness=params['auditor']),
+                       dict(cfg=dict(self.cfg, mode='disabled'))):
+            with self.subTest(change=list(change)), self.assertRaises((ValueError, OSError, KeyError)):
+                review(**(params | change))
+
+    def test_provisional_rejects_identical_file_replacement_during_comparison(self):
+        from scripts.inventory_review import review
+        params = self.provisional_sender()
+        data, journal, pins = params['paths']
+        for target in (data/'1.tag', data/'1.claim', journal/'3.witness', pins/'3.pin',
+                       params['sender'][0], params['captures']/'1.pin'):
+            def replace(*args, **kwargs):
+                result = reconcile(*args, **kwargs)
+                copy = params['captures'].parent/'copy'
+                copy.write_bytes(target.read_bytes())
+                copy.chmod(0o600)
+                copy.replace(target)
+                return result
+            with self.subTest(file=target.name), patch('scripts.inventory_review.reconcile', replace), \
+                    self.assertRaises(ValueError):
+                review(**params)
+
+    def test_provisional_rejects_later_audit_activity(self):
+        from scripts.inventory_review import review
+        params = self.provisional_sender()
+        def change(*args, **kwargs):
+            result = reconcile(*args, **kwargs)
+            self.request('analyst','cases')
+            return result
+        with patch('scripts.inventory_review.reconcile', change), self.assertRaises(ValueError):
+            review(**params)
+
+    def test_provisional_review_distinguishes_retired_payloads(self):
+        from scripts.inventory_review import review
+        params = self.provisional_sender()
+        with patch('cyberengine.api.retention_cutoff', return_value=base.now()+1):
+            self.assertEqual(self.request('custodian','expire',dict(enabled=True))['pruned'], 3)
+        params['receipt'] = seal(self.cfg, 'harbor', self.auditor)
+        params['checkpoint'] = digest(params['receipt'])
+        result = review(**params)
+        self.assertEqual(result['retention']['fully_retired_batches'], 2)
+        self.assertEqual(result['retention']['reverified_batches'], 0)
+        self.assertIs(result['provisional_tag_matched'], True)
+        self.assertEqual(result['receipt_status'], 'unknown')
+        self.assertIs(result['resume_authorized'], False)
+
+    def test_provisional_requires_pinned_custodian_when_review_policy_exists(self):
+        from scripts.inventory_review import review
+        params = self.provisional_sender()
+        def policy():
+            return dict(custodian=Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex(),
+                        reviewer=Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex(),
+                        baseline=params['checkpoint'])
+        policies = {tenant:policy() for tenant in self.cfg['tenants']}
+        params['cfg'] = dict(self.cfg, checkpoint_reviewers=policies)
+        with self.assertRaisesRegex(ValueError, 'untrusted checkpoint'):
+            review(**params)
+        policies['harbor']['custodian'] = params['auditor'].public_bytes_raw().hex()
+        self.assertIs(review(**params)['provisional_tag_matched'], True)
+
+    def test_provisional_requires_retention_and_an_unresolved_position(self):
+        for changes in (dict(interrupted_at=2, tags=self.tags[:1]),
+                        dict(retention=True, tags=self.tags),
+                        dict(retention=True, tags=self.tags[:1], stopped_after=1)):
+            with self.subTest(options=list(changes)), self.assertRaises(ValueError):
+                self.review(**changes, provisional_tag=self.tags[-1])
+
+    def test_provisional_cli_returns_review_required_and_no_pins(self):
+        self.partial_cli(self.provisional_sender(), '--provisional-at')
+
     def test_partial_intent_distinguishes_commit_from_receipt(self):
         from scripts.inventory_review import review
         for confirmed,status in [(1,'committed'),(2,'absent_at_checkpoint')]:
@@ -951,7 +1071,9 @@ class CollectorReview(unittest.TestCase):
             for value in (str(root), pin, params['witness_tip']):
                 self.assertNotIn(value.encode(), proc.stderr + proc.stdout)
             if code == 3:
-                if mode == '--interrupted-at':
+                if mode == '--provisional-at':
+                    self.assertIs(json.loads(proc.stdout)['provisional_tag_matched'], True)
+                if mode in ('--interrupted-at','--provisional-at'):
                     self.assertEqual(json.loads(proc.stdout)['receipt_status'], 'unknown')
                 self.assertTrue(json.loads(proc.stdout)['review_required'])
                 self.assertFalse(json.loads(proc.stdout)['resume_authorized'])

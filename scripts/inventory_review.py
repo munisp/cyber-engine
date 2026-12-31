@@ -13,18 +13,23 @@ import tempfile
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from cyberengine.checkpoints import review as review_checkpoint
+from cyberengine.private_files import directory_ids, versions
 from cyberengine.relay import read_file
 from cyberengine.stage import write_private
 from cyberengine.store import MAX_ARCHIVE, canonical, digest, key, load, recover
 from cyberengine.types import Batch
 from legacy.defense import unique_keys
-from scripts.event_review import reconcile, require
+from scripts.event_review import LIMIT, reconcile, require
 from scripts.event_spool import PURPOSE, WITNESS, entries, verify_capture
 
 
 def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures=None,
-               *, stopped_after=None, witness_tip=None):
+               *, stopped_after=None, witness_tip=None, provisional=False):
     """Derive the required files from the manifest and stated stop, never a directory high-water mark."""
+    require(type(provisional) is bool)
+    if provisional:
+        require(interrupted_at is not None and witness_tip is not None)
     data, journal, pins = paths
     if captures is not None:
         paths = (*paths, captures)
@@ -51,7 +56,8 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
         last = json.loads(read_file(journal/f'{size-1}.witness', 2048), object_pairs_hook=unique_keys)
         require(digest(last) == witness_tip)
         captured = last['body']['capture_floor']
-        require(type(captured) is int and attempted <= captured < len(rows))
+        require(type(captured) is int and attempted <= captured <= len(rows))
+        require(provisional or captured < len(rows))
 
     # The signed genesis selects a single format for the whole history.
     # Legacy digests remain reviewable, but never count as signed captures.
@@ -71,7 +77,7 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
             require(read_file(captures/'manifest.pin', 64) == sender_pin.encode())
         expected = {'manifest.pin'} | {f'{i}.batch' for i in range(captured)}
         expected.update(f'{i}.claim' for i in range(attempted))
-        expected.update(f'{i}.tag' for i in range(confirmed))
+        expected.update(f'{i}.tag' for i in range(confirmed + int(provisional)))
         require({p.name for p in data.iterdir()} == expected)
         require({p.name for p in journal.iterdir()} == {f'{i}.witness' for i in range(size)})
         require({p.name for p in pins.iterdir()} == expected_pins)
@@ -134,14 +140,41 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
 
 
 def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, interrupted_at=None,
-           *, captures=None, stopped_after=None, witness_tip=None, final_tip=None):
+           *, captures=None, stopped_after=None, witness_tip=None, final_tip=None,
+           provisional_at=None):
     path, producer, pin = sender
+    provisional = provisional_at is not None
+    if provisional:
+        require(cfg.get('mode') == 'isolated' and tenant in ('harbor','summit')
+                and interrupted_at is None and stopped_after is None and final_tip is None
+                and type(provisional_at) is int and 1 <= provisional_at <= LIMIT
+                and witness_tip is not None and captures is not None)
+        interrupted_at = provisional_at
+
+        def revisions():
+            # Bind directory identity and all file revisions across both
+            # transcript passes, including byte-identical replacements.
+            folders = (*paths, captures)
+            parents = directory_ids(folders)
+            files = [path]
+            for folder in folders:
+                for item in folder.iterdir():
+                    files.append(item)
+                    require(len(files) <= 9*LIMIT + 5)
+            result = versions(*sorted(files))
+            require(directory_ids(folders) == parents)
+            return result
+
+        before = revisions()
+        provisional_tag = read_file(paths[0]/f'{provisional_at-1}.tag', 64).decode('ascii')
+    else:
+        provisional_tag = None
     require(len({k.public_bytes_raw() for k in (producer, auditor, witness)}) == 3)
     rows = entries(cfg, tenant, sender)
     assets = cfg["tenants"][tenant]["assets"]
     def scan():
         return transcript(paths, pin, rows, witness, interrupted_at, assets, captures,
-                          stopped_after=stopped_after, witness_tip=witness_tip)
+                          stopped_after=stopped_after, witness_tip=witness_tip, provisional=provisional)
     tags, tip, size, sealed, floor = scan()
     if final_tip is not None:
         require(interrupted_at is None and stopped_after is None and witness_tip is None
@@ -149,9 +182,14 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
     packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
     result = reconcile(cfg, tenant, 'inventory', packet, producer, pin, receipt, auditor,
                        checkpoint, tags=tags, retention=True, interrupted_at=interrupted_at,
-                       stopped_after=stopped_after)
+                       stopped_after=stopped_after, provisional_tag=provisional_tag)
     require(entries(cfg, tenant, sender) == rows)
     require(scan() == (tags, tip, size, sealed, floor))
+    if provisional:
+        # A new ledger write during the second scan invalidates this
+        # comparison. Enforce any configured custodian and reviewer pins.
+        require(review_checkpoint(cfg, tenant, receipt, auditor, checkpoint)['additional_rows'] == 0)
+        require(revisions() == before)
     captured = len(rows)
     if witness_tip is not None:
         captured = floor
@@ -221,8 +259,9 @@ def main():
     parser.add_argument('--checkpoint', required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--interrupted-at', type=int)
+    mode.add_argument('--provisional-at', type=int, help='1-based batch with a saved tag but no signed receipt')
     mode.add_argument('--stopped-after', type=int, help='Acknowledged batches before a partial capture stop')
-    parser.add_argument('--witness-tip', help='Retained final receipt or intent digest for a partially captured export')
+    parser.add_argument('--witness-tip', help='Externally retained signed intent or partial capture receipt digest')
     parser.add_argument('--capture-pins', type=Path)
     parser.add_argument('--image', type=Path, help='Private encrypted snapshot for complete journal review')
     parser.add_argument('--image-sha256')
@@ -240,17 +279,18 @@ def main():
         bundle = (args.image, args.image_sha256, args.final_tip)
         if any(value is not None for value in bundle):
             require(os.geteuid() != 0 and all(bundle) and args.interrupted_at is None
-                    and args.stopped_after is None and args.witness_tip is None)
+                    and args.stopped_after is None and args.witness_tip is None and args.provisional_at is None)
             result = review_image(*inputs, captures=args.capture_pins, final_tip=args.final_tip,
                                   image=args.image, image_sha256=args.image_sha256)
         else:
             result = review(*inputs, args.interrupted_at, captures=args.capture_pins,
-                            stopped_after=args.stopped_after, witness_tip=args.witness_tip)
+                            stopped_after=args.stopped_after, witness_tip=args.witness_tip,
+                            provisional_at=args.provisional_at)
     except (InvalidSignature, InvalidTag, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
             IndexError, AttributeError, RecursionError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve the stopped histories.\n')
     print(json.dumps(result, sort_keys=True))
-    if args.interrupted_at is not None or args.stopped_after is not None:
+    if args.interrupted_at is not None or args.stopped_after is not None or args.provisional_at is not None:
         parser.exit(3)
 
 

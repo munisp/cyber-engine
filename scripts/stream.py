@@ -718,6 +718,99 @@ def review_saved_prefix(cfg, tenant, sender, paths, witness, captures, planned, 
         return report, check_key_rollback(isolated, tenant, head), check_archive(isolated, tenant, head), after_exit
 
 
+def stop_with_tag(api, ca, config, tenant, token, sender, witness, batches, channel):
+    """Exit after the durable API response tag, before signing the second receipt."""
+    root = sender[0].parent
+    source = sender[0], Ed25519PublicKey.from_public_bytes(sender[1]), sender[2]
+    box = WitnessedOutbox(*state_paths(root, tenant, create=True), load(config), tenant,
+                          source, Ed25519PrivateKey.from_private_bytes(witness),
+                          create=True, captures=root/(tenant+'.captures'))
+    for index, batch in enumerate(batches):
+        box.capture(index, batch)
+    with httpx.Client(verify=ssl.create_default_context(cafile=str(ca)), trust_env=False,
+                      timeout=10) as client:
+        for index in range(2):
+            events = box.reserve(index)
+            if index == 1:
+                channel.send_bytes(bytes.fromhex(box.tip))
+                channel.close()
+            box.confirm_reservation(index)
+            reply, tag = submit_batch(client, f'{api}/v1/{tenant}/events', token, events)
+            require(reply == dict(accepted=1, dropped=0), 'provisional send failed')
+            if index == 1:
+                box.confirm_reservation(index)
+                box.box.record(index, tag)
+                os._exit(78)
+            box.record(index, tag)
+
+
+def provisional_drill(lab):
+    """Corroborate a provisional response without converting it to a signed receipt."""
+    from multiprocessing import get_context
+    lab.engine()
+    cfg = load(lab.path)
+    ctx = get_context('spawn')
+    stops = {}
+    for tenant in TENANTS:
+        batches = [dict(events=[dict(schema_version='1.0', uid=digest([tenant,i]), asset='app',
+                                     at=now(), kind='inventory')]) for i in range(2)]
+        sender = prepare(lab, tenant, batches)
+        witness = Ed25519PrivateKey.generate()
+        token = issue(lab.path, tenant, 'inventory')
+        source = sender[0], sender[1].public_bytes_raw(), sender[2]
+        read, write = ctx.Pipe(duplex=False)
+        with read, write:
+            child = ctx.Process(target=stop_with_tag, args=(lab.api, lab.ca, lab.path, tenant,
+                                token, source, witness.private_bytes_raw(), batches, write))
+            child.start()
+            write.close()
+            try:
+                child.join(30)
+                require(child.exitcode == 78 and read.poll(1), 'missing provisional interruption')
+                tip = read.recv_bytes(32).hex()
+                code = child.exitcode
+            finally:
+                if child.is_alive():
+                    child.kill()
+                    child.join()
+                child.close()
+        paths = state_paths(lab.root,tenant)
+        captures = lab.root/(tenant+'.captures')
+        try:
+            WitnessedOutbox(*paths,cfg,tenant,sender,witness,captures=captures)
+        except ReviewRequired:
+            pass
+        else:
+            raise RuntimeError('provisional response authorized a restart')
+        response = lab.client.post(f'{lab.api}/v1/{tenant}/logout', json={},
+                                   headers={'Authorization':'Bearer '+token})
+        require(response.status_code == 200 and response.json()['data']['revoked'] is True,
+                'provisional withdrawal failed')
+        stops[tenant] = sender, witness.public_key(), tip, code, token
+
+    lab.stop('engine')
+    proofs, _ = lab.checkpoints(None)
+    results = {}
+    for tenant, public, path, pin in proofs:
+        sender, witness, tip, code, token = stops[tenant]
+        point = json.loads(read_file(path,4096), object_pairs_hook=unique_keys)
+        auditor = Ed25519PublicKey.from_public_bytes(read_file(public,32))
+        result = review_inventory(cfg, tenant, sender, point, auditor, pin,
+                                  state_paths(lab.root,tenant), witness, provisional_at=2,
+                                  captures=lab.root/(tenant+'.captures'), witness_tip=tip)
+        require(result['provisional_tag_matched'] and result['committed_batches']==2
+                and result['matched_receipts']==1 and result['receipt_status']=='unknown'
+                and result['resume_authorized'] is False, 'incorrect provisional evidence')
+        results[tenant] = dict(sender_exit=code, replay_blocked=True, review=result)
+    guarded = lab.engine(proofs)
+    for tenant, row in results.items():
+        denied = lab.client.post(f'{lab.api}/v1/{tenant}/events', json=dict(events=[]),
+                                 headers={'Authorization':'Bearer '+stops[tenant][-1]})
+        require(denied.status_code==401, 'withdrawal lost during provisional restart')
+        row['revoked_status'] = denied.status_code
+    return dict(checkpoint_tenants=guarded, tenants=results)
+
+
 def interruption_drill(lab, *, partial=False):
     """Separate small histories so partial delivery never counts toward paced throughput."""
     import multiprocessing
@@ -1445,6 +1538,12 @@ if __name__=='__main__':
     os.umask(0o077)
     os.environ.setdefault('SVC',str(Path.cwd()))
     result = after_supervisor()
+    with tempfile.TemporaryDirectory() as d:
+        lab = Lab(Path(d))
+        try:
+            result['provisional_senders'] = provisional_drill(lab)
+        finally:
+            lab.close()
     for name, partial in [('interrupted_senders', False), ('partial_senders', True)]:
         with tempfile.TemporaryDirectory() as d:
             lab = Lab(Path(d))

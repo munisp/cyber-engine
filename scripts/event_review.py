@@ -123,7 +123,8 @@ def retention_summary(db, policy, source, groups, entries):
 
 
 def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor, checkpoint,
-              *, tags=None, interrupted_at=None, retention=False, stopped_after=None):
+              *, tags=None, interrupted_at=None, retention=False, stopped_after=None,
+              provisional_tag=None):
     """Compare a complete history or account for one unresolved sequential send.
 
     interrupted_at is the 1-based batch under review, never authority to resume.
@@ -132,6 +133,9 @@ def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor,
     It makes no assertion about local files or subsequent delivery.
     """
     require(type(retention) is bool and (not retention or tags is not None))
+    if provisional_tag is not None:
+        require(source == 'inventory' and interrupted_at is not None and retention
+                and type(provisional_tag) is str and re.fullmatch('[0-9a-f]{64}', provisional_tag))
     required = scope(cfg, tenant, source)
     require(producer.public_bytes_raw() != auditor.public_bytes_raw())
     require(set(packet) == {'body', 'signature'} and digest(packet) == expected)
@@ -180,6 +184,8 @@ def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor,
                 require(matched < len(entries) and entries[matched] == [pending, ref])
                 if tags is not None and matched < confirmed:
                     require(tags[matched] == tag)
+                elif provisional_tag is not None:
+                    require(matched == confirmed and tag == provisional_tag)
                 if retention:
                     groups.append(current)
                     current = []
@@ -192,6 +198,11 @@ def reconcile(cfg, tenant, source, packet, producer, expected, receipt, auditor,
             details['retention'] = retention_summary(db, cfg['tenants'][tenant], source, groups, entries)
         if interrupted_at is not None:
             require(matched in (confirmed, interrupted_at))
+            if provisional_tag is not None:
+                # The ledger can corroborate the saved response, but the
+                # witness never signed a receipt for this batch.
+                require(matched == interrupted_at)
+                details['provisional_tag_matched'] = True
             return dict(interrupted_at=interrupted_at, planned_batches=len(entries),
                         committed_batches=matched, committed_events=total,
                         matched_receipts=confirmed, receipt_status='unknown',

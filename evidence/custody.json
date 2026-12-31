@@ -30,18 +30,18 @@
         "ordered_references": 31,
         "partial_restart": true,
         "paused_queue": {
-          "failures": 8,
+          "failures": 9,
           "latest_pass_pending": true,
           "next_report": "fail",
           "unknowns": 4
         },
-        "restart_consumed": 3,
-        "restart_pending": 12,
+        "restart_consumed": 2,
+        "restart_pending": 13,
         "unknowns": 10
       },
       "case_history": {
         "gap_events": 0,
-        "passes_before_case": 0,
+        "passes_before_case": 1,
         "report_events": 32,
         "reused_reports": 0,
         "scheduler_updates": 31
@@ -80,7 +80,7 @@
         "acknowledged_rows": 64,
         "case_history": {
           "gap_events": 0,
-          "passes_before_case": 0,
+          "passes_before_case": 1,
           "report_events": 32,
           "reused_reports": 0,
           "scheduler_updates": 31
@@ -119,7 +119,7 @@
         "waiting_checked": true
       },
       "quality": {
-        "distinct_references": 32,
+        "distinct_references": 33,
         "last_evaluation": {
           "reason": "reported",
           "result": "pass"
@@ -127,18 +127,18 @@
         "outcomes": {
           "deferred": 0,
           "fail": 21,
-          "pass": 1,
+          "pass": 2,
           "unknown": 10
         },
         "pending_latest_pass": false,
         "reasons": {
           "maintenance": 0,
           "missing": 0,
-          "reported": 32,
+          "reported": 33,
           "stale": 0
         },
         "repeat_references": 0,
-        "superseded_passes": 32
+        "superseded_passes": 31
       },
       "restored_next": 33,
       "revoked_before_read": true,
@@ -153,18 +153,18 @@
         "ordered_references": 31,
         "partial_restart": true,
         "paused_queue": {
-          "failures": 8,
+          "failures": 9,
           "latest_pass_pending": true,
           "next_report": "fail",
           "unknowns": 4
         },
-        "restart_consumed": 3,
-        "restart_pending": 12,
+        "restart_consumed": 2,
+        "restart_pending": 13,
         "unknowns": 10
       },
       "case_history": {
         "gap_events": 0,
-        "passes_before_case": 0,
+        "passes_before_case": 1,
         "report_events": 32,
         "reused_reports": 0,
         "scheduler_updates": 31
@@ -203,7 +203,7 @@
         "acknowledged_rows": 64,
         "case_history": {
           "gap_events": 0,
-          "passes_before_case": 0,
+          "passes_before_case": 1,
           "report_events": 32,
           "reused_reports": 0,
           "scheduler_updates": 31
@@ -242,7 +242,7 @@
         "waiting_checked": false
       },
       "quality": {
-        "distinct_references": 32,
+        "distinct_references": 33,
         "last_evaluation": {
           "reason": "reported",
           "result": "pass"
@@ -250,18 +250,18 @@
         "outcomes": {
           "deferred": 0,
           "fail": 21,
-          "pass": 1,
+          "pass": 2,
           "unknown": 10
         },
         "pending_latest_pass": false,
         "reasons": {
           "maintenance": 0,
           "missing": 0,
-          "reported": 32,
+          "reported": 33,
           "stale": 0
         },
         "repeat_references": 0,
-        "superseded_passes": 32
+        "superseded_passes": 31
       },
       "restored_next": 33,
       "revoked_before_read": true,
