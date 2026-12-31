@@ -31,6 +31,7 @@ GRANT ALL ON misp.* TO 'lab'@'127.0.0.1';
     server=[usr/'sbin/mariadbd','--no-defaults',basedir,datadir,'--socket=',
         '--bind-address='+HOST,'--skip-name-resolve','--port='+str(db_port),'--innodb-buffer-pool-size=32M',
         '--pid-file='+str(root/'db.pid')]
+    lab.inputs.check('database',server[0])
     lab.start('database',server+['--init-file='+str(setup)],LD_LIBRARY_PATH=lib)
     lab.ready('database',lambda:lab.connected(f'{HOST}:{db_port}'))
     mysql = root/'client.cnf'
@@ -42,6 +43,7 @@ GRANT ALL ON misp.* TO 'lab'@'127.0.0.1';
     def restart():
         # Reopen the same database without bootstrap SQL, setup grants or fixture writes.
         lab.stop('database')
+        lab.inputs.check('database',server[0])
         lab.start('database',server,LD_LIBRARY_PATH=lib)
         lab.ready('database',lambda:lab.connected(f'{HOST}:{db_port}'))
         execute(b'SELECT COUNT(*) FROM events;')
@@ -343,13 +345,20 @@ $config['MISP']['redis_password'] = '{key}';
         ''.join(f'extension={mod}\n' for mod in modules.split()))
     php = [usr/'bin/php8.4','-c',ini]
     env = dict(LD_LIBRARY_PATH=lib,PHP_INI_SCAN_DIR='')
+    lab.inputs.check('php',php[0])
+    lab.inputs.check('console',app/'Console/cake.php')
     text = lab.run(php+[app/'Console/cake.php','-app',app,'User','init'],env,cwd=app).decode()
     auth, = re.findall(r'^[A-Za-z0-9]{40}$',text,re.M)
     # Discard the installation password before the first HTTP listener exists.
+    lab.inputs.check('php',php[0])
     hashed = lab.run(php+['-r','echo password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);'],env)
     require(re.fullmatch(rb'\$2y\$[./a-zA-Z0-9$]{56}',hashed),'disposable password hash')
     execute(b"UPDATE users SET password='"+hashed+b"',change_pw=0,termsaccepted=1 WHERE id=1;")
     def start():
+        lab.inputs.check('php',php[0])
+        lab.inputs.check('front',app/'webroot/index.php')
+        lab.inputs.check('attributes',app/'Controller/AttributesController.php')
+        lab.inputs.check('events',app/'Controller/EventsController.php')
         lab.start('misp-core',php+['-S',endpoint,'-t',app/'webroot',app/'webroot/index.php'],**env)
         lab.ready('misp-core',lambda:lab.connected(endpoint))
     organizations=seed_readers(execute)

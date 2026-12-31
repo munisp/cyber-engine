@@ -2,6 +2,38 @@
 
 These are short-lived local service tests with two invented tenants. The native suite uses the actual upstream binaries and libraries. None of the commands require customer addresses, accounts, mounts, cluster access or API keys. The loaded test issuer, development servers and plaintext internal listeners are unsuitable for shared machines.
 
+## Rechecking extracted inputs during local restarts
+
+Use the existing pinned provisioners in new private directories. The cluster and provider
+drills compare selected Linux amd64 files against [reviewed sizes and SHA-256
+digests](../scripts/native_pins.py). The pins were measured after extraction from the
+hash-checked distributions and wheels. Both Kubernetes installations must match the
+same etcd and API server digests. The drills invoke those executables and Falco by
+absolute path. After the first successful check a different file identity stops the
+run even if the replacement has the same bytes.
+
+| Local drill | Files checked |
+| --- | --- |
+| Kubernetes audit | etcd, API server, Falco, k8saudit plugin and local rule |
+| Velero | etcd and API server at four starts, CLI for dry-run CRDs and 16 reads |
+| Wazuh Indexer | Launcher, engine JAR and security plugin JAR at each start, administration script before each role update |
+| OpenCTI | The same Indexer checks plus the GraphQL bundle and loopback preload before each platform start |
+| MISP | MariaDB server, PHP interpreter, initialization script, web entry point, attribute and event controllers, and offline JSON import module |
+
+The reports publish digests and counts only. Each input needs the exact number of
+pre-use checks and one successful reread after shutdown. Release review checks
+these counts, the digests, both distribution manifests, both provider wheel locks,
+the audit rule and the loopback preload. If a check fails, discard the run. Compare
+the upstream package with the reviewed manifest and rebuild in a fresh directory.
+For an intentional upgrade, review the archive and extracted files separately,
+update the pins and rerun both suites. Never regenerate pins from a failed installation.
+
+These samples leave time between verification and use. They cover selected files,
+not all transitive libraries, interpreters, generated configuration or process memory.
+They cannot establish publisher identity, independent custody or continuous integrity.
+The Velero CLI reads synthetic resource status. No controller or workload restore runs.
+The Wazuh drill uses the Indexer only. Falco reads completed audit files only.
+
 ## Verify the Kafka distribution across restarts
 
 Use a fresh private service directory. The default provisioner checks the Kafka archive against the service lock. To supply the exact compressed Linux amd64 layer listed below, set `KAFKA_LAYER` to its local file outside the repository and replace the base provisioning command with `python3 -m scripts.provision --kafka-layer "$KAFKA_LAYER" "$SVC"`. This option only replaces the Kafka download. It takes one layer blob and rejects a whole image, an unpacked directory or any different digest. It never launches a container or switches sources automatically.

@@ -450,6 +450,7 @@ test_assessment_summary_cannot_add_assurance_or_hide_review_state (tests.test_ho
 test_both_delivery_paths_required (tests.test_hold.PreflightTests.test_both_delivery_paths_required) ... ok
 test_both_ingestion_restarts_require_checked_ledgers (tests.test_hold.PreflightTests.test_both_ingestion_restarts_require_checked_ledgers) ... ok
 test_capture_recovery_requires_matching_counts_for_each_tenant (tests.test_hold.PreflightTests.test_capture_recovery_requires_matching_counts_for_each_tenant) ... ok
+test_changed_native_sources_cannot_be_resealed (tests.test_hold.PreflightTests.test_changed_native_sources_cannot_be_resealed) ... ok
 test_clean_stop_requires_signal_and_same_process_completion (tests.test_hold.PreflightTests.test_clean_stop_requires_signal_and_same_process_completion) ... ok
 test_collector_recovery_requires_exact_counts_and_unknown_preservation (tests.test_hold.PreflightTests.test_collector_recovery_requires_exact_counts_and_unknown_preservation) ... ok
 test_completed_provider_recovery_requires_bound_history_after_withdrawal (tests.test_hold.PreflightTests.test_completed_provider_recovery_requires_bound_history_after_withdrawal) ... ok
@@ -544,6 +545,7 @@ test_resealed_provider_case_fault_requires_recovery_under_active_grant (tests.te
 test_resealed_provider_chain_must_match_its_own_observation (tests.test_hold.PreflightTests.test_resealed_provider_chain_must_match_its_own_observation) ... ok
 test_resealed_provider_checks_require_internal_authorization (tests.test_hold.PreflightTests.test_resealed_provider_checks_require_internal_authorization) ... ok
 test_resealed_provider_evidence_requires_independent_case_replay (tests.test_hold.PreflightTests.test_resealed_provider_evidence_requires_independent_case_replay) ... ok
+test_resealed_provider_inputs_require_before_and_after_checks (tests.test_hold.PreflightTests.test_resealed_provider_inputs_require_before_and_after_checks) ... ok
 test_resealed_provider_pass_preserves_prior_gap (tests.test_hold.PreflightTests.test_resealed_provider_pass_preserves_prior_gap) ... ok
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
@@ -729,6 +731,13 @@ test_private_paths_and_scope (tests.test_monitor_journal.MonitorJournal.test_pri
 test_resumed_steady_state_preserves_gap_without_duplicate_alerts (tests.test_monitor_journal.MonitorJournal.test_resumed_steady_state_preserves_gap_without_duplicate_alerts) ... ok
 test_two_writers_cannot_advance_the_same_pin (tests.test_monitor_journal.MonitorJournal.test_two_writers_cannot_advance_the_same_pin) ... ok
 test_unpinned_reopen_and_untrusted_pins_refused (tests.test_monitor_journal.MonitorJournal.test_unpinned_reopen_and_untrusted_pins_refused) ... ok
+test_failed_or_incomplete_sample_never_released (tests.test_native_inputs.NativeInputs.test_failed_or_incomplete_sample_never_released) ... ok
+test_identity_across_restart_and_stop (tests.test_native_inputs.NativeInputs.test_identity_across_restart_and_stop) ... ok
+test_links_permissions_and_nonregular_files (tests.test_native_inputs.NativeInputs.test_links_permissions_and_nonregular_files) ... ok
+test_recheck_and_close_once (tests.test_native_inputs.NativeInputs.test_recheck_and_close_once) ... ok
+test_replacement_during_hash_is_rejected (tests.test_native_inputs.NativeInputs.test_replacement_during_hash_is_rejected) ... ok
+test_two_installations_share_the_same_control_plane_pins (tests.test_native_inputs.NativeInputs.test_two_installations_share_the_same_control_plane_pins) ... ok
+test_wrong_length_and_same_size_substitution (tests.test_native_inputs.NativeInputs.test_wrong_length_and_same_size_substitution) ... ok
 test_access_rules_must_match_exactly (tests.test_pg_transport.DatabaseRecovery.test_access_rules_must_match_exactly) ... ok
 test_independent_transport_records_required (tests.test_pg_transport.DatabaseRecovery.test_independent_transport_records_required) ... ok
 test_node_names_roles_and_private_files (tests.test_pg_transport.DatabaseRecovery.test_node_names_roles_and_private_files) ... ok
@@ -1125,6 +1134,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1125 tests in 255.964s
+Ran 1134 tests in 257.301s
 
 OK

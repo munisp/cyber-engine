@@ -20,6 +20,7 @@ from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cyberengine.collect import decode_record, normalize, kubernetes_outcome
 from cyberengine.stage import write_private
 import yaml
+from scripts.native_inputs import Inputs
 from scripts.lab import BASE, require, address, HOST
 
 
@@ -76,7 +77,7 @@ def credentials(root):
 def control_plane(lab):
     credentials(lab.root)
     peer,kv = 'http://'+address(),'http://'+address()
-    lab.start('etcd',['etcd','--name=lab','--data-dir=kv','--listen-client-urls='+kv,
+    lab.start('etcd',[lab.inputs.check('etcd',lab.home/'bin/etcd'),'--name=lab','--data-dir=kv','--listen-client-urls='+kv,
               '--advertise-client-urls='+kv,'--listen-peer-urls='+peer,
               '--initial-advertise-peer-urls='+peer,'--initial-cluster=lab='+peer])
     lab.ready('etcd',lambda:lab.client.get(kv+'/health').is_success)
@@ -90,7 +91,7 @@ rules:
 - level: None
 ''')
     endpoint = address()
-    lab.start('kubernetes',['kube-apiserver','--etcd-servers='+kv,
+    lab.start('kubernetes',[lab.inputs.check('kube-apiserver',lab.home/'bin/kube-apiserver'),'--etcd-servers='+kv,
         '--bind-address='+HOST,'--advertise-address='+HOST,'--secure-port='+endpoint.split(':')[1],
         '--anonymous-auth=false','--authorization-mode=RBAC','--client-ca-file=clients.pem',
         '--tls-cert-file='+str(lab.ca),'--tls-private-key-file='+str(lab.key),
@@ -129,6 +130,8 @@ def replay(lab,tenant,event):
     # Exactly one local audit receipt per invocation. No syscall collection.
     selected = lab.root/(tenant+'.jsonl')
     write_private(selected,(json.dumps(event)+'\n').encode())
+    lab.inputs.check('audit_rule',BASE/'ops/falco.yaml')
+    lab.inputs.check('k8saudit',lab.home/'bin/libk8saudit.so')
     plugin = dict(name='k8saudit',library_path=str(lab.home/'bin/libk8saudit.so'),
                   init_config='',open_params=str(selected))
     settings = dict(rules_files=[str(BASE/'ops/falco.yaml')],plugins=[plugin],
@@ -136,7 +139,7 @@ def replay(lab,tenant,event):
         json_output=True,stdout_output={'enabled':True},webserver={'enabled':False},log_syslog=False)
     config = lab.root/'falco.yaml'
     config.write_text(yaml.safe_dump(settings))
-    lines = lab.run(['falco','--enable-source','k8s_audit','-c',config],timeout=15).splitlines()
+    lines = lab.run([lab.inputs.check('falco',lab.home/'bin/falco'),'--enable-source','k8s_audit','-c',config],timeout=15).splitlines()
     alert, = [json.loads(line) for line in lines if line.startswith(b'{')]
     require(alert['source']=='k8s_audit' and alert['rule']=='Staging API denied'
             and alert['output_fields']['ka.user.name']==OBSERVERS[tenant]
@@ -224,7 +227,9 @@ if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
         lab = Lab(Path(tmp))
         try:
+            lab.inputs = Inputs('cluster')
             result = exercise(lab)
         finally:
             lab.close()
+        result['inputs'] = lab.inputs.finish()
     print(json.dumps(result,indent=2,sort_keys=True))

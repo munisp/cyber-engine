@@ -50,6 +50,7 @@ def observe(lab,home,authorized):
         if attempt == 1:
             lab.stop('misp')
             restarts+=1
+        lab.inputs.check('mispjson',home/'mods/lib/python3.12/site-packages/misp_modules/modules/import_mod/mispjson.py')
         lab.start('misp',[home/'mods/bin/misp-modules','--listen',HOST,'--port',endpoint.split(':')[-1]])
         lab.ready('misp',lambda:lab.client.get(base+'/modules').is_success)
         modules = lab.client.get(base+'/modules').raise_for_status().json()

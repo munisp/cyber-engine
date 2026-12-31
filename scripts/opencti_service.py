@@ -144,6 +144,8 @@ def observe(lab,home,authorized):
     def launch(phase):
         authorized()
         started=monotonic_ns()
+        lab.inputs.check('graphql',platform/'build/back.mjs')
+        lab.inputs.check('loopback',BASE/'scripts/provider-loopback.cjs')
         lab.start('platform',['node','--max-old-space-size=960',platform/'build/back.mjs','--conf',config],
             NODE_OPTIONS='--require='+str(BASE/'scripts/provider-loopback.cjs'),NODE_ENV='production',
             PYTHONHOME=str(native),PYTHONPATH=str(home/'ctdeps'),LD_LIBRARY_PATH=str(native/'lib/x86_64-linux-gnu'),

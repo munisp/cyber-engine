@@ -184,7 +184,8 @@ class PreflightTests(unittest.TestCase):
     def setUp(self):
         from scripts.checkpoint import REPORTS
         self.data = {'evidence/'+f:(Path('evidence')/f).read_bytes() for f in REPORTS}
-        for source in ('ops/tasks.txt','pilot-backlog.csv','config/mitre.json','ops/services.lock.json'):
+        from scripts.native_pins import LOCKS
+        for source in ('ops/tasks.txt','pilot-backlog.csv','config/mitre.json',*LOCKS):
             self.data[source]=Path(source).read_bytes()
         self.data['example.py']=b'synthetic'
         self.seal()
@@ -192,6 +193,30 @@ class PreflightTests(unittest.TestCase):
     def seal(self):
         from scripts.checkpoint import NAME,inventory
         self.data[NAME] = json.dumps(inventory(self.data)).encode()
+
+    def test_changed_native_sources_cannot_be_resealed(self):
+        from scripts.native_pins import LOCKS
+        from scripts.preflight import inspect
+        for path in LOCKS:
+            original=self.data[path]
+            self.data[path]+=b' '
+            self.seal()
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError,'native input'):
+                inspect(self.data)
+            self.data[path]=original
+
+    def test_resealed_provider_inputs_require_before_and_after_checks(self):
+        for profile, key in [('wazuh','security'), ('velero','velero'), ('opencti','graphql'),
+                             ('misp','mispjson'), ('cluster','k8saudit')]:
+            prefix=[] if profile=='cluster' else ['checks',profile]
+            path=prefix+['inputs',key]
+            self.assert_evidence_rejected('cluster' if not prefix else 'providers',[
+                (path,None), (path+['sha256'],'0'*64), (path+['before_use'],0),
+                (path+['after_stop'],True), (path+['after_stop'],0)])
+        self.assert_evidence_rejected('providers',[
+            (['checks','velero','inputs','velero','before_use'],16),
+            (['checks','wazuh','inputs','launcher','before_use'],4),
+            (['checks','opencti','inputs','securityadmin','before_use'],3)])
 
     def test_production_check_never_approves(self):
         from scripts.preflight import inspect

@@ -196,11 +196,11 @@ def observe(lab,home,authorized):
     endpoint = address()
     audit = restore_audit.Audit(root)
     def boot():
-        lab.start('etcd',['etcd','--name=only','--data-dir=kv','--listen-client-urls='+kv,
+        lab.start('etcd',[lab.inputs.check('etcd',lab.home/'bin/etcd'),'--name=only','--data-dir=kv','--listen-client-urls='+kv,
             '--advertise-client-urls='+kv,'--listen-peer-urls='+peer,
             '--initial-advertise-peer-urls='+peer,'--initial-cluster=only='+peer])
         lab.ready('etcd',lambda:lab.client.get(kv+'/health').is_success)
-        lab.start('kubernetes',['kube-apiserver','--etcd-servers='+kv,'--bind-address='+HOST,
+        lab.start('kubernetes',[lab.inputs.check('kube-apiserver',lab.home/'bin/kube-apiserver'),'--etcd-servers='+kv,'--bind-address='+HOST,
             '--advertise-address='+HOST,'--secure-port='+endpoint.split(':')[1],'--anonymous-auth=false',
             '--authorization-mode=RBAC','--client-ca-file=clients.pem','--tls-cert-file='+str(lab.ca),
             '--tls-private-key-file='+str(lab.key),'--service-cluster-ip-range=10.250.0.0/24',
@@ -222,7 +222,7 @@ def observe(lab,home,authorized):
         kube['current-context']='lab'
         config = root/'isolated.json'
         config.write_text(json.dumps(kube))
-        crds = json.loads(lab.run([velero,'install','--crds-only','--dry-run','-o','json','--kubeconfig',config]))
+        crds = json.loads(lab.run([lab.inputs.check('velero',velero),'install','--crds-only','--dry-run','-o','json','--kubeconfig',config]))
         for obj in crds['items']:
             require(obj['kind']=='CustomResourceDefinition' and obj['spec']['group']=='velero.io','CRD scope')
             owner.post('/apis/apiextensions.k8s.io/v1/customresourcedefinitions',json=obj).raise_for_status()
@@ -332,7 +332,7 @@ def observe(lab,home,authorized):
 
         def read(namespace):
             check_receipt(namespace)
-            raw=lab.run([velero,'restore','get','review','--namespace',namespace,
+            raw=lab.run([lab.inputs.check('velero',velero),'restore','get','review','--namespace',namespace,
                          '--kubeconfig',configs[namespace],'-o','json'])
             check_receipt(namespace)
             recovery['cli_reads_checked']+=1

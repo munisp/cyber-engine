@@ -60,6 +60,11 @@ def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False,r
         shutil.copyfile(src/'log4j2.properties',conf/'log4j2.properties')
     base = 'https://'+address()
     java_home = Path(shutil.which('java')).resolve().parents[1]
+    lab.inputs.check('launcher',install/'bin/opensearch')
+    engine, = (install/'lib').glob('opensearch-[0-9]*.jar')
+    security, = (install/'plugins/opensearch-security').glob('opensearch-security-[0-9]*.jar')
+    lab.inputs.check('engine',engine)
+    lab.inputs.check('security',security)
     lab.start('wazuh',[install/'bin/opensearch','-Ediscovery.type=single-node','-Enetwork.host='+HOST,
         '-Ehttp.port='+base.split(':')[-1],'-Etransport.port='+str(port()),'-Epath.data='+str(root/'data'),
         '-Epath.logs='+str(root/'logs'),'-Enode.store.allow_mmap=false'],OPENSEARCH_PATH_CONF=str(conf),

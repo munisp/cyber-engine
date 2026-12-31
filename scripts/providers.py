@@ -33,6 +33,7 @@ from cyberengine.store import MAX_ARCHIVE,now,recover,snapshot,verify
 from cyberengine.types import Observation
 from cyberengine.assessment import cycle
 from scripts import misp_service,opencti_service,restore_service,wazuh_service
+from scripts.native_inputs import Inputs
 from scripts.lab import BASE,Lab,require,wait
 
 CHECKS = {
@@ -915,9 +916,11 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             lab = Lab(Path(tmp))
             try:
+                lab.inputs = Inputs(name)
                 results[name] = exercise(lab,home,*args)
             finally:
                 lab.close()
+            results[name]['inputs'] = lab.inputs.finish()
     print(json.dumps(dict(scope='isolated synthetic staging',checks=results,production='held',
                           customer_acceptance='pending'),sort_keys=True,indent=2))
 

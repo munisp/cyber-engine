@@ -165,6 +165,7 @@ def configure(lab,base,active,*,service_hash=None,indicator=None,position_for=No
     directory=root/'roles'
     policies(directory,active,service_hash=service_hash,indicator=indicator,position_for=position_for,rotated=rotated)
     tool=root/'secured/plugins/opensearch-security/tools/securityadmin.sh'
+    lab.inputs.check('securityadmin',tool)
     lab.run(['bash',tool,'-h',HOST,'-p',loopback_port(base),'-cn','staging-indexer',
              '-cacert',conf/'issuer.pem','-cert',root/'setup.pem','-key',root/'setup.key',
              '-cd',directory],timeout=45)

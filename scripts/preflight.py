@@ -16,7 +16,7 @@ from legacy.defense import unique_keys
 from scripts.checkpoint import verify
 from scripts.issuer_runtime import ARCHIVE, distribution
 from scripts.release import contents
-from scripts import kafka_runtime
+from scripts import kafka_runtime, native_inputs
 
 
 def require(condition):
@@ -369,7 +369,7 @@ def check_services(report,cluster):
         recovery='verified dump, rows and RLS'))
     history=dict(matched_batches=1,matched_receipts=1,matched_events=1,retention=retained(1,1),release='held',customer_acceptance='pending')
     tenant=dict(history=history,peer_manifest_rejected=True,peer_receipt_rejected=True,cross_tenant=403,duplicate=409,stored_events=1)
-    exact(cluster,dict(audit='metadata',cases=2,components=['etcd','kube-apiserver','Falco k8saudit'],
+    exact(cluster,dict(inputs=native_inputs.expected_inputs('cluster'),audit='metadata',cases=2,components=['etcd','kube-apiserver','Falco k8saudit'],
                        cross_tenant=403,duplicate=409,falco_alerts=2,rbac_denial=403,workloads=0,
                        runtime_monitoring=False,tenants=dict(harbor=tenant,summit=tenant),checkpoint_tenants=2,
                        interruption='after_ack',peer_receipts_rejected=2,
@@ -485,7 +485,8 @@ def check_providers(report):
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
-        require(set(row)=={'provider','cadence','drained_recovery','bound_grants','grant_rejections','chain','control','result','review_cases','audit_verified','scheduled',
+        exact(row.get('inputs'),native_inputs.expected_inputs(name))
+        require(set(row)=={'inputs','provider','cadence','drained_recovery','bound_grants','grant_rejections','chain','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))
@@ -897,6 +898,7 @@ def check_console(report):
 
 def inspect(files):
     verify(files)
+    native_inputs.verify_locks(files)
     # A re-sealed candidate must name the same pinned issuer as the verifier.
     rows = json.loads(files['ops/services.lock.json'], object_pairs_hook=unique_keys)
     require([r['sha256'] for r in rows if r['url'].endswith('/'+kafka_runtime.ARCHIVE)]

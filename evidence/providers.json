@@ -172,6 +172,43 @@
         "reordered",
         "deadline"
       ],
+      "inputs": {
+        "attributes": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "4670be4fb7faea733c0ca17bb4566e1bb3410797cb09206a488a8b12aaba265e"
+        },
+        "console": {
+          "after_stop": 1,
+          "before_use": 1,
+          "sha256": "91ec193eac4d44d1ac626b69b215b963db9fef2cfbe17f49fdb5991f53af3ecf"
+        },
+        "database": {
+          "after_stop": 1,
+          "before_use": 4,
+          "sha256": "23d1d333be984acd6991140c77dddb47b0cca4ab0bdc5f802612b992d15101b5"
+        },
+        "events": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "bcac44a056b195d43134787ec2e7439ae04c47f96cacd03a75bbcee3d69872f0"
+        },
+        "front": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "b2908887e2cdfa52a78729f0f4cb4bd50db2f6de68000b95c107020b2296f64c"
+        },
+        "mispjson": {
+          "after_stop": 1,
+          "before_use": 3,
+          "sha256": "d607c1f8924ee2b5af89dc1d4173a2bb6653b76c2b2943c090fda23d8f8f3f4c"
+        },
+        "php": {
+          "after_stop": 1,
+          "before_use": 7,
+          "sha256": "c984d1f078b3b0c457520723e36ab0fdf34d53a587495784228e2e52e7e23e44"
+        }
+      },
       "provider": {
         "attribute_readback": true,
         "core_server": true,
@@ -387,7 +424,7 @@
         },
         "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 7,
+        "generation": 6,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -501,12 +538,12 @@
               "deferred": 0,
               "fail": 0,
               "pass": 3,
-              "unknown": 4
+              "unknown": 3
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 4,
+              "missing": 3,
               "reported": 3,
               "stale": 0
             },
@@ -544,6 +581,38 @@
         "reordered",
         "deadline"
       ],
+      "inputs": {
+        "engine": {
+          "after_stop": 1,
+          "before_use": 3,
+          "sha256": "05d2c4500832dc69156ae86398c5755a36f34ae14bf3af3a9cd5665d2260d0df"
+        },
+        "graphql": {
+          "after_stop": 1,
+          "before_use": 3,
+          "sha256": "81649aace0105eb8b87f7b3bc802e658b0d286b368d95df4bd0dd2b5cea09725"
+        },
+        "launcher": {
+          "after_stop": 1,
+          "before_use": 3,
+          "sha256": "026717222d675021a89685b5fb3cd31bb15734d955c67c546ee50b1e9a7ad8eb"
+        },
+        "loopback": {
+          "after_stop": 1,
+          "before_use": 3,
+          "sha256": "a2ee64992ffb008d07546df0556af32355df04057ecd7e3a977804ddc4e6917c"
+        },
+        "security": {
+          "after_stop": 1,
+          "before_use": 3,
+          "sha256": "9aabf8625cf6009f204156f0b8a9c99b6d120f2927e2f9740933a5401ca58bec"
+        },
+        "securityadmin": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "e9ea57d52b4efd85f0a5e40a9e2003b2a989e8b5f094641386d1cb501f940cdd"
+        }
+      },
       "provider": {
         "anonymous_denials": 3,
         "application_position_checks": 6,
@@ -561,21 +630,21 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 64205
+            "ready_ms": 46601
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 14806
+            "ready_ms": 10991
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 11691
+            "ready_ms": 13007
           }
         ],
         "lifecycle_preserved": true,
         "platform_restarts": 2,
         "reader_handoff_verified": true,
-        "recovered_ms": 12060,
+        "recovered_ms": 13410,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -764,7 +833,7 @@
       "before_opt_in": 403,
       "bound_grants": 246,
       "cadence": {
-        "before_due_seconds": 56,
+        "before_due_seconds": 55,
         "case_history": {
           "gap_events": 0,
           "passes_before_case": 0,
@@ -931,6 +1000,23 @@
         "reordered",
         "deadline"
       ],
+      "inputs": {
+        "etcd": {
+          "after_stop": 1,
+          "before_use": 4,
+          "sha256": "e3d7d2950b4efbebb7c585a5876c2dc7db4a0c4b8ed95939121be853e0c55a27"
+        },
+        "kube-apiserver": {
+          "after_stop": 1,
+          "before_use": 4,
+          "sha256": "3f676e71f2c933bc7cabb771f7c8d1c07803fcf1475affc9844587d780baee24"
+        },
+        "velero": {
+          "after_stop": 1,
+          "before_use": 17,
+          "sha256": "6a80cc1bc64deb305b2dcecdc184808b704e42b9e454b529fb0a8cdcfb49bdcf"
+        }
+      },
       "provider": {
         "audit": {
           "boots": 4,
@@ -975,7 +1061,7 @@
             "kubernetes": -9
           },
           "peer_denials": 2,
-          "recovery_ms": 7366
+          "recovery_ms": 4830
         },
         "isolation": {
           "closing_metadata_checks": 6,
@@ -1168,7 +1254,7 @@
       "before_opt_in": 403,
       "bound_grants": 156,
       "cadence": {
-        "before_due_seconds": 55,
+        "before_due_seconds": 56,
         "case_history": {
           "gap_events": 1,
           "passes_before_case": 0,
@@ -1178,7 +1264,7 @@
         },
         "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 6,
+        "generation": 5,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -1292,12 +1378,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 3
+              "unknown": 2
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 3,
+              "missing": 2,
               "reported": 3,
               "stale": 0
             },
@@ -1335,6 +1421,28 @@
         "reordered",
         "deadline"
       ],
+      "inputs": {
+        "engine": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "05d2c4500832dc69156ae86398c5755a36f34ae14bf3af3a9cd5665d2260d0df"
+        },
+        "launcher": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "026717222d675021a89685b5fb3cd31bb15734d955c67c546ee50b1e9a7ad8eb"
+        },
+        "security": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "9aabf8625cf6009f204156f0b8a9c99b6d120f2927e2f9740933a5401ca58bec"
+        },
+        "securityadmin": {
+          "after_stop": 1,
+          "before_use": 5,
+          "sha256": "e9ea57d52b4efd85f0a5e40a9e2003b2a989e8b5f094641386d1cb501f940cdd"
+        }
+      },
       "provider": {
         "agent": false,
         "duplicate": 409,
@@ -1384,7 +1492,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 11619,
+          "cutover_ms": 11000,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1395,9 +1503,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 39839,
+          "restart_ms": 17264,
           "scoped_reads": 2,
-          "withdrawn_ms": 31467
+          "withdrawn_ms": 14636
         }
       },
       "quarantine": {

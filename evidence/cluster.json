@@ -11,6 +11,33 @@
   "customer_acceptance": "pending",
   "duplicate": 409,
   "falco_alerts": 2,
+  "inputs": {
+    "audit_rule": {
+      "after_stop": 1,
+      "before_use": 2,
+      "sha256": "6c7291e676db8008f58162f978f54fe69946f4d001954002fd22cc83dea5f6a4"
+    },
+    "etcd": {
+      "after_stop": 1,
+      "before_use": 1,
+      "sha256": "e3d7d2950b4efbebb7c585a5876c2dc7db4a0c4b8ed95939121be853e0c55a27"
+    },
+    "falco": {
+      "after_stop": 1,
+      "before_use": 2,
+      "sha256": "702900ebeee85e03823f817af99a19fcc0389bfc8f9cacab251bcaac0981d02e"
+    },
+    "k8saudit": {
+      "after_stop": 1,
+      "before_use": 2,
+      "sha256": "4c28b1bd3b12c5743d70d824055ed147cf3ab355c6d9b4b166959b3b28881acd"
+    },
+    "kube-apiserver": {
+      "after_stop": 1,
+      "before_use": 1,
+      "sha256": "3f676e71f2c933bc7cabb771f7c8d1c07803fcf1475affc9844587d780baee24"
+    }
+  },
   "interruption": "after_ack",
   "peer_receipts_rejected": 2,
   "rbac_denial": 403,
