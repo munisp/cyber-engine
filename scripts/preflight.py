@@ -521,7 +521,7 @@ def provider_quality(row, verdict):
             and elapsed + following + lags[2] < 900)
     guard = dict(checkpoint_tenants=2, stale_exit=3, missing_peer_exit=3, reviewer_exit=3,
                  matched_deadline=True, continuity=dict(harbor='reviewer_signed', summit='unchanged'))
-    replay = dict(rejected=['different_enrollment','swapped_keys','wrong_digest','swapped_status'],
+    replay = dict(rejected=['different_enrollment','swapped_keys','wrong_digest','swapped_status','wal_present'], rechecked_files=6,
                   matched_generations=3, promoted=False, independent_custody=False,
                   snapshot=dict(rechecked_files=7,revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
                                 promoted=False,resume_authorized=False,
@@ -529,7 +529,8 @@ def provider_quality(row, verdict):
                                           'removed_asset','changed_acceptance']),
                   provenance=dict(matched_grants=row['bound_grants'],deliveries=1,distinct_keys=5,
                                   same_terminal_head=True,journal_required=False,independent_custody=False,
-                                  rejected=['missing_grants','swapped_status','grant_as_delivery','resigned_order']),
+                                  rejected=['missing_grants','swapped_status','grant_as_delivery','resigned_order','journal_present'],
+                                  rechecked_files=4),
                   release='held', customer_acceptance='pending')
     require(type(row.get('chain')) is dict and type(row['chain'].get('history')) is dict)
     quality = row['chain']['history'].get('quality')

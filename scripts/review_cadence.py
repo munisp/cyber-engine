@@ -4,13 +4,15 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from cyberengine import checkpoints
-from cyberengine.private_files import read_file
-from cyberengine.store import canonical, digest, load, txn, verify
+from cyberengine.private_files import read_file, versions
+from cyberengine.stage import write_private
+from cyberengine.store import MAX_ARCHIVE, canonical, digest, txn, verify
 from legacy.defense import unique_keys
 from scripts import anchor, provider_cadence, queue_custody
 from scripts.assessment_review import review
@@ -86,6 +88,56 @@ def reconcile(cfg, binding, packet, expected, auditor, witness):
     return dict(cadence=timing, release='held', customer_acceptance='pending')
 
 
+def detached_review(config, binding, inputs, replay):
+    """Only open SQLite on a disposable copy of a closed standalone database."""
+    tenant, _, _, asset = binding
+    require(tenant == 'harbor')
+    folder = config.parent/tenant
+    ledger = folder/'state.db'
+    key = folder/'audit.key'
+    paths = (config, ledger, key, *inputs)
+
+    def sample():
+        revisions = versions(*paths)
+        # Even an empty or dangling sidecar means the copy is not standalone.
+        # Directory change time also catches a sidecar created then removed.
+        stamp = folder.stat().st_ctime_ns
+        for suffix in ('-wal', '-shm', '-journal'):
+            try:
+                ledger.with_name(ledger.name + suffix).lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError('standalone ledger required')
+        require(folder.stat().st_ctime_ns == stamp)
+        return revisions, stamp
+
+    original = sample()
+    cfg = json.loads(read_file(config, 1024*1024), object_pairs_hook=unique_keys)
+    scope = cfg['tenants'][tenant]
+    require(cfg['mode'] == 'isolated' and scope['acceptance'] == 'pending'
+            and scope['region'] == 'loopback-only' and asset in scope['assets'])
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch).resolve()
+        dest = root/tenant
+        dest.mkdir(mode=0o700)
+        write_private(dest/'audit.key', read_file(key, 32))
+        write_private(dest/'state.db', read_file(ledger, MAX_ARCHIVE))
+        require(original == sample())
+        isolated = dict(mode='isolated', issuer=cfg['issuer'], tenants={tenant:scope}, _root=root)
+        result = replay(isolated)
+    require(original == sample())
+    return dict(**result, rechecked_files=len(paths))
+
+
+def review_files(config, binding, archive, expected, auditor, witness):
+    def replay(cfg):
+        raw = read_file(archive, 8192)
+        packet = json.loads(raw, object_pairs_hook=unique_keys)
+        require(canonical(packet).encode() == raw)
+        return reconcile(cfg, binding, packet, expected, read_file(auditor, 32), read_file(witness, 32))
+    return detached_review(config, binding, (archive, auditor, witness), replay)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path)
@@ -96,11 +148,8 @@ def main():
     parser.add_argument('--expected', required=True)
     args = parser.parse_args()
     try:
-        raw = read_file(args.archive, 8192)
-        packet = json.loads(raw, object_pairs_hook=unique_keys)
-        require(canonical(packet).encode() == raw)
-        result = reconcile(load(args.config), args.binding, packet, args.expected,
-                           read_file(args.auditor, 32), read_file(args.witness, 32))
+        result = review_files(args.config, args.binding, args.archive, args.expected,
+                              args.auditor, args.witness)
     except (InvalidSignature, sqlite3.Error, OSError, ValueError, KeyError, TypeError, IndexError,
             AttributeError, RuntimeError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve the private checkpoints and ledger.\n')

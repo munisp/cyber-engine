@@ -9,7 +9,7 @@ import sqlite3
 from cryptography.exceptions import InvalidSignature
 
 from cyberengine.private_files import read_file
-from cyberengine.store import canonical, digest, load
+from cyberengine.store import canonical, digest
 from legacy.defense import unique_keys
 from scripts import queue_custody as custody, review_cadence
 
@@ -73,6 +73,11 @@ def review(cfg,binding,path,expected):
     return reconcile(cfg,binding,bundle,expected)
 
 
+def review_files(config, binding, bundle, expected):
+    return review_cadence.detached_review(
+        config, binding, (bundle,), lambda cfg: review(cfg, binding, bundle, expected))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config',type=Path)
@@ -81,7 +86,7 @@ def main():
     parser.add_argument('--expected',required=True)
     args = parser.parse_args()
     try:
-        result = review(load(args.config),args.binding,args.bundle,args.expected)
+        result = review_files(args.config,args.binding,args.bundle,args.expected)
     except (InvalidSignature,sqlite3.Error,OSError,ValueError,KeyError,TypeError,IndexError,
             AttributeError,RuntimeError,OverflowError):
         parser.exit(2,'Review blocked. Preserve the private bundle and ledger.\n')

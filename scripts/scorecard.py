@@ -199,6 +199,9 @@ def main(target):
     {sum(row['cadence']['offline_replay']['provenance']['matched_grants'] for row in providers['checks'].values())}
     authorization receipts to four signed deliveries and their evaluation histories. No live journal was needed.
     One local operator controlled the verification inputs. Independent custody remains pending.</p>
+    <p>Each schedule review rechecked six files. Each delivery review rechecked four.
+    Both used a disposable ledger copy. A write-ahead log beside the original stopped the
+    schedule review and a rollback journal stopped the delivery review.</p>
     <p>Each provider also had an encrypted snapshot bound to its original bundle by a sixth signing key.
     The offline reviewer matched {sum(row['cadence']['offline_replay']['snapshot']['revoked_plans'] for row in providers['checks'].values())}
     owner withdrawals across the four copies. A second valid backup of the same ledger failed the original digest check.

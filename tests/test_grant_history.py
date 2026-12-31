@@ -157,6 +157,122 @@ class GrantReview(unittest.TestCase):
         swap.chmod(0o600)
         swap.replace(path)
 
+    def offline_inputs(self):
+        """Use a closed backup, never the fixture's working tenant directory."""
+        import sqlite3
+        from contextlib import closing
+        args = self.recovery_inputs()
+        bundle = args[0]
+        pin = review_provider.retain(*args)
+        config = bundle.parent/'offline'/'settings'
+        folder = config.parent/'harbor'
+        config.parent.mkdir(mode=0o700)
+        folder.mkdir(mode=0o700)
+        self.write(config, self.path.read_bytes())
+        source = self.cfg['_root']/'harbor'
+        self.write(folder/'audit.key', (source/'audit.key').read_bytes())
+        ledger = folder/'state.db'
+        with closing(sqlite3.connect((source/'state.db').as_uri()+'?mode=ro', uri=True)) as src, \
+                closing(sqlite3.connect(ledger)) as dst:
+            src.backup(dst)
+        ledger.chmod(0o600)
+        archive = bundle.parent/'cadence.json'
+        auditor, clock = (bundle.parent/name for name in ('auditor.pub','clock.pub'))
+        self.write(auditor, args[3]['auditor'])
+        self.write(clock, args[3]['clock'])
+        return ((config, self.binding, bundle, pin),
+                (config, self.binding, archive, args[4][1], auditor, clock), folder)
+
+    def test_offline_review_opens_only_detached_ledger_and_removes_copy(self):
+        from cyberengine.private_files import versions
+        bundle, schedule, folder = self.offline_inputs()
+        originals = (bundle[0], bundle[2], schedule[2], *schedule[4:], folder/'state.db', folder/'audit.key')
+        before = versions(*originals)
+        roots = []
+        original = review_cadence.reconcile
+        def observe(cfg, *args):
+            roots.append(cfg['_root'])
+            self.assertNotEqual(cfg['_root'], folder.parent)
+            self.assertEqual(list(cfg['tenants']), ['harbor'])
+            self.assertEqual((cfg['_root']/'harbor'/'state.db').read_bytes(), (folder/'state.db').read_bytes())
+            return original(cfg, *args)
+        with patch.object(review_cadence, 'reconcile', observe):
+            history = review_cadence.review_files(*schedule)
+            result = review_provider.review_files(*bundle)
+        self.assertEqual((history['rechecked_files'],result['rechecked_files']), (6,4))
+        self.assertEqual(history['cadence'], result['cadence'])
+        self.assertEqual(result['release'], 'held')
+        self.assertEqual(result['customer_acceptance'], 'pending')
+        self.assertEqual(versions(*originals), before)
+        self.assertEqual(len(roots), 2)
+        self.assertFalse(any(p.exists() for p in roots))
+
+    def test_offline_review_refuses_sidecars_before_opening_copy(self):
+        bundle, schedule, folder = self.offline_inputs()
+        with patch.object(review_cadence, 'reconcile') as replay:
+            for suffix in ('-wal','-shm','-journal'):
+                path = folder/('state.db'+suffix)
+                for dangling in (False, True):
+                    if dangling:
+                        path.symlink_to(folder/'absent')
+                    else:
+                        self.write(path, b'')
+                    for module, args in ((review_provider,bundle), (review_cadence,schedule)):
+                        with self.subTest(suffix=suffix, dangling=dangling), self.assertRaises(ValueError):
+                            module.review_files(*args)
+                    path.unlink()
+            replay.assert_not_called()
+
+    def test_offline_review_rechecks_files_even_on_identical_replacement(self):
+        bundle, schedule, folder = self.offline_inputs()
+        for module, args, inputs in ((review_cadence,schedule,(schedule[2],*schedule[4:])),
+                                     (review_provider,bundle,(bundle[0],bundle[2],folder/'audit.key',folder/'state.db'))):
+            original = module.reconcile
+            for source in inputs:
+                def change(*values):
+                    result = original(*values)
+                    self.replace_copy(source)
+                    return result
+                with self.subTest(name=source.name), patch.object(module,'reconcile',side_effect=change) as hook:
+                    with self.assertRaises(ValueError):
+                        module.review_files(*args)
+                    hook.assert_called_once()
+
+    def test_offline_review_blocks_transient_source_write_during_delivery_check(self):
+        bundle, _, folder = self.offline_inputs()
+        original = custody.confirm
+        def change(*args, **kwargs):
+            result = original(*args, **kwargs)
+            sidecar = folder/'state.db-wal'
+            self.write(sidecar,b'')
+            sidecar.unlink()
+            return result
+        with patch.object(custody,'confirm',side_effect=change) as hook:
+            with self.assertRaises(ValueError):
+                review_provider.review_files(*bundle)
+            hook.assert_called_once()
+
+    def test_offline_review_blocks_nonprivate_and_nonstaging_inputs(self):
+        bundle, _, folder = self.offline_inputs()
+        config = bundle[0]
+        with patch.object(review_provider, 'reconcile') as replay:
+            for source in (config, folder/'state.db', folder/'audit.key', bundle[2]):
+                source.chmod(0o644)
+                with self.assertRaises(ValueError):
+                    review_provider.review_files(*bundle)
+                source.chmod(0o600)
+            policy = json.loads(config.read_bytes())
+            for key, value in [('acceptance','accepted'), ('region','external'), ('assets',[])]:
+                changed = json.loads(json.dumps(policy))
+                changed['tenants']['harbor'][key] = value
+                self.write(config,json.dumps(changed).encode())
+                with self.assertRaises(ValueError):
+                    review_provider.review_files(*bundle)
+            self.write(config, b'{"mode":"isolated","mode":"isolated"}')
+            with self.assertRaises(ValueError):
+                review_provider.review_files(*bundle)
+            replay.assert_not_called()
+
     def test_snapshot_refuses_ineligible_policy_before_pair_publication(self):
         from scripts import provider_image
         args = self.snapshot_inputs()

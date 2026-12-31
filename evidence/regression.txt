@@ -464,6 +464,11 @@ test_manual_followup_cannot_count_as_a_second_recurrence (tests.test_grant_histo
 test_new_audit_entry_between_schedule_and_delivery_blocks_review (tests.test_grant_history.GrantReview.test_new_audit_entry_between_schedule_and_delivery_blocks_review) ... ok
 test_observer_signature_archive_pin_and_distinct_roles (tests.test_grant_history.GrantReview.test_observer_signature_archive_pin_and_distinct_roles) ... ok
 test_offline_multiple_packets_after_withdrawal_and_expiry (tests.test_grant_history.GrantReview.test_offline_multiple_packets_after_withdrawal_and_expiry) ... ok
+test_offline_review_blocks_nonprivate_and_nonstaging_inputs (tests.test_grant_history.GrantReview.test_offline_review_blocks_nonprivate_and_nonstaging_inputs) ... ok
+test_offline_review_blocks_transient_source_write_during_delivery_check (tests.test_grant_history.GrantReview.test_offline_review_blocks_transient_source_write_during_delivery_check) ... ok
+test_offline_review_opens_only_detached_ledger_and_removes_copy (tests.test_grant_history.GrantReview.test_offline_review_opens_only_detached_ledger_and_removes_copy) ... ok
+test_offline_review_rechecks_files_even_on_identical_replacement (tests.test_grant_history.GrantReview.test_offline_review_rechecks_files_even_on_identical_replacement) ... ok
+test_offline_review_refuses_sidecars_before_opening_copy (tests.test_grant_history.GrantReview.test_offline_review_refuses_sidecars_before_opening_copy) ... ok
 test_offline_schedule_matches_history_after_removing_inputs (tests.test_grant_history.GrantReview.test_offline_schedule_matches_history_after_removing_inputs) ... ok
 test_offline_schedule_refuses_manual_run (tests.test_grant_history.GrantReview.test_offline_schedule_refuses_manual_run) ... ok
 test_offline_schedule_requires_bound_scope_and_distinct_pins (tests.test_grant_history.GrantReview.test_offline_schedule_requires_bound_scope_and_distinct_pins) ... ok
@@ -531,6 +536,7 @@ test_custody_queue_must_match_source_order_even_if_total_is_unchanged (tests.tes
 test_custody_restart_requires_two_paused_histories_and_refusals (tests.test_hold.PreflightTests.test_custody_restart_requires_two_paused_histories_and_refusals) ... ok
 test_deadlines_include_checkpoint_time_and_unresolved_backlog (tests.test_hold.PreflightTests.test_deadlines_include_checkpoint_time_and_unresolved_backlog) ... ok
 test_delivery_phases_reject_incomplete_or_shifted_evidence (tests.test_hold.PreflightTests.test_delivery_phases_reject_incomplete_or_shifted_evidence) ... ok
+test_detached_reviews_require_both_input_counts_and_sidecar_refusals (tests.test_hold.PreflightTests.test_detached_reviews_require_both_input_counts_and_sidecar_refusals) ... ok
 test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
 test_final_deadline_partitions_captures_sends_and_receipts (tests.test_hold.PreflightTests.test_final_deadline_partitions_captures_sends_and_receipts) ... ok
 test_final_deadline_rejects_missing_or_incoherent_timestamps (tests.test_hold.PreflightTests.test_final_deadline_rejects_missing_or_incoherent_timestamps) ... ok
@@ -1226,6 +1232,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1226 tests in 373.068s
+Ran 1232 tests in 426.407s
 
 OK

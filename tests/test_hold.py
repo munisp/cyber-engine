@@ -1283,6 +1283,16 @@ class PreflightTests(unittest.TestCase):
                               ('rejected',['different_image','different_pin','peer_tenant']),
                               ('resume_authorized',True),('rejected',[])]])
 
+    def test_detached_reviews_require_both_input_counts_and_sidecar_refusals(self):
+        self.assert_evidence_rejected('providers', [
+            (['checks',name,'cadence','offline_replay',*part,field],bad)
+            for name in ('misp','opencti','velero','wazuh')
+            for part,count,previous in [
+                ([],6,['different_enrollment','swapped_keys','wrong_digest','swapped_status']),
+                (['provenance'],4,['missing_grants','swapped_status','grant_as_delivery','resigned_order'])]
+            for field,bad in [('rechecked_files',count-1),('rechecked_files',float(count)),
+                              ('rechecked_files',True),('rejected',previous)]])
+
     def test_resealed_provider_cadence_requires_quarantined_review(self):
         self.assert_evidence_rejected('providers',[
             (['checks',name,'cadence','offline_replay',field],bad)

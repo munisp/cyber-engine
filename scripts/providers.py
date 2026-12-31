@@ -19,6 +19,7 @@ from scripts.signed_intake import deliver
 from scripts.publish_report import publish
 from scripts import queue_custody as custody
 from hashlib import sha256
+from cyberengine.private_files import versions
 from cyberengine.store import canonical,digest,load,txn
 import tempfile
 
@@ -171,14 +172,23 @@ def replay_bundle(lab, root, binding, timing, bundle, pin, expected_count, chang
         require(result.returncode==2 and not result.stdout and
                 result.stderr.startswith(b'Review blocked.'),'unexpected provenance refusal')
         rejected.append(label)
+    sidecar = root/'harbor'/'state.db-journal'
+    write_private(sidecar, b'')
+    result = run(original,pin)
+    require(result.returncode==2 and not result.stdout and result.stderr.startswith(b'Review blocked.')
+            and read_file(sidecar, 0)==b'', 'unconfirmed standalone ledger')
+    rejected.append('journal_present')
+    sidecar.unlink()
     result = run(original,pin)
     require(result.returncode==0,'provider provenance unavailable')
     matched = json.loads(result.stdout)
+    rechecked = matched.pop("rechecked_files")
+    require(type(rechecked) is int and rechecked == 4, "provider input continuity")
     expected = dict(matched_grants=expected_count,deliveries=1,distinct_keys=5,
                     same_terminal_head=True,journal_required=False,independent_custody=False)
     require(canonical(matched)==canonical(dict(cadence=timing,provenance=expected,
             release='held',customer_acceptance='pending')),'recovered provider provenance differs')
-    return dict(**matched['provenance'],rejected=rejected)
+    return dict(**matched['provenance'],rejected=rejected,rechecked_files=rechecked)
 
 
 def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin, timing, transposed,
@@ -195,6 +205,8 @@ def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin
         with closing(sqlite3.connect((lab.root/'quarantine'/'recovered.db').as_uri()+'?mode=ro',uri=True)) as src, \
                 closing(sqlite3.connect(tenant/'state.db')) as dst:
             src.backup(dst)
+        sources = (root/'settings', tenant/'audit.key', tenant/'state.db')
+        original = versions(*sources)
         write_private(root/'audit.pub', auditor)
         write_private(root/'clock.pub', witness)
         write_private(root/'archive', read_file(archive,8192))
@@ -215,12 +227,23 @@ def replay_recovered_cadence(lab, binding, fresh, auditor, witness, archive, pin
             require(result.returncode == 2 and not result.stdout and
                     result.stderr.startswith(b'Review blocked.'),'unexpected cadence refusal')
             rejected.append(label)
+        sidecar = tenant/'state.db-wal'
+        write_private(sidecar, b'')
         result = run()
-        require(result.returncode == 0 and json.loads(result.stdout) ==
-                dict(cadence=timing,release='held',customer_acceptance='pending'),
+        require(result.returncode == 2 and not result.stdout and result.stderr.startswith(b'Review blocked.')
+                and read_file(sidecar, 0) == b'', 'unconfirmed schedule source')
+        rejected.append('wal_present')
+        sidecar.unlink()
+        result = run()
+        require(result.returncode == 0, 'offline schedule unavailable')
+        confirmed = json.loads(result.stdout)
+        require(canonical(confirmed) == canonical(
+                dict(cadence=timing,release='held',customer_acceptance='pending',rechecked_files=6)),
                 'recovered provider schedule differs')
         provenance = replay_bundle(lab,root,binding,timing,bundle,bundle_pin,grant_checks,changes)
-        return dict(rejected=rejected, matched_generations=3, promoted=False, provenance=provenance,
+        require(original == versions(*sources), 'source changed across offline reviews')
+        return dict(rejected=rejected, rechecked_files=confirmed['rechecked_files'],
+                    matched_generations=3, promoted=False, provenance=provenance,
                     independent_custody=False, release='held', customer_acceptance='pending')
 
 

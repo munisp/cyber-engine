@@ -204,6 +204,23 @@ The three `active_read_lag_seconds` values measure elapsed whole clock seconds f
 
 The public count `cadence.matched_status_reads` covers only these four reads. Three generations still reference one report. A worker timestamp or a successful analyst read cannot establish continuous availability or independent approval.
 
+Both offline commands below require a closed standalone SQLite backup of at
+most 64 MiB in a private tenant directory. Use the backup procedure on a stopped
+lab with the reviewed audit key, private policy (up to 1 MiB), and independently
+retained pins. Never remove a WAL, shared-memory file or rollback journal to
+make a copy eligible. Preserve the whole source and obtain a consistent backup.
+
+The commands open SQLite only on a disposable copy. They check the original
+file revisions and directory identities before copying, after copying the
+database and key, and after replay. A change to the tenant directory during
+review also blocks the result. Keep temporary storage outside that directory.
+The schedule command checks six files (policy, database, audit key, archive
+and two public keys). The bundle command checks four (policy, database,
+audit key and bundle). The native drill also compares the three shared
+inputs across both commands. Replayed generations can reference the same
+observation. File checks do not add observations or establish independent
+custody, and cannot detect a complete rollback before the initial sample.
+
 For the isolated Wazuh fixture, run the following against a private copy of the recovered ledger with the original tenant policy and audit key.
 
 ```sh
