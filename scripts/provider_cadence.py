@@ -84,7 +84,7 @@ def intervened(db, left, right, allowed=None):
         (left, right, allowed, *PLAN_ACTIONS)).fetchone()
 
 
-def match_reads(db, active, revoked, positions, cutoff, bindings):
+def match_reads(db, active, revoked, positions, cutoff, bindings, terminal_at):
     """Match requests to the original analyst, generation and withdrawal in audit order."""
     enrollment = active[0]['enrollment']
     stop = owner_withdrawal(db, 'harbor', enrollment)
@@ -92,6 +92,7 @@ def match_reads(db, active, revoked, positions, cutoff, bindings):
             'unexpected withdrawn response')
     seen = set()
     reads = []
+    stamps = []
     for status in (*active, revoked):
         proof = status['_read']
         require(canonical(reconstruct(status, bindings, proof)) == canonical(status)
@@ -99,15 +100,30 @@ def match_reads(db, active, revoked, positions, cutoff, bindings):
         seen.add(proof['request'])
         data = {k:v for k,v in status.items() if k != '_read'}
         expected = digest([{'id': proof['request']}, None, data])
-        rows = db.execute("""SELECT seq FROM audit WHERE actor='harbor-analyst'
+        rows = db.execute("""SELECT seq,at FROM audit WHERE actor='harbor-analyst'
                           AND verb='assessment-status' AND tag=? AND ref=?""",
                           (proof['tag'], expected)).fetchall()
         require(len(rows) == 1, 'unmatched analyst receipt')
         reads.append(rows[0]['seq'])
-    require(positions[0] < reads[0] <= cutoff < positions[1] < reads[1]
+        stamp = rows[0]['at']
+        require(proof['worker'] is None or proof['worker']['checked'] <= stamp,
+                'worker check after analyst receipt')
+        stamps.append(stamp)
+    require(positions[0] < reads[0] <= cutoff['seq'] < positions[1] < reads[1]
             < positions[2] < reads[2] < stop < reads[3], 'status outside scheduled interval')
     require(not intervened(db, positions[2], reads[3], stop), 'intervening enrollment change')
-    return len(reads)
+    # Sequence proves ordering even within a second. The independently
+    # recorded times must also fit the generation and stopped checkpoints.
+    ages = []
+    for state, seq, stamp in zip(active, positions, stamps[:3], strict=True):
+        issued, = db.execute('SELECT at FROM audit WHERE seq=?', (seq,)).fetchone()
+        require(state['last_run'] <= issued <= stamp < min(state['due'], state['expires']),
+                'analyst receipt outside generation')
+        ages.append(stamp - state['last_run'])
+    withdrawn_at, = db.execute('SELECT at FROM audit WHERE seq=?', (stop,)).fetchone()
+    require(stamps[0] <= cutoff['at'] and stamps[2] <= withdrawn_at <= stamps[3] <= terminal_at,
+            'analyst receipt outside checkpoint history')
+    return len(reads), ages
 
 
 def restart(lab, api, report, case, witness, previous, read):
@@ -172,7 +188,7 @@ def next_run(api, before, case, read):
     return observed
 
 
-def confirm(cfg, head, trial, witness):
+def confirm(cfg, head, trial, witness, *, terminal_at):
     """Independently match the observed generations to the stopped, signed tenant history."""
     stopped, before, recovered, following, revoked, prior, overdue = trial
     require(stopped == 'lifespan_complete', 'incomplete shutdown')
@@ -223,8 +239,8 @@ def confirm(cfg, head, trial, witness):
                 'checkpoint outside scheduler receipts')
         for left, right in zip(positions, positions[1:]):
             require(not intervened(db, left, right), 'intervening command or new evidence')
-        count = match_reads(db, (before, recovered, following), revoked, positions,
-                            start['seq'], json.loads(plan['targets']))
+        count, ages = match_reads(db, (before, recovered, following), revoked, positions,
+                                  start, json.loads(plan['targets']), terminal_at)
         binding = ('harbor', before['enrollment'], item['control'], item['asset'])
         linkage = open_case_history(db, binding)
         elapsed = recovered['last_run'] - before['last_run']
@@ -234,4 +250,5 @@ def confirm(cfg, head, trial, witness):
                     recovery_seconds=recovered['last_run']-end['at'],
                     following_seconds=following['last_run']-recovered['last_run'],
                     verified_stopped_checkpoints=2, same_report=True, same_open_case=True,
-                    manual_run=False, new_observations=0, matched_status_reads=count)
+                    manual_run=False, new_observations=0, matched_status_reads=count,
+                    active_read_lag_seconds=ages)

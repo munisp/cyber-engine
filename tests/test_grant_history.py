@@ -78,7 +78,7 @@ class GrantReview(unittest.TestCase):
     def review(self,docs,observer=None,pin=None):
         return review_chain(*self.args,grants=(observer or self.reader,docs,pin or digest(docs)))
 
-    def cadence_trial(self, manual=0, changed=False, reader='analyst'):
+    def cadence_trial(self, manual=0, changed=False, reader='analyst', *, delay=0, revoked_delay=0):
         from scripts.provider_cadence import stopped_checkpoint, read_status
 
         def status():
@@ -98,16 +98,22 @@ class GrantReview(unittest.TestCase):
             overdue = stopped_checkpoint(self.cfg,first,self.clock)
         if manual == 1:
             self.act(self.plan,'run')
-        cycle(self.cfg,'harbor',lambda:due+5)
-        with patch("cyberengine.api.now", return_value=due+5):
-            second = status()
-        if manual == 2:
-            self.act(self.plan,'run')
-        cycle(self.cfg,'harbor',lambda:second['due']+1)
-        with patch("cyberengine.api.now", return_value=second['due']+1):
-            third = status()
-            self.act(self.plan,'revoke')
-            revoked = status()
+        # Advance the audit clock with the simulated scheduler. Vary only the
+        # signed read timestamp when exercising clock disagreement.
+        with patch('cyberengine.store.now', return_value=due+5) as clock:
+            cycle(self.cfg,'harbor',lambda:due+5)
+            with patch("cyberengine.api.now", return_value=due+5):
+                clock.return_value = due+5+delay
+                second = status()
+            if manual == 2:
+                self.act(self.plan,'run')
+            clock.return_value = second['due']+1
+            cycle(self.cfg,'harbor',lambda:second['due']+1)
+            with patch("cyberengine.api.now", return_value=second['due']+1):
+                third = status()
+                self.act(self.plan,'revoke')
+                clock.return_value += revoked_delay
+                revoked = status()
         checkpoint = anchor.seal(self.cfg,'harbor',Ed25519PrivateKey.generate())
         return checkpoint['body']['head'], ('lifespan_complete',first,second,third,revoked,prior,overdue)
 
@@ -583,11 +589,36 @@ class GrantReview(unittest.TestCase):
     def replay_trial(self, head, trial, key=None):
         from scripts.provider_cadence import confirm
         with patch('cyberengine.checkpoints.now',return_value=trial[1]['due']+80):
-            return confirm(self.cfg,head,trial,(key or self.clock).public_key())
+            return confirm(self.cfg,head,trial,(key or self.clock).public_key(),
+                           terminal_at=trial[1]['due']+80)
+
+    def test_signed_active_read_before_scheduler_receipt_is_refused(self):
+        head, trial = self.cadence_trial(delay=-1)
+        with self.assertRaisesRegex(RuntimeError, 'outside generation'):
+            self.replay_trial(head, trial)
+
+    def test_signed_active_read_at_next_deadline_is_refused(self):
+        head, trial = self.cadence_trial(delay=60)
+        with self.assertRaisesRegex(RuntimeError, 'outside generation'):
+            self.replay_trial(head, trial)
+
+    def test_signed_withdrawal_read_predating_owner_action_is_refused(self):
+        head, trial = self.cadence_trial(revoked_delay=-1)
+        with self.assertRaisesRegex(RuntimeError, 'outside checkpoint history'):
+            self.replay_trial(head, trial)
+
+    def test_signed_withdrawal_read_after_terminal_checkpoint_is_refused(self):
+        head, trial = self.cadence_trial(revoked_delay=15)
+        with self.assertRaisesRegex(RuntimeError, 'outside checkpoint history'):
+            self.replay_trial(head, trial)
 
     def test_readback_matches_scheduled_rereference_after_revocation(self):
-        head, trial = self.cadence_trial()
-        self.assertEqual(self.replay_trial(head,trial), dict(
+        head, trial = self.cadence_trial(delay=59)
+        timing = self.replay_trial(head,trial)
+        first, recovered, following = timing.pop('active_read_lag_seconds')
+        self.assertTrue(0 <= first <= 5)
+        self.assertEqual((recovered, following), (59, 0))
+        self.assertEqual(timing, dict(
             shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=65,
             late_seconds=5, generation=3, same_report=True, same_open_case=True,
             before_due_seconds=55, offline_past_due_seconds=3, recovery_seconds=2,

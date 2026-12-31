@@ -846,7 +846,8 @@ def exercise(lab,home,service,control,asset,expected):
         else:
             raise RuntimeError('accepted missing or substituted grant history')
     restored=custody.recover(*inputs[:6],lab.root,grants=grants)
-    cadence=provider_cadence.confirm(cfg,receipt['body']['head'],trial,clock_witness.public_key())
+    cadence=provider_cadence.confirm(cfg,receipt['body']['head'],trial,clock_witness.public_key(),
+                                     terminal_at=receipt['body']['at'])
     schedule=lab.root/'cadence.json'
     witness=clock_witness.public_key().public_bytes_raw()
     schedule_pin=review_cadence.retain(schedule,binding,trial,receipt,auditor,witness)

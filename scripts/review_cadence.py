@@ -81,7 +81,8 @@ def reconcile(cfg, binding, packet, expected, auditor, witness):
     prior, overdue = [(doc, digest(doc)) for doc in body['stopped']]
     require(overdue[0]['body']['at'] <= terminal['body']['at'])
     trial = (body['shutdown'], *statuses, revoked, prior, overdue)
-    timing = provider_cadence.confirm(cfg, head, trial, Ed25519PublicKey.from_public_bytes(witness))
+    timing = provider_cadence.confirm(cfg, head, trial, Ed25519PublicKey.from_public_bytes(witness),
+                                      terminal_at=terminal['body']['at'])
     return dict(cadence=timing, release='held', customer_acceptance='pending')
 
 

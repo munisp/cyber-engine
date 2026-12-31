@@ -248,6 +248,12 @@ def check_stream(report):
     require(min(percentiles)<=latency<=max(percentiles) and (above>20)==(latency>600))
     pacing=stream.pop('pacing',None)
     check_pacing(pacing, duration, windows, latency)
+    notices = stream.pop('listener_notified_us', None)
+    require(type(notices) is list and len(notices) == 2 and integers(notices))
+    for notified, phase, (_, end) in zip(notices, pacing['restart_phases_us'],
+                                         pacing['restart_checks_us'], strict=True):
+        ready = end - phase['validation']
+        require(ready - phase['startup'] < notified < ready)
     imports = stream.pop('planned_imports_us', None)
     require(type(imports) is list and len(imports) == 2)
     exact(stream.pop('signed_handoffs', None), 2)
@@ -485,6 +491,10 @@ def provider_quality(row, verdict):
             and 3 <= generation <= 17 and 1 <= lead <= 60 and offline >= 3
             and recovery >= 0 and elapsed == 60+offline+recovery
             and following >= 60 and elapsed+following < 900)
+    lags = timing.get('active_read_lag_seconds')
+    require(type(lags) is list and len(lags) == 3 and integers(lags)
+            and all(0 <= lag < 60 for lag in lags) and lags[0] <= 60-lead
+            and elapsed + following + lags[2] < 900)
     guard = dict(checkpoint_tenants=2, stale_exit=3, missing_peer_exit=3, reviewer_exit=3,
                  matched_deadline=True, continuity=dict(harbor='reviewer_signed', summit='unchanged'))
     replay = dict(rejected=['different_enrollment','swapped_keys','wrong_digest','swapped_status'],
@@ -510,7 +520,8 @@ def provider_quality(row, verdict):
                        late_seconds=elapsed-60, generation=generation, same_report=True,
                        before_due_seconds=lead, offline_past_due_seconds=offline,
                        recovery_seconds=recovery, following_seconds=following, verified_stopped_checkpoints=2,
-                       case_history=lineage, same_open_case=True, manual_run=False, new_observations=0, matched_status_reads=4))
+                       case_history=lineage, same_open_case=True, manual_run=False, new_observations=0,
+                       matched_status_reads=4, active_read_lag_seconds=lags))
     outcomes = dict.fromkeys(('pass','fail','unknown','deferred'), 0)
     outcomes['unknown'] = missing
     outcomes[verdict] += reported

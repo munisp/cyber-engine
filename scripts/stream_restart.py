@@ -116,8 +116,13 @@ def prepared(lab, started, origin, role='standby'):
     """Refuse a late import before stopping the current process."""
     proc = lab.jobs[role]
     require(proc.poll() is None and select.select([proc.stdout], [], [], 0)[0])
-    with proc.stdout:
-        ready, challenge = proc.stdout.readline(128).decode().split()
+    # One short atomic write. Do not block on an unterminated line or let
+    # buffered reads consume bytes belonging to the listener notification.
+    frame = os.read(proc.stdout.fileno(), 128)
+    if role != 'standby':
+        proc.stdout.close()
+    require(re.fullmatch(rb'[0-9]{1,20} [0-9a-f]{64}\n', frame))
+    ready, challenge = frame.decode().split()
     ready = int(ready)
     require(origin <= started < ready <= time.monotonic_ns() and hex_string(challenge))
     return challenge, [(n-origin)//1000 for n in (started, ready)]
@@ -163,14 +168,16 @@ def dispatch(lab, proofs, signer, challenge, count, boundaries, role):
     confirm(boundaries)
     proc = lab.jobs[role]
     require(proc.poll() is None)
+    if role == 'standby':
+        require(not select.select([proc.stdout], [], [], 0)[0])
     with proc.stdin:
         proc.stdin.write(canonical([folder.name, pin, public]).encode())
-    return endpoint, confirm
+    return endpoint, confirm, pin
 
 
 def reject(lab, proofs, signer, challenge, boundaries, role):
     require(role in REFUSALS)
-    _, confirm = dispatch(lab, proofs, signer, challenge, 133, boundaries, role)
+    _, confirm, _ = dispatch(lab, proofs, signer, challenge, 133, boundaries, role)
     code = lab.jobs[role].wait(timeout=45)
     del lab.jobs[role]
     # Protocol errors and unrelated audit failures are not evidence.
@@ -181,15 +188,49 @@ def reject(lab, proofs, signer, challenge, boundaries, role):
     return code, reason
 
 
+def listener_frame(pin, pid):
+    # The signed packet already binds the challenge, endpoint, sender
+    # boundaries and both checkpoint pins. Keep its digest private.
+    require(hex_string(pin) and type(pid) is int and pid > 0)
+    return digest([PURPOSE, 'listening', pin, pid]).encode('ascii')
+
+
+def await_listener(pipe, pin, pid, timeout=90):
+    """Accept exactly one matching notification and EOF within one budget."""
+    expected = listener_frame(pin, pid)
+    end = time.monotonic() + timeout
+    frame = bytearray()
+    with pipe:
+        while True:
+            remaining = end - time.monotonic()
+            require(remaining > 0 and select.select([pipe], [], [], remaining)[0])
+            chunk = os.read(pipe.fileno(), len(expected) + 1 - len(frame))
+            if not chunk:
+                require(frame == expected)
+                return time.monotonic_ns()
+            frame.extend(chunk)
+            require(expected.startswith(frame))
+
+
+def health_count(raw):
+    data = json.loads(raw, object_pairs_hook=unique_keys)
+    require(canonical(data) == canonical(dict(mode='isolated', status='running',
+                                             checkpoint_tenants=len(TENANTS))))
+    return data['checkpoint_tenants']
+
+
 def activate(lab, proofs, signer, challenge, count, boundaries):
-    endpoint, confirm = dispatch(lab, proofs, signer, challenge, count, boundaries, 'standby')
+    endpoint, confirm, pin = dispatch(lab, proofs, signer, challenge, count, boundaries, 'standby')
     os.replace(lab.root/'standby.log', lab.root/'engine.log')
     lab.jobs['engine'] = lab.jobs.pop('standby')
     lab.api = 'https://' + endpoint
-    lab.ready('engine', lambda: lab.client.get(lab.api+'/healthz').is_success)
-    checked = lab.client.get(lab.api+'/healthz').raise_for_status().json()['checkpoint_tenants']
-    require(type(checked) is int and checked == len(TENANTS))
-    return checked, confirm
+    proc = lab.jobs['engine']
+    notified = await_listener(proc.stdout, pin, proc.pid)
+    require(proc.poll() is None)
+    confirm(boundaries)
+    response = lab.client.get(lab.api+'/healthz')
+    require(response.status_code == 200 and proc.poll() is None)
+    return health_count(response.content), confirm, notified
 
 
 def confirm_refusal(role, path, proofs):
@@ -217,7 +258,9 @@ def child(role='standby'):
         from cyberengine import api
         import uvicorn
     challenge = secrets.token_hex(32)
-    print(time.monotonic_ns(), challenge, flush=True)
+    notification = os.dup(sys.stdout.fileno()) if role == 'standby' else None
+    frame = f'{time.monotonic_ns()} {challenge}\n'.encode('ascii')
+    require(os.write(sys.stdout.fileno(), frame) == len(frame))
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     if not select.select([sys.stdin], [], [], 90)[0]:
         raise SystemExit(3)
@@ -237,7 +280,12 @@ def child(role='standby'):
             print(reason + ' confirmed', file=sys.stderr, flush=True)
     except Exception:
         raise SystemExit(3) from None
-    stage.serve(path, body['port'], checkpoints=proofs)
+    def listening():
+        with os.fdopen(notification, 'wb') as pipe:
+            pipe.write(listener_frame(pin, os.getpid()))
+
+    stage.serve(path, body['port'], checkpoints=proofs,
+                on_listening=listening if role == 'standby' else None)
 
 
 if __name__ == '__main__':

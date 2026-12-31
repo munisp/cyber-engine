@@ -1240,6 +1240,15 @@ class PreflightTests(unittest.TestCase):
             for field,bad in [('report_events',31),('scheduler_updates',0),('passes_before_case',3),
                               ('gap_events',False),('reused_reports',-1)]])
 
+    def test_provider_read_lags_must_fit_signed_schedule(self):
+        checks = json.loads(self.data['evidence/providers.json'])['checks']
+        self.assert_evidence_rejected('providers', [
+            (['checks', name, 'cadence', 'active_read_lag_seconds'], ages)
+            for name in ('misp', 'opencti', 'velero', 'wazuh')
+            for ages in (None, [], [1, 2], [0, 0, 0, 0], [0, -1, 0], [0, 0, 60],
+                         [0, False, 0], [0, 1.0, 0],
+                         [61-checks[name]['cadence']['before_due_seconds'], 0, 0])])
+
     def test_provider_review_needs_all_four_status_receipts(self):
         self.assert_evidence_rejected('providers', [
             (['checks', name, 'cadence', 'matched_status_reads'], count)
@@ -1626,7 +1635,7 @@ class PreflightTests(unittest.TestCase):
                 start = max(due, track[-1][1] if track else 0)
                 track.append([start, start+round(samples[t][i]*1_000_000)])
         elapsed = max(120_000_000, *(v[-1][1] for v in tracks.values()))
-        phases = [dict(pinning=1, shutdown=1, signing=1, startup=1, validation=p-4-2*i,
+        phases = [dict(pinning=1, shutdown=1, signing=1, startup=2, validation=p-5-2*i,
                        stale_refusal=i, reviewer_refusal=i) for i,p in enumerate(pauses)]
         stored = {t:[i*600_000 for i in range(200)] for t in samples}
         replays = []
@@ -1641,6 +1650,8 @@ class PreflightTests(unittest.TestCase):
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             delivery_phases=delivery_phases(tracks, {
                 t:[[a+1,b-1] for a,b in track] for t,track in tracks.items()}),
+            listener_notified_us=[end-phase['validation']-1
+                                  for (_,end),phase in zip(barriers,phases,strict=True)],
             planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
             refusal_checks={
                 role:dict(reason=reason,imports_us=[barriers[0][1]+n,barriers[0][1]+n+1])
@@ -1697,6 +1708,18 @@ class PreflightTests(unittest.TestCase):
         calls['summit'].pop()
         with self.assertRaises(RuntimeError):
             delivery_phases(tracks, calls)
+
+    def test_listener_observations_must_fall_inside_each_guarded_start(self):
+        report = json.loads(self.data['evidence/stream.json'])
+        path = ['listener_notified_us']
+        notices = report[path[0]]
+        timing = report['pacing']
+        changes = [(path, []), (path, notices[::-1]), (path, notices[:1]), (path, notices+[0])]
+        for i, phase in enumerate(timing['restart_phases_us']):
+            ready = timing['restart_checks_us'][i][1] - phase['validation']
+            for value in (False, float(notices[i]), ready - phase['startup'], ready, ready+1):
+                changes.append((path+[i], value))
+        self.assert_evidence_rejected('stream', changes)
 
     def test_preparation_belongs_to_the_prior_delivery_window(self):
         report = json.loads(self.data['evidence/stream.json'])

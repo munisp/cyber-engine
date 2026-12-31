@@ -34,6 +34,46 @@ class PlannedStop(unittest.TestCase):
     def confirm(self, pin):
         return handoff.verify(self.folder, pin, self.public, self.body['challenge'], self.config)
 
+    def test_private_listener_requires_complete_single_frame_for_this_child(self):
+        pid = os.getpid()
+        pin = digest('one signed handoff')
+        frame = handoff.listener_frame(pin, pid)
+
+        def receive(payload):
+            read, write = os.pipe()
+            with os.fdopen(write, 'wb') as out:
+                out.write(payload)
+            return handoff.await_listener(os.fdopen(read, 'rb'), pin, pid, timeout=1)
+
+        self.assertGreater(receive(frame), 0)
+        for payload in (b'', frame[:-1], frame+b'x', frame*2,
+                        handoff.listener_frame(pin, pid+1),
+                        handoff.listener_frame(digest('other launch'), pid)):
+            with self.subTest(length=len(payload)), self.assertRaises(ValueError):
+                receive(payload)
+
+    def test_listener_requires_close_even_after_matching_bytes(self):
+        pin, pid = digest('standby'), os.getpid()
+        for data in (b'', handoff.listener_frame(pin, pid)):
+            read, write = os.pipe()
+            with os.fdopen(write, 'wb', buffering=0) as out, os.fdopen(read, 'rb') as pipe:
+                out.write(data)
+                with self.assertRaises(ValueError):
+                    handoff.await_listener(pipe, pin, pid, timeout=0.02)
+                self.assertTrue(pipe.closed)
+
+    def test_listener_does_not_replace_isolated_health_validation(self):
+        status = dict(mode='isolated', status='running', checkpoint_tenants=2)
+        self.assertEqual(handoff.health_count(json.dumps(status).encode()), 2)
+        for changed in (dict(mode='other'), dict(status='stopped'), dict(extra=1),
+                        dict(checkpoint_tenants=2.0), dict(checkpoint_tenants=True),
+                        dict(checkpoint_tenants=1)):
+            with self.subTest(change=changed), self.assertRaises(ValueError):
+                handoff.health_count(canonical(status | changed).encode())
+        with self.assertRaises(ValueError):
+            handoff.health_count(b'{"mode":"isolated","status":"running",'
+                                 b'"checkpoint_tenants":1,"checkpoint_tenants":2}')
+
     def test_private_single_publication_and_review(self):
         pin = handoff.publish(self.folder, self.body, self.key)
         self.assertEqual(self.confirm(pin), self.body)
@@ -178,8 +218,9 @@ class PlannedStop(unittest.TestCase):
                 path.write_text(canonical(config))
                 self.body.update(config=digest(config), challenge=challenge)
                 pin = handoff.publish(self.folder, self.body, self.key)
-                _, error = proc.communicate(canonical([self.folder.name, pin, self.public]).encode(),
+                notice, error = proc.communicate(canonical([self.folder.name, pin, self.public]).encode(),
                                             timeout=20)
+                self.assertEqual(notice, b'')
                 self.assertEqual(proc.returncode, 3)
                 self.assertIn(b'Restart blocked by audit checkpoint.', error)
                 self.assertFalse(list(path.parent.rglob('*.db')))

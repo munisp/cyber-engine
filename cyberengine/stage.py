@@ -82,7 +82,7 @@ def issue(path, t, user, minutes=10, **changes):
     claims.update(changes)
     return jwt.encode(claims, (cfg['_root'] / 'issuer' / 'signing.key').read_bytes(), algorithm='RS256')
 
-def serve(path, port, *, checkpoints=None):
+def serve(path, port, *, checkpoints=None, on_listening=None):
     root = Path(path).resolve().parent
     from .checkpoints import RestartDenied, screen_restart
     try:
@@ -96,8 +96,25 @@ def serve(path, port, *, checkpoints=None):
         print('Restart blocked by audit checkpoint.', file=sys.stderr)
         raise SystemExit(3) from None
     import uvicorn
-    uvicorn.run(app,host='127.0.0.1',port=port,access_log=False,proxy_headers=False,server_header=False,
-        ssl_certfile=str(root/'tls.pem'),ssl_keyfile=str(root/'tls.key'),limit_concurrency=48,timeout_keep_alive=5)
+    options = dict(host='127.0.0.1', port=port, access_log=False, proxy_headers=False,
+                   server_header=False, ssl_certfile=str(root/'tls.pem'), ssl_keyfile=str(root/'tls.key'),
+                   limit_concurrency=48, timeout_keep_alive=5)
+    if on_listening is None:
+        return uvicorn.run(app, **options)
+
+    # Only the prepared staging child has a private notification pipe. Lifespan
+    # startup alone is too early, since binding the configured port can still fail.
+    class GuardedServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            if self.started and not self.should_exit:
+                server, = self.servers
+                listener, = server.sockets
+                if not server.is_serving() or listener.getsockname() != ('127.0.0.1', port):
+                    raise RuntimeError('unexpected staging listener')
+                on_listening()
+
+    GuardedServer(uvicorn.Config(app, **options)).run()
 if __name__=='__main__':
     import argparse
     p = argparse.ArgumentParser()

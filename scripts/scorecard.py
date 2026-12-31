@@ -178,8 +178,10 @@ def main(target):
     A restart retained both audit receipts and invalidated the browser session.</p>
     <h2 id="services">{components} components exercised locally</h2>
     <p>Each provider used one approved asset. The table counts successful permission checks during the local drill.
-    Retries can increase these counts. They do not measure coverage. Each row represents one synthetic observation.</p>
-    <table><thead><tr><th>Provider</th><th>Confirmed grants</th><th>Assessment</th><th>Open cases</th><th>Runs without a report</th><th>Repeat references</th><th>Offline past due (s)</th><th>Recovery (s)</th><th>Next interval (s)</th></tr></thead><tbody>'''
+    Retries can increase these counts. They do not measure coverage. Each row represents one synthetic observation.
+    Read delays measure seconds from each scheduled evaluation to its signed analyst receipt,
+    in order before the stop, after recovery and at the next evaluation.</p>
+    <table><thead><tr><th>Provider</th><th>Confirmed grants</th><th>Assessment</th><th>Open cases</th><th>Runs without a report</th><th>Repeat references</th><th>Offline past due (s)</th><th>Recovery (s)</th><th>Next interval (s)</th><th>Read delays (s)</th></tr></thead><tbody>'''
     for key,name in [('misp','MISP'),('opencti','OpenCTI'),('wazuh','Wazuh Indexer'),('velero','Velero CLI')]:
         row=providers['checks'][key]
         quality=row['chain']['history']['quality']
@@ -188,7 +190,8 @@ def main(target):
                      f"<td>{quality['reasons']['missing']}</td><td>{quality['repeat_references']}</td>"
                      f"<td>{row['cadence']['offline_past_due_seconds']}</td>"
                      f"<td>{row['cadence']['recovery_seconds']}</td>"
-                     f"<td>{row['cadence']['following_seconds']}</td></tr>")
+                     f"<td>{row['cadence']['following_seconds']}</td>"
+                     f"<td>{', '.join(map(str, row['cadence']['active_read_lag_seconds']))}</td></tr>")
     html_out += f'''</tbody></table>
     <p>The local API stayed offline across a scheduled deadline. Two signed checkpoints showed the same audit head. Recovery time starts at the second checkpoint. The next review was due 60 seconds after recovery. Missing counts show runs before the first report arrived. Repeat references use the original observation time and add no independent evidence. Each case remained open for review.</p>
     <p>After withdrawal, a fresh process matched three scheduled evaluations and four analyst status receipts per provider against a quarantined ledger. It rejected a replacement enrollment, exchanged keys, an incorrect archive digest and a newly signed archive with the last two receipts exchanged. One operator controlled the keys. The copies stayed offline.</p>
@@ -384,6 +387,18 @@ Import durations can overlap. Successful starts still verify both complete ledge
             value = f"{phase[name]/1000:.2f}" if phase[name] else 'N/A'
             html_out += f"<td>{value}</td>"
         html_out += f"<td>{sum(phase.values())/1000:.2f}</td></tr>"
+    html_out += "</tbody></table>"
+    html_out += """<h3>Guarded startup breakdown (ms)</h3>
+<p>Startup includes the private listener notification and the subsequent handoff and HTTPS checks.
+The notification alone cannot release a sender. Both rows are included in the startup totals above.</p>
+<table><thead><tr><th>After batch</th><th>Through notification</th>
+<th>Notification to HTTPS confirmation</th></tr></thead><tbody>"""
+    pacing = stream['pacing']
+    for batch, notified, phase, (_, end) in zip((66,133), stream['listener_notified_us'],
+            pacing['restart_phases_us'], pacing['restart_checks_us'], strict=True):
+        after = end - phase['validation'] - notified
+        html_out += (f"<tr><td>{batch}</td><td>{(phase['startup']-after)/1000:.2f}</td>"
+                     f"<td>{after/1000:.2f}</td></tr>")
     html_out += "</tbody></table>"
     html_out += """<h3>Live checks before delivery resumes</h3>
 <p>The supervisor checked one tenant at a time. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. For each tenant, the supervisor also verified the signed batches due but unsent through the final decision. A new slot during review required checking both queues again. These checks did not issue delivery receipts. Times below are part of validation.</p>

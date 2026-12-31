@@ -1152,6 +1152,7 @@ def exercise(lab, archive):
     replays = []
     supervisor = Ed25519PrivateKey.generate()
     preparations = []
+    notifications = []
     trials = {}
     imports = {}
     refusals = {}
@@ -1275,8 +1276,9 @@ def exercise(lab, archive):
 
                 def activate():
                     nonlocal confirm
-                    checked, confirm = stream_restart.activate(
+                    checked, confirm, notified = stream_restart.activate(
                         lab, previous, supervisor, challenge, n, boundary)
+                    notifications.append((notified-origin)//1000)
                     return checked
 
                 confirm = None
@@ -1284,6 +1286,7 @@ def exercise(lab, archive):
                     pool, boundary, n, lambda t: reopen(t, config=config), activate, validate, clock,
                     review=review,
                     confirm=authorize)
+                require(launch < notifications[-1] < ready, 'invalid listener timing')
                 handoffs += 1
                 replays.append(replay)
                 guarded.append(dict(matched_prefix=matches, shutdown=shutdown, checkpoint_tenants=checked, stale_exit=stale_exit,
@@ -1344,7 +1347,7 @@ def exercise(lab, archive):
                      original_captures={t:len(times) for t,times in captures.items()}),
         delivery_phases=delivery_phases(timings, calls),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
-        refusal_checks=refusals, planned_imports_us=preparations,
+        refusal_checks=refusals, planned_imports_us=preparations, listener_notified_us=notifications,
         signed_handoffs=handoffs, release_checks=release_checks,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,
