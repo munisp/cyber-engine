@@ -2,6 +2,14 @@
 
 The assessment worker runs inside the isolated Cyber Engine service. It evaluates approved event records and existing reports. It has no network-target field, discovery plugin, device login, shell command, remote change hook or vendor credentials. No tenant is enrolled by default. All bindings in this release reference the two synthetic test organizations. Do not use customer data in the public examples.
 
+## Case evidence across recurring evaluations
+
+An unchanged assessment can reuse its event only within the same enrollment, for the same control, asset, reason, observation time and report or passive reference. A second failure with a different report stays on the existing open case and gets a separate event. Missing evidence followed by a report of unknown status also gets a new event. Neither status qualifies for closure. Acknowledgment requires the latest evidence. Maintenance preserves the previous pointer while the evaluation is deferred.
+
+The local provider and two-tenant custody drills replay each case from the signed scheduler history. They reconstruct the opening event, subsequent updates and final binding, then compare those records with the quarantined copy. The public counts distinguish report events, missing evidence, repeated references and passes before a case opened. The opening event counts once. Only subsequent changes count as scheduler updates.
+
+For a withdrawn, single-binding exercise with one open case and no human decisions, add `--case-history` to the offline `scripts.restore_delivery` command. This additional check requires the dedicated scheduler history, fresh reports or initial gaps, and complete retained evidence. It rejects other profiles, including previously coalesced adverse reports without separate event witnesses. Preserve those archives for separate review. Never backfill events from the current case pointer. A successful comparison confers no approval.
+
 ## Reconcile maintenance after recovery
 
 An administrator submits a scoped source and expiry in the maintenance body without query parameters. Each successful instruction retains those two fields in the tenant database, keyed by the authenticated API receipt. An earlier expiry replaces a longer window. The signed history, current source state and instruction commit together. Full verification and source operations check every retained instruction against the request and response digest, including after the audit prefix has been cached.

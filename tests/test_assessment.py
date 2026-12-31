@@ -642,6 +642,122 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(len(self.cases()),1)
         self.assertEqual(self.cases('summit'),[])
 
+    def case_links(self,plan):
+        from scripts.case_history import open_case_history
+        with txn(self.cfg,'harbor',False) as db:
+            db.execute('PRAGMA query_only=ON')
+            verify(db,self.cfg,'harbor')
+            return open_case_history(db,('harbor',plan,'access-policy','app'))
+
+    def test_unknown_report_replaces_missing_proof_without_granting_a_pass(self):
+        plan=self.enroll()
+        gap,=self.run_due(plan)
+        self.assertEqual(self.run_due(plan),[gap])
+        self.report(plan,'unknown',now()-1)
+        reported,=self.run_due(plan)
+        self.assertEqual((reported['result'],reported['reason']),('unknown','reported'))
+        self.assertEqual(gap['incident'],reported['incident'])
+        self.assertNotEqual(gap['evidence'],reported['evidence'])
+        self.request('analyst','decision',dict(case=gap['incident'],action='ack',
+                     evidence=gap['evidence'],basis='telemetry'),409)
+        self.assertEqual(self.run_due(plan),[reported])
+        self.act(plan,'revoke')
+        self.assertEqual(self.case_links(plan),dict(report_events=1,gap_events=1,reused_reports=1,
+                         passes_before_case=0,scheduler_updates=1))
+
+    def test_each_adverse_proof_survives_reopen_and_event_retirement(self):
+        plan=self.enroll()
+        start=now()-8
+        items=[]
+        for n,state in enumerate(('fail','fail','unknown','unknown','pass')):
+            self.report(plan,state,start+n)
+            self.act(plan,'run')
+            item,=cycle(create(self.path).state.cfg,'harbor')
+            items.append(item)
+            self.assertEqual(self.run_due(plan),[item])
+        self.assertEqual(len({i['evidence'] for i in items}),5)
+        self.assertEqual(len({i['incident'] for i in items}),1)
+        self.act(plan,'revoke')
+        with patch('cyberengine.api.retention_cutoff',return_value=now()+1):
+            self.assertEqual(self.request('custodian','expire',dict(enabled=True))['pruned'],0)
+        self.assertEqual(self.case_links(plan),dict(report_events=5,gap_events=0,reused_reports=5,
+                         passes_before_case=0,scheduler_updates=4))
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertLessEqual(db.execute('SELECT count(*) FROM notice').fetchone()[0],1)
+            self.assertEqual(db.execute('SELECT count(*) FROM event').fetchone()[0],5)
+
+    def test_passive_staleness_replaces_missing_evidence_once(self):
+        from scripts.passive_review import replay
+        plan=self.enroll([('network-reporting','app')])
+        gap,=self.run_due(plan)
+        self.emit(base.ev('flow_ok','old',at=now()-601,peer='db'))
+        stale,=self.run_due(plan)
+        self.assertEqual((gap['reason'],stale['reason']),('missing','stale'))
+        self.assertEqual(stale['incident'],gap['incident'])
+        self.assertNotEqual(stale['evidence'],gap['evidence'])
+        self.assertNotIn('signal_ref',stale)
+        self.assertEqual(self.run_due(plan),[stale])
+        self.act(plan,'revoke')
+        history=replay(self.cfg,('harbor',plan,'network-reporting','app'),self.passive_head())
+        self.assertEqual((history['unknown'],history['confirmed']),(3,0))
+
+    def test_new_enrollment_cannot_inherit_missing_evidence(self):
+        first=self.enroll()
+        gap,=self.run_due(first)
+        self.act(first,'revoke')
+        second=self.enroll()
+        newer,=self.run_due(second)
+        self.assertEqual(newer['incident'],gap['incident'])
+        self.assertNotEqual(newer['evidence'],gap['evidence'])
+        self.assertEqual(self.run_due(second),[newer])
+
+    def test_pass_before_case_and_repeated_reads_are_not_new_attachments(self):
+        plan=self.enroll()
+        at=now()-5
+        for i,state in enumerate(('pass','fail','pass')):
+            self.report(plan,state,at+i)
+            latest=self.run_due(plan)
+            self.assertEqual(self.run_due(plan),latest)
+        with self.assertRaises(ValueError):
+            self.case_links(plan)
+        self.act(plan,'revoke')
+        self.assertEqual(self.case_links(plan),dict(report_events=2,gap_events=0,reused_reports=3,
+                         passes_before_case=1,scheduler_updates=1))
+
+    def test_independent_case_replay_rejects_signed_wrong_evidence(self):
+        from cyberengine import assessment
+        plan=self.enroll()
+        first,=self.run_due(plan)
+        self.report(plan,'unknown')
+        original=assessment.record
+        def wrong(*args):
+            result=original(*args)
+            return result | dict(evidence=first['evidence'])
+        with patch.object(assessment,'record',wrong):
+            self.run_due(plan)
+        self.act(plan,'revoke')
+        with self.assertRaisesRegex(ValueError,'scheduled case history'):
+            self.case_links(plan)
+
+    def test_signed_projection_cannot_substitute_for_the_scheduler_attachment(self):
+        from cyberengine.store import record_case_state
+        plan=self.enroll()
+        self.run_due(plan)
+        self.report(plan,'fail')
+        self.run_due(plan)
+        self.act(plan,'revoke')
+        self.assertEqual(self.case_links(plan)['scheduler_updates'],1)
+        for sql in ("UPDATE review SET at=at+1","UPDATE review SET actor='harbor-owner'",
+                    "DELETE FROM review","UPDATE control_case SET verdict='pass'",
+                    "UPDATE control_case SET last_evidence='changed'"):
+            with self.subTest(sql=sql), self.assertRaisesRegex(ValueError,'scheduled case history'):
+                from scripts.case_history import open_case_history
+                with txn(self.cfg,'harbor') as db:
+                    self.assertEqual(db.execute(sql).rowcount,1)
+                    record_case_state(db,self.cfg,'harbor','scheduler')
+                    verify(db,self.cfg,'harbor')
+                    open_case_history(db,('harbor',plan,'access-policy','app'))
+
     def test_failure_then_gap_then_correction(self):
         plan=self.enroll()
         at=now()

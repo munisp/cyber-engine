@@ -526,6 +526,8 @@ class GrantReview(unittest.TestCase):
             late_seconds=5, generation=3, same_report=True, same_open_case=True,
             before_due_seconds=55, offline_past_due_seconds=3, recovery_seconds=2,
             following_seconds=61, verified_stopped_checkpoints=2,
+            case_history=dict(report_events=1,gap_events=0,reused_reports=2,
+                              passes_before_case=0,scheduler_updates=0),
             manual_run=False, new_observations=0, matched_status_reads=4))
 
     def test_elapsed_time_alone_cannot_prove_automatic_execution(self):

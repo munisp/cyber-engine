@@ -1037,7 +1037,7 @@ class PreflightTests(unittest.TestCase):
             (['recovery','policy_matches'],False),(['recovery','receipt'],1),
             (['local_integrations'],['production']),(['policy'],'customer approved'),
             (['environment'],'external'),(['synthetic_profiles'],[]),(['paired_rules'],4.0),
-            (['metrics','event_bytes'],0),(['metrics','p95_seconds'],-1),
+            (['metrics','events'],57),(['metrics','event_bytes'],0),(['metrics','p95_seconds'],-1),
             (['metrics','by_state','closed'],2),(['metrics','pending'],1),
             (['production_accepted'],True)])
 
@@ -1200,6 +1200,20 @@ class PreflightTests(unittest.TestCase):
                 self.seal()
                 with self.assertRaises(ValueError):
                     inspect(self.data)
+
+    def test_resealed_provider_evidence_requires_independent_case_replay(self):
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'cadence','case_history',field],bad)
+            for name in ('misp','opencti','velero','wazuh')
+            for field,bad in [('report_events',True),('report_events',0),('gap_events',2),
+                              ('passes_before_case',1),('scheduler_updates',-1),('reused_reports',0)]])
+
+    def test_restored_cases_must_match_both_live_tenant_histories(self):
+        self.assert_evidence_rejected('custody',[
+            (['tenants',name]+suffix+['case_history',field],bad)
+            for name in ('harbor','summit') for suffix in ([],['paired_restore'])
+            for field,bad in [('report_events',31),('scheduler_updates',0),('passes_before_case',3),
+                              ('gap_events',False),('reused_reports',-1)]])
 
     def test_provider_review_needs_all_four_status_receipts(self):
         self.assert_evidence_rejected('providers', [

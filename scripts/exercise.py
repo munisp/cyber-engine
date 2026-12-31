@@ -277,7 +277,9 @@ def run(root):
         first_status, initial = await_result(lambda x: all(x[k].get('report_ref') for k in observations))
         require(first_status['generation']>early['generation'] and all(
             initial[k]['incident']==partial[k]['incident'] and initial[k]['report_ref']
-            and (initial[k]['evidence']!=partial[k]['evidence'])==(initial[k]['result']!='unknown')
+            and initial[k]['reason']==('stale' if k=='backup-current' else 'reported')
+            and type(initial[k]['observed_at']) is int and initial[k]['observed_at']<=collected
+            and initial[k]['evidence'] and initial[k]['evidence']!=partial[k]['evidence']
             for k in pending), 'missing gap or wrong transition')
         arrivals = {k:initial[k]['result'] for k in pending}
         for key,outcome in [('restore-report','fail'),('indicator-lifetime','pass'),
@@ -419,10 +421,12 @@ def run(root):
         positions={t:metric_evidence.position(cfg,t) for t in metric_evidence.TENANTS}
         analyst={t:token('analyst',t) for t in positions}
 
+        # Each late report adds its own event, including the four unknowns.
+        expected_events = 19 + 18 + 1 + 2 + len(pending) + 3
         def call(i):
             t = 'summit' if i % 2 else 'harbor'
             answer,sample=metric_evidence.measure(client,base,t,analyst[t])
-            require(answer['events']==(1 if t=='summit' else 57),f"unexpected {t} event count {answer['events']}")
+            require(answer['events']==(1 if t=='summit' else expected_events),f"unexpected {t} event count {answer['events']}")
             return sample
         with ThreadPoolExecutor(8) as pool:
             read_samples=list(pool.map(call,range(80)))

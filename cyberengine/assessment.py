@@ -215,15 +215,18 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
         item.update(incident=previous[1],evidence=previous[3])
     if verdict == 'deferred' or (not live and verdict=='pass'):
         return item
-    if live and previous[0]==verdict and previous[4]<=priority:
-        if verdict!='pass':
-            return item
+    same_level = live and previous[0]==verdict and previous[4]<=priority
+    if same_level:
         prior=db.execute('''SELECT e.body FROM assessment a JOIN event e ON a.id=json_extract(e.body,?)
                             WHERE a.plan=? AND e.uid=?''',('$.run',plan['id'],previous[3])).fetchone()
-        # Reuse a review only for exactly the same proof in this enrollment.
-        field = 'signal_ref' if rule['profile']=='heartbeat' else 'report_ref'
-        if prior and json.loads(prior[0]).get(field)==item[field]:
-            return item
+        # A repeated verdict can represent a new report, a gap becoming
+        # observed, or a new enrollment. Reuse only unchanged evidence.
+        if prior:
+            proof=json.loads(prior[0])
+            fields = ('asset','control','reason','observed_at','report_ref','signal_ref')
+            if canonical({k:proof[k] for k in fields if k in proof}) == canonical(
+                    {k:item[k] for k in fields if k in item}):
+                return item
     kind = {'unknown':'assessment_gap','fail':'assessment_failed','pass':'assessment_passed'}[verdict]
     uid = digest([t,run_id,control,asset,verdict,observed])
     event = Event(schema_version='1.0', uid=uid, at=at, asset=asset, kind=kind).model_dump()
@@ -248,7 +251,7 @@ def record(db, cfg, t, plan, run_id, asset, control, at):
             db.execute("""UPDATE incident SET p=min(p,?), due=min(due,?), updated=?,
                 state=CASE WHEN state='verified' THEN 'acknowledged' ELSE state END, verifier=NULL
                 WHERE id=?""", (priority,at+(900 if priority==1 else 86400),at,case))
-            if priority==1:
+            if priority==1 and not same_level:
                 from .engine import notice
                 notice(db,cfg['tenants'][t],case,['duty'])
     db.execute('INSERT OR REPLACE INTO control_case VALUES(?,?,?,?,?)',

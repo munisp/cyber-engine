@@ -17,6 +17,7 @@ from cyberengine.stage import issue,write_private
 from cyberengine.store import canonical,digest,load,now,snapshot,txn,verify
 from scripts import queue_custody as custody
 from scripts.lab import Lab,require,wait
+from scripts.case_history import open_case_history
 from scripts.receipt_review import reconcile
 from scripts.anchor import seal
 from scripts.publish_report import publish
@@ -358,7 +359,7 @@ def restore_stopped(lab, feeds, stats):
             ('current','current',current_pin,root/'archive',archive_pin)]:
             result=subprocess.run([sys.executable,'-m','scripts.restore_delivery',root/'settings',
                  *feed.binding,root/'producer',root/'custodian',archive,root/'auditor',root/'receipt',
-                 root/image,'--expected',expected,'--audit-expected',audit_pin,'--image-sha256',image_pin],
+                 root/image,'--case-history','--expected',expected,'--audit-expected',audit_pin,'--image-sha256',image_pin],
                  capture_output=True,env=lab.env,timeout=40)
             if label!='current':
                 require(result.returncode==2 and not result.stdout and
@@ -369,7 +370,7 @@ def restore_stopped(lab, feeds, stats):
                 restored=json.loads(result.stdout)
                 original=stats[feed.tenant]
                 require(restored==dict(**original['offline_review']['archive_match'],
-                        history=original['history'],revoked=True,promoted=False,
+                        history=original['history'],case_history=original['case_history'],revoked=True,promoted=False,
                         pending_operations=0,customer_acceptance='pending'),'inconsistent recovered history')
                 original['paired_restore']=dict(rejected=rejected,**restored)
 
@@ -476,6 +477,10 @@ def exercise(lab):
         audit_key=Ed25519PrivateKey.generate()
         receipt=seal(cfg,feed.tenant,audit_key)
         history=checked_history(cfg,feed.binding,receipt,audit_key.public_key(),digest(receipt),quality=True)
+        with txn(cfg,feed.tenant,False) as db:
+            db.execute('PRAGMA query_only=ON')
+            require(verify(db,cfg,feed.tenant)==receipt['body']['head'],'changed case checkpoint')
+            linkage=open_case_history(db,feed.binding)
         quality=history.pop('quality')
         require(quality['outcomes']['fail']==feed.drain['failures'] and
                 quality['outcomes']['unknown']==feed.drain['unknowns']+quality['reasons']['missing'] and
@@ -488,7 +493,7 @@ def exercise(lab):
             interruption=feed.recovery,assessments=feed.drain,publication=feed.publication,
             offline_review=review_after_withdrawal(cfg,feed,feeds[1-i],archive),
             verified_receipts=len(records),stale_rejected=True,cross_tenant_rejected=True,
-            revoked_before_read=True,post_revocation_review='metadata only')
+            case_history=linkage,revoked_before_read=True,post_revocation_review='metadata only')
     lab.stop('engine')
     restore_stopped(lab,feeds,stats)
     return dict(scope='isolated synthetic HTTPS',api_restarts=1,guarded_resume=restart,tenants=stats,journal_damage=incident,production='held',

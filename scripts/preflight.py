@@ -442,17 +442,20 @@ def provider_quality(row, verdict):
                                   same_terminal_head=True,journal_required=False,independent_custody=False,
                                   rejected=['missing_grants','swapped_status','grant_as_delivery','resigned_order']),
                   release='held', customer_acceptance='pending')
-    exact(timing, dict(offline_replay=replay, guard=guard, shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=elapsed,
-                       late_seconds=elapsed-60, generation=generation, same_report=True,
-                       before_due_seconds=lead, offline_past_due_seconds=offline,
-                       recovery_seconds=recovery, following_seconds=following, verified_stopped_checkpoints=2,
-                       same_open_case=True, manual_run=False, new_observations=0, matched_status_reads=4))
     require(type(row.get('chain')) is dict and type(row['chain'].get('history')) is dict)
     quality = row['chain']['history'].get('quality')
     require(type(quality) is dict and type(quality.get('reasons')) is dict)
     missing = quality['reasons'].get('missing')
     require(type(missing) is int and int(verdict=='pass') <= missing <= generation-3)
     reported = generation-missing
+    gaps = int(missing > 0)
+    lineage = dict(report_events=1,gap_events=gaps,reused_reports=reported-1,
+                   passes_before_case=0,scheduler_updates=gaps)
+    exact(timing, dict(offline_replay=replay, guard=guard, shutdown='lifespan_complete', interval_seconds=60, elapsed_seconds=elapsed,
+                       late_seconds=elapsed-60, generation=generation, same_report=True,
+                       before_due_seconds=lead, offline_past_due_seconds=offline,
+                       recovery_seconds=recovery, following_seconds=following, verified_stopped_checkpoints=2,
+                       case_history=lineage, same_open_case=True, manual_run=False, new_observations=0, matched_status_reads=4))
     outcomes = dict.fromkeys(('pass','fail','unknown','deferred'), 0)
     outcomes['unknown'] = missing
     outcomes[verdict] += reported
@@ -697,6 +700,16 @@ def check_custody(report):
             outcomes={'pass':linked+repeats-31,'fail':21,'unknown':10+missing,'deferred':0},
             reasons=dict(reported=linked+repeats,missing=missing,stale=0,maintenance=0),
             last_evaluation=dict(reason='reported',result='pass'))
+        # Before the first failure, only packets 1 and 2 could pass without
+        # an open case. Every later distinct report requires its own event.
+        lineage=measured.get('case_history')
+        require(type(lineage) is dict)
+        prior=lineage.get('passes_before_case')
+        gaps=int(missing>0)
+        require(type(prior) is int and 0<=prior<=min(2,linked-32) and not (gaps and prior))
+        row['case_history']=dict(report_events=linked-prior,gap_events=gaps,
+            reused_reports=repeats,passes_before_case=prior,scheduler_updates=linked-prior+gaps-1)
+        row['paired_restore']=dict(row['paired_restore'],case_history=row['case_history'])
         sample = measured['assessments']
         consumed, pending = sample.get('restart_consumed'), sample.get('restart_pending')
         require(type(consumed) is int and type(pending) is int and
@@ -942,9 +955,10 @@ def inspect(files):
         value=metrics.pop(key)
         require(type(value) is int and value>=int(key=='event_bytes'))
     # 19 source events, 18 initial report gaps, one failed policy, two silent
-    # sources, 14 changed verdicts and three policy updates. Eight report
+    # sources, 18 late reports and three policy updates. The four unknown
+    # reports have their own evidence alongside the initial gaps. Eight report
     # passes now retain their open cases from the initial gap.
-    exact(metrics,dict(events=57,by_state=dict(acknowledged=1,closed=1,open=40),
+    exact(metrics,dict(events=61,by_state=dict(acknowledged=1,closed=1,open=40),
                        p1_ack_missed=0,pending=0))
     exact(loop['release_review'],dict(examined_locally=len(GATES),production_accepted=0,
             stale_replay=409,other_tenant='unreviewed',release='held'))

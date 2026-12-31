@@ -7,6 +7,7 @@ import time
 from cyberengine import checkpoints
 from cyberengine.store import canonical, digest, load, now, txn, verify
 from legacy.defense import unique_keys
+from scripts.case_history import open_case_history
 from scripts.lab import require, wait
 from scripts.grant_history import PLAN_ACTIONS, owner_withdrawal
 
@@ -224,8 +225,10 @@ def confirm(cfg, head, trial, witness):
             require(not intervened(db, left, right), 'intervening command or new evidence')
         count = match_reads(db, (before, recovered, following), revoked, positions,
                             start['seq'], json.loads(plan['targets']))
+        binding = ('harbor', before['enrollment'], item['control'], item['asset'])
+        linkage = open_case_history(db, binding)
         elapsed = recovered['last_run'] - before['last_run']
-        return dict(shutdown=stopped, interval_seconds=CADENCE, elapsed_seconds=elapsed,
+        return dict(case_history=linkage, shutdown=stopped, interval_seconds=CADENCE, elapsed_seconds=elapsed,
                     late_seconds=elapsed-CADENCE, generation=following['generation'],
                     before_due_seconds=due-start['at'], offline_past_due_seconds=end['at']-due,
                     recovery_seconds=recovered['last_run']-end['at'],
