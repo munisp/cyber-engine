@@ -257,7 +257,7 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
     if op == 'source-health':
         return health(db, scope)
     if op == 'maintenance':
-        check(x.source in scope['sources'] and stamp <= x.expires <=
+        check(not q and x.source in scope['sources'] and stamp <= x.expires <=
               min(stamp + 3600, scope['access'][who]['until']))
         db.execute('INSERT INTO health VALUES(?,0,0,0,?) ON CONFLICT(source) DO UPDATE SET until=excluded.until',
             (x.source, x.expires))
@@ -363,6 +363,11 @@ def create(path, *, checkpoints=None):
             data = handle(db, cfg, t, who, role, source, token, op, x, params)
             ref = digest([params, x.model_dump() if x else None, data])
             tag = audit(db, cfg, t, who, op, ref)
+            if op == 'maintenance':
+                db.execute('INSERT INTO maintenance_history(tag,source,until) VALUES(?,?,?)',
+                           (tag,x.source,x.expires))
+                saved = db.execute('SELECT source,until FROM maintenance_history WHERE tag=?', (tag,)).fetchone()
+                check(saved and tuple(saved)==(x.source,x.expires),503)
             if op in ('hold','expire'):
                 verify(db,cfg,t)
             # Refuse the entire transaction, including the provisional receipt,

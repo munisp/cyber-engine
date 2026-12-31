@@ -9,6 +9,7 @@ from cyberengine.inbox import Stream,position,apply,topic_generation
 from cyberengine.store import digest
 from scripts.lab import require
 from scripts import standby
+from scripts.quorum import history_route,check_history_route
 from scripts.quorum import initial_descriptions,confirm_prefix,replay_histories,WatermarkHandleLost,WatermarkLeaderChanged,ReaderRetired
 from time import monotonic
 
@@ -169,7 +170,7 @@ class Recovery:
         install(lab.pg)
         self.records={t:dict(start_positions=[],committed=0,redeliveries=0) for t in TENANTS}
 
-    def prefixes(self,expected,*,retirement):
+    def prefixes(self,expected,brokers,leaders,*,retirement):
         """Use each tenant's read-only identity before allowing either publisher."""
         histories={t:tuple(map(digest,expected[t])) for t in TENANTS}
         require(not retirement or all(len(v)==24 for v in histories.values()),'retirement phase')
@@ -190,17 +191,25 @@ class Recovery:
                     pending=False
                     record['outcome']='retired'
                     raise ReaderRetired('planned close before final range check')
+            leader=leaders[tenant]
+            live,bootstrap=history_route(brokers,len(manifest),leader)
             client=Consumer(self.readers[tenant]|{'group.id':'inbox-'+tenant,
+                'bootstrap.servers':bootstrap,
                 'enable.auto.commit':False,'enable.auto.offset.store':False,
                 'auto.offset.reset':'error','allow.auto.create.topics':False})
             try:
                 part=TopicPartition(stream.topic,0,0)
-                if manifest:
-                    client.assign([part])
                 def remaining():
                     left=deadline-monotonic()
                     require(left>0,'publisher history deadline')
                     return min(left,15)
+                # Resolve only this tenant's topic before assignment or an
+                # uncached range read. Charge setup to the original deadline.
+                def route():
+                    return client.list_topics(topic=stream.topic,timeout=remaining())
+                check_history_route(route,self.cluster,brokers,stream.topic,live,leader)
+                if manifest:
+                    client.assign([part])
                 def bounds():
                     return read_bounds(client,part,remaining(),len(manifest),record)
                 count=confirm_prefix(stream,manifest,self.keys[tenant],bounds,

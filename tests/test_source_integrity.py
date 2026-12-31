@@ -30,6 +30,76 @@ class SourceIntegrity(TestCase):
         self.request('admin','maintenance',dict(source='inventory',expires=end))
         return end
 
+    def test_superseded_windows_checked_even_with_warm_source_prefix(self):
+        from cyberengine.store import verify_sources
+        end=self.seed()
+        self.request('admin','maintenance',dict(source='inventory',expires=end+30))
+        self.sample()
+        first=" WHERE tag=(SELECT tag FROM audit WHERE verb='maintenance' ORDER BY seq LIMIT 1)"
+        for change in ("UPDATE maintenance_history SET source='gateway'"+first,
+                       "UPDATE maintenance_history SET until=until+1"+first,
+                       "DELETE FROM maintenance_history"+first,
+                       "UPDATE maintenance_history SET tag='wrong'"+first,
+                       "INSERT INTO maintenance_history VALUES('extra','inventory',1)"):
+            for check in (verify,verify_sources):
+                with self.subTest(change=change,check=check),self.assertRaisesRegex(ValueError,'maintenance'):
+                    with txn(self.cfg,'harbor') as db:
+                        self.assertEqual(db.execute(change).rowcount,1)
+                        check(db,self.cfg,'harbor')
+        self.assertEqual(self.sample()['until'],end+30)
+
+    def test_signed_health_projection_cannot_change_the_authorized_window(self):
+        from cyberengine.store import record_sources, verify_sources
+        self.seed()
+        for check in (verify,verify_sources):
+            with self.subTest(check=check),self.assertRaisesRegex(ValueError,'maintenance history'):
+                with txn(self.cfg,'harbor') as db:
+                    db.execute('UPDATE health SET until=until+1')
+                    record_sources(db,self.cfg,'harbor','harbor-inventory')
+                    check(db,self.cfg,'harbor')
+
+    def test_quarantined_recovery_preserves_superseded_receipts(self):
+        from contextlib import closing
+        import sqlite3
+        from cyberengine.store import recover
+        end=self.seed()
+        self.request('admin','maintenance',dict(source='inventory',expires=end-30))
+        with tempfile.TemporaryDirectory() as tmp:
+            image=Path(tmp)/'image'
+            target=Path(tmp)/'copy'
+            head=snapshot(self.cfg,'harbor',image)
+            self.request('admin','maintenance',dict(source='inventory',expires=end+10))
+            recover(self.cfg,'harbor',image,head,target)
+            with closing(sqlite3.connect((target/'recovered.db').as_uri()+'?mode=ro',uri=True)) as db:
+                self.assertEqual(verify(db,self.cfg,'harbor'),head)
+                self.assertEqual(db.execute('''SELECT m.until FROM maintenance_history m
+                    JOIN audit a ON a.tag=m.tag ORDER BY a.seq''').fetchall(),[(end,),(end-30,)])
+        self.assertEqual(self.sample()['until'],end+10)
+
+    def test_cannot_replace_missing_history_with_a_new_authorization(self):
+        self.seed()
+        with txn(self.cfg,'harbor') as db:
+            db.execute('DELETE FROM maintenance_history')
+        self.request('admin','maintenance',dict(source='inventory',expires=now()+300),503)
+        self.request('analyst','source-health',code=503)
+        self.request('inventory','events',dict(events=[]),503)
+        self.request('analyst','source-health',t='summit')
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM maintenance_history').fetchone()[0],0)
+            self.assertEqual(db.execute("SELECT count(*) FROM audit WHERE verb='maintenance'").fetchone()[0],1)
+
+    def test_maintenance_journal_and_health_commit_together(self):
+        with txn(self.cfg,'harbor') as db:
+            head=verify(db,self.cfg,'harbor')
+            db.execute("""CREATE TRIGGER unavailable BEFORE INSERT ON maintenance_history
+                          BEGIN SELECT RAISE(IGNORE); END""")
+        body=dict(source='inventory',expires=now()+300)
+        self.request('admin','maintenance?asset=app',body,422)
+        self.request('admin','maintenance',body,503)
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(verify(db,self.cfg,'harbor'),head)
+            self.assertIsNone(db.execute('SELECT 1 FROM health').fetchone())
+
     def test_each_health_field_and_missing_or_added_row_rejected(self):
         self.seed()
         mutations = ['UPDATE health SET '+field+'='+field+'+1'

@@ -2,6 +2,14 @@
 
 The assessment worker runs inside the isolated Cyber Engine service. It evaluates approved event records and existing reports. It has no network-target field, discovery plugin, device login, shell command, remote change hook or vendor credentials. No tenant is enrolled by default. All bindings in this release reference the two synthetic test organizations. Do not use customer data in the public examples.
 
+## Reconcile maintenance after recovery
+
+An administrator submits a scoped source and expiry in the maintenance body without query parameters. Each successful instruction retains those two fields in the tenant database, keyed by the authenticated API receipt. An earlier expiry replaces a longer window. The signed history, current source state and instruction commit together. Full verification and source operations check every retained instruction against the request and response digest, including after the audit prefix has been cached.
+
+Reviewers replay instructions for the selected source in ledger order. At each scheduled evaluation, the most recent preceding instruction must expire strictly after the evaluation time for a deferral to count. A later instruction cannot justify a prior deferral. Deferred evidence stays queued. The report reviewer also checks the exact aggregate summary on every reference, including stale observations. A stale result remains unknown. Passive receipts cannot carry report summaries.
+
+Preserve older archives separately. Disposable databases with earlier maintenance receipts but no corresponding history cannot prove which source was deferred. Verification stops there. Do not infer those instructions from the latest health row, re-sign old records or grant credit. Use fresh isolated fixtures for a new exercise. Keep the original pinned head for independent review.
+
 ## Exercise the complete path
 
 Run `make verify` using the environment described in the README. The HTTPS exercise enrolls one tenant, verifies detached signatures on all nineteen synthetic reports, including eight extract formats, and checks four telemetry streams. Only the access policy arrives before the first scheduled evaluation. The other 18 bindings for signed reports must each open a distinct missing-evidence case. The lab waits for those cases before uploading the remaining reports. It checks the original case IDs, report references and evidence transitions. The eight late passes still require human review. The lab then submits an unknown result followed by a pass, and checks that the gap has its own assessment. After a reviewer verifies the pass, a replacement pass must block closure and require fresh review. The exercise then revokes the plan. It checks the other tenant remains disabled. Both listeners stop when the test ends. The controlled exercise is repeatable with `python3 -m scripts.exercise`.

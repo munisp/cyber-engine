@@ -27,6 +27,14 @@ the drill. After initialization even an unknown topic stops delivery.
 
 PostgreSQL timing starts before the primary stop and includes promotion, all verification reads, replay and new writes. Kafka timing starts before leader termination and ends after the supervisor checks every degraded write acknowledgement. Catch-up is verified separately. Both use a monotonic clock on one machine. These results do not set service objectives.
 
+## Recovery reader startup after leader shutdown
+
+A 30 December local run stopped during the first degraded publication check. The reader exhausted its single retry for a lost broker handle during an uncached offset read. The phase stopped before submitting either tenant’s next batch. No recovery time is credited to this attempt.
+
+The first routing check also stopped before degraded publication. A separate local reproduction showed the supervisor had already observed leader 2 and two replicas in sync while the tenant reader still saw leader 1 and all three in sync. During that phase alone, the reader can wait for the exact old topology to converge. It checks at most 20 times, with 100 ms between stale replies. Any other unexpected route stops the phase immediately. The reader cannot assign or accept a range while the old topology persists.
+
+Each fresh prefix reader now starts with the two surviving loopback addresses during leader loss. All three are used initially and after rejoin. Before assigning the partition, the reader asks only for its own topic and checks the cluster, broker addresses, partition leader and in-sync replicas against the supervisor’s phase. This step uses the original deadline. The metadata check gives no delivery credit. Both uncached range reads, record reconciliation, topic identity checks and the single shared retry limit remain in force. A successful rerun cannot establish the cause of an intermittent broker failure.
+
 ## Kafka history before a write
 
 The isolated drill waits for the expected in-sync replicas on both topics. Before each group of writes it checks the original cluster and topic IDs, then uses a fresh read-only consumer for each synthetic tenant. Each consumer uses a fixed partition and explicit offsets with automatic creation, offset storage and commits disabled. The broker range must be exactly zero through the expected end offset, with the end excluded. Two uncached watermark reads bracket a complete read of the retained records. The expected end is zero initially, 12 after leader loss and 24 after rejoin. The checks compare each record with its ordered sender digest, tenant key, signed body, partition and offset.

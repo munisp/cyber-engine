@@ -47,12 +47,18 @@ def replay(cfg,binding,anchor):
             matches=[r for r in results if (r['control'],r['asset'])==(control,asset)]
             require(len(matches)==1 and plan['started']<=at<plan['expires'],'unexpected passive run')
             runs[digest([uid,at,results])]=(generation,at,matches[0])
-        timeline=db.execute("""SELECT actor,verb,ref FROM audit
-            WHERE verb IN ('ingest','assess') ORDER BY seq""")
+        timeline=db.execute("""SELECT a.actor,a.verb,a.ref,m.until FROM audit a
+            LEFT JOIN maintenance_history m ON m.tag=a.tag
+            WHERE a.verb IN ('ingest','assess') OR (a.verb='maintenance' AND m.source=?)
+            ORDER BY a.seq""",(source,))
         seconds=[]
         groups={}
         count=confirmed=unknown=deferred=ties=0
-        for actor,verb,ref in timeline:
+        until=0
+        for actor,verb,ref,end in timeline:
+            if verb=='maintenance':
+                until=end
+                continue
             if verb=='ingest':
                 if actor not in actors:
                     continue
@@ -69,6 +75,8 @@ def replay(cfg,binding,anchor):
             number,at,item=runs.pop(ref)
             count+=1
             require(number==count and actor=='scheduler','passive run sequence')
+            require('report_ref' not in item and 'summary' not in item
+                    and (item['result']=='deferred')==(at<until),'unexpected passive evidence or window')
             if item['result']=='deferred':
                 require(item['reason']=='maintenance' and item['observed_at'] is None
                         and 'signal_ref' not in item,'unexpected deferred evidence')
@@ -76,7 +84,8 @@ def replay(cfg,binding,anchor):
                 continue
             pos=bisect_right(seconds,at)
             observed=seconds[pos-1] if pos else None
-            require(item['observed_at']==observed,'wrong passive event second')
+            require(type(item['observed_at']) is type(observed)
+                    and item['observed_at']==observed,'wrong passive event second')
             if observed is None or at-observed>rule['max_age']:
                 require(item['result']=='unknown' and 'signal_ref' not in item and
                         item['reason']==('missing' if observed is None else 'stale'),'unexpected passive credit')

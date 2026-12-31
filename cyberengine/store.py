@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS review(seq INTEGER PRIMARY KEY,incident TEXT,actor TE
 CREATE TABLE IF NOT EXISTS assurance_history(seq INTEGER PRIMARY KEY,body TEXT NOT NULL,tag TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS gap(task TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,verb TEXT,ref TEXT,prev TEXT,tag TEXT);
+CREATE TABLE IF NOT EXISTS maintenance_history(tag TEXT PRIMARY KEY NOT NULL,source TEXT NOT NULL,until INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS maintenance_receipts ON audit(seq) WHERE verb IN ('maintenance','desk.maintenance');
 CREATE TABLE IF NOT EXISTS revoked(jti TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS release_review(seq INTEGER PRIMARY KEY,body TEXT NOT NULL,tag TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY,v INTEGER);
@@ -289,6 +291,23 @@ def insert_event(db, source, kind, event, received):
 def check_sources(db, ref, seen):
     if source_digest(db)!=ref or (seen and ref is None):
         raise ValueError('source health integrity')
+    # The current projection cannot explain superseded windows. Authenticate
+    # each retained input against its original request and response, including
+    # when the chain prefix was verified on an earlier request.
+    latest = {}
+    matched = 0
+    for verb, receipt, source, until in db.execute('''
+            SELECT a.verb,a.ref,m.source,m.until FROM audit a
+            LEFT JOIN maintenance_history m ON m.tag=a.tag
+            WHERE a.verb IN ('maintenance','desk.maintenance') ORDER BY a.seq'''):
+        if (verb != 'maintenance' or type(source) is not str or type(until) is not int
+                or receipt != digest([{},dict(source=source,expires=until),dict(until=until)])):
+            raise ValueError('maintenance receipt integrity')
+        latest[source] = until
+        matched += 1
+    if (matched != db.execute('SELECT count(*) FROM maintenance_history').fetchone()[0]
+            or latest != dict(db.execute('SELECT source,until FROM health WHERE until!=0'))):
+        raise ValueError('maintenance history integrity')
 
 
 def _audit_blocks(db, upto):

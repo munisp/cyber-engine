@@ -58,6 +58,75 @@ class ScanSuite(unittest.TestCase):
     def status(self, tenant='harbor'):
         return self.request('analyst','assessment-status',t=tenant)
 
+    def test_replay_shortened_windows_across_restart_and_expiry(self):
+        from scripts.passive_review import replay as history
+        report=('access-policy','app')
+        signal=('network-reporting','app')
+        plan=self.enroll([report,signal])
+        self.report(plan,'fail')
+        at=now()
+        self.request('admin','maintenance',dict(source='identity',expires=at+300))
+        self.run_due(plan)
+        self.request('admin','maintenance',dict(source='identity',expires=at+90))
+        self.request('admin','maintenance',dict(source='network',expires=at+180))
+        self.run_due(plan)
+        cfg=create(self.path).state.cfg
+        cycle(cfg,'harbor',lambda:at+90)
+        cycle(cfg,'harbor',lambda:at+180)
+        self.act(plan,'revoke')
+        head=self.passive_head()
+        summary=review(cfg,('harbor',plan,*report),head,quality=True)
+        self.assertEqual(summary['quality']['outcomes'],{'deferred':2,'fail':2,'unknown':0,'pass':0})
+        self.assertEqual((summary['failures'],summary['outstanding_adverse']),(1,0))
+        self.assertEqual(history(cfg,('harbor',plan,*signal),head),
+                         dict(evaluations=4,unknown=2,deferred=2,confirmed=0,tied_evaluations=0))
+
+    def test_independent_reviews_reject_signed_but_incorrect_deferrals(self):
+        from scripts.passive_review import replay as history
+        from cyberengine import assessment
+        report=('access-policy','app')
+        signal=('network-reporting','app')
+        plan=self.enroll([report,signal])
+        original=assessment.record
+        def incorrect(*args):
+            return original(*args) | dict(result='deferred',reason='maintenance')
+        # Simulate a scheduler defect before the ordinary receipt is signed.
+        with patch.object(assessment,'record',incorrect),patch.object(assessment,'signal_deadline',return_value=None):
+            self.run_due(plan)
+        for source in ('identity','network'):
+            self.request('admin','maintenance',dict(source=source,expires=now()+90))
+        head=self.passive_head()
+        with self.assertRaises(ValueError):
+            review(self.cfg,('harbor',plan,*report),head)
+        with self.assertRaisesRegex(RuntimeError,'window'):
+            history(self.cfg,('harbor',plan,*signal),head)
+
+    def test_independent_reviews_reject_evaluation_during_authorized_window(self):
+        from scripts.passive_review import replay as history
+        plan=self.enroll([('access-policy','app'),('network-reporting','app')])
+        for source in ('network','identity'):
+            self.request('admin','maintenance',dict(source=source,expires=now()+90))
+        with patch('cyberengine.assessment.read_signal',return_value=('unknown',None,'missing')):
+            self.run_due(plan)
+        head=self.passive_head()
+        with self.assertRaises(ValueError):
+            review(self.cfg,('harbor',plan,'access-policy','app'),head)
+        with self.assertRaisesRegex(RuntimeError,'window'):
+            history(self.cfg,('harbor',plan,'network-reporting','app'),head)
+
+    def test_replay_requires_exact_report_summary_even_when_stale(self):
+        summary=dict(findings=1,urgent=0)
+        report=dict(result='fail',observed_at=1,summary=summary)
+        for at,result,reason in [(2,'fail','reported'),(12,'unknown','stale')]:
+            item=dict(observed_at=1,result=result,reason=reason,report_ref=digest(report))
+            def evaluate(record):
+                return replay([('report',report),('evaluation',(at,record))],10)
+            self.assertEqual(evaluate(item|dict(summary=summary))['failures'],1)
+            for change in ({},dict(summary=summary|dict(urgent=False)),dict(summary=None),
+                           dict(summary=summary,signal_ref=digest('extra')),dict(summary=summary,observed_at=True)):
+                with self.subTest(at=at,change=change),self.assertRaises(ValueError):
+                    evaluate(item|change)
+
     def test_offline_replay_pins_binding_and_preserves_revoked_backlog(self):
         plan=self.enroll([('access-policy','app'),('host-configuration','app')])
         binding=('harbor',plan,'access-policy','app')

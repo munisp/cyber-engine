@@ -477,6 +477,53 @@ class WithdrawalEvidence(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'no named broker'):
             named_reader(Client, {}, {1: ('127.0.0.1:9001',None)}, clock=iter([0,2,6]).__next__)
 
+    def test_history_bootstrap_excludes_only_stopped_broker(self):
+        from scripts.quorum import history_route
+        brokers={i:(f'127.0.0.1:{9000+i}',None) for i in (1,2,3)}
+        live,addresses=history_route(brokers,12,2)
+        self.assertEqual(live,{2,3})
+        self.assertEqual(addresses,'127.0.0.1:9002,127.0.0.1:9003')
+        for count in (0,24):
+            self.assertEqual(history_route(brokers,count,1),({1,2,3},'127.0.0.1:9001,'+addresses))
+        for count,leader in [(12,1),(7,2),(False,1),(0,True),(24,4)]:
+            with self.assertRaises(RuntimeError):
+                history_route(brokers,count,leader)
+
+    def test_history_reader_rechecks_live_replication_and_tenant_route(self):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import check_history_route
+        brokers={i:(f'127.0.0.1:{9000+i}',None) for i in (1,2,3)}
+        name='receipts.harbor'
+        part=Row(id=0,leader=2,replicas=[1,2,3],isrs=[3,2],error=None)
+        topic=Row(topic=name,error=None,partitions={0:part})
+        meta=Row(cluster_id='lab',topics={name:topic},
+                 brokers={i:Row(id=i,host='127.0.0.1',port=9000+i) for i in (2,3)})
+        delays=[]
+        def validate(pause=delays.append):
+            check_history_route(lambda:meta,'lab',brokers,name,{2,3},2,pause=pause)
+        validate()
+        part.leader,part.isrs=1,[1,2,3]
+        with self.assertRaisesRegex(RuntimeError,'stale history route'):
+            validate()
+        self.assertEqual(delays,[.1]*19)
+        delays.clear()
+        def transfer(seconds):
+            delays.append(seconds)
+            part.leader,part.isrs=2,[2,3]
+        validate(transfer)
+        self.assertEqual(delays,[.1])
+        delays.clear()
+        for obj,key,bad in [(part,'leader',3),(part,'isrs',[2]),(part,'isrs',[1,2,3]),
+                            (meta,'cluster_id','different'),(meta.brokers[2],'port',9001),
+                            (meta,'topics',{name:topic,'receipts.summit':topic}),
+                            (topic,'topic','receipts.summit'),(topic,'error',29)]:
+            previous=getattr(obj,key)
+            setattr(obj,key,bad)
+            with self.assertRaises(RuntimeError):
+                validate()
+            setattr(obj,key,previous)
+        self.assertEqual(delays,[])
+
     def test_metadata_origin_topic_and_error(self):
         from types import SimpleNamespace as Row
         from scripts.quorum import metadata_decision

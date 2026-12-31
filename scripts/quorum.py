@@ -27,6 +27,31 @@ def partition_ready(topic,expected,leader):
             (leader is None or p.leader==leader))
 
 
+def history_route(brokers, count, leader):
+    """Bootstrap only from the expected live set for this publication phase."""
+    require(type(count) is int and count in (0,12,24) and set(brokers)=={1,2,3},
+            'unknown history phase')
+    live = {2,3} if count==12 else {1,2,3}
+    require(type(leader) is int and leader in live, 'unexpected history leader')
+    return live, ','.join(brokers[i][0] for i in sorted(live))
+
+
+def check_history_route(read, cluster, brokers, topic, live, leader, *, pause=sleep):
+    """Allow only the exact pre-shutdown topology to lag during leader transfer."""
+    for attempt in range(20):
+        meta=read()
+        require(same_cluster(meta,cluster,brokers,live) and set(meta.topics)=={topic}
+                and meta.topics[topic].topic==topic, 'changed history route')
+        view=meta.topics[topic]
+        if partition_ready(view,live,leader):
+            return
+        require(live=={2,3} and partition_ready(view,{1,2,3},1),
+                'unexpected history replication')
+        if attempt<19:
+            pause(.1)
+    raise RuntimeError('stale history route')
+
+
 def observe_access(read, *, target, transient=None, pause=sleep):
     """Track actual responders. A bootstrap address does not select the replying broker."""
     confirmed=set()
@@ -354,7 +379,7 @@ group.initial.rebalance.delay.ms=0
         require(phase<3 and len(stages)==phase+1 and
                 all(len(expected[t])==phase*12 for t in TENANTS),'wrong sender phase')
         # No writes until both retained prefixes match, including their topic IDs.
-        prefixes,readers=recovery.prefixes(expected,retirement=phase==2)
+        prefixes,readers=recovery.prefixes(expected,brokers,leaders,retirement=phase==2)
         require(prefixes=={t:len(expected[t]) for t in TENANTS},'incomplete pre-publication histories')
         validated=monotonic_ns()
         deliveries={t:[] for t in TENANTS}

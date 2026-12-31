@@ -4,7 +4,7 @@ import json
 
 from cyberengine.assessment import invalid
 from cyberengine.reports import POLICIES
-from cyberengine.store import digest, now, txn, verify
+from cyberengine.store import canonical, digest, now, txn, verify
 
 
 def require(condition):
@@ -34,19 +34,25 @@ def review(cfg,binding,anchor,*,quality=False,paused=False):
             require(len(items)==1 and plan['started']<=at<plan['expires'])
             runs[digest([uid,at,results])]=(generation,at,items[0])
         # Merge by authenticated commit order. Provider timestamps can precede delivery.
-        events=db.execute("""SELECT a.verb,a.ref,h.body FROM audit a
+        events=db.execute("""SELECT a.actor,a.verb,a.ref,h.body,m.until FROM audit a
             LEFT JOIN report_history h ON a.tag=h.tag
-            WHERE a.verb='assess' OR (a.verb='observation' AND h.plan=? AND h.control=? AND h.asset=?)
-            ORDER BY a.seq""",(enrollment,control,asset))
+            LEFT JOIN maintenance_history m ON a.tag=m.tag
+            WHERE a.verb='assess' OR (a.verb='maintenance' AND m.source=?)
+               OR (a.verb='observation' AND h.plan=? AND h.control=? AND h.asset=?)
+            ORDER BY a.seq""",(policy['source'],enrollment,control,asset))
         def timeline():
             generation=0
-            for verb,ref,body in events:
-                if verb=='observation':
+            until=0
+            for actor,verb,ref,body,end in events:
+                if verb=='maintenance':
+                    until=end
+                elif verb=='observation':
                     yield 'report',json.loads(body)
                 elif ref in runs:
                     number,at,item=runs.pop(ref)
                     generation+=1
-                    require(generation==number)
+                    require(generation==number and actor=='scheduler')
+                    require((item['reason']=='maintenance')==(at<until))
                     yield 'evaluation',(at,item)
             require(not runs and generation==plan['generation'])
         summary=replay(timeline(),policy['max_age'],quality=quality,paused=paused)
@@ -78,12 +84,12 @@ def replay(events,max_age,*,quality=False,paused=False):
         require(kind=='evaluation')
         at,item=value
         result,reason=item['result'],item['reason']
-        require(result in outcomes and reason in reasons)
+        require(result in outcomes and reason in reasons and 'signal_ref' not in item)
         outcomes[result]+=1
         reasons[reason]+=1
         final=dict(result=result,reason=reason)
         if reason in ('maintenance','missing'):
-            require('report_ref' not in item and item['observed_at'] is None)
+            require('report_ref' not in item and 'summary' not in item and item['observed_at'] is None)
             if item['reason']=='maintenance':
                 require(item['result']=='deferred')
             else:
@@ -91,7 +97,11 @@ def replay(events,max_age,*,quality=False,paused=False):
             continue
         expected=waiting[0] if waiting else latest
         require(expected is not None and item.get('report_ref')==digest(expected)
-                and item['observed_at']==expected['observed_at'])
+                and type(item['observed_at']) is int and item['observed_at']==expected['observed_at'])
+        # Stale reports retain the original summary too. Compare JSON types
+        # exactly, since Python treats booleans and integer counts as equal.
+        require(('summary' in item)==('summary' in expected)
+                and canonical(item.get('summary'))==canonical(expected.get('summary')))
         fresh=0<=at-expected['observed_at']<=max_age
         require(item['result']==(expected['result'] if fresh else 'unknown')
                 and item['reason']==('reported' if fresh else 'stale'))
