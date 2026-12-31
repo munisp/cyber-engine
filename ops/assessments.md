@@ -61,6 +61,20 @@ Before either delivery the synthetic sender signs the two batch digests. Each re
 
 For historical review, `scripts.passive_review.replay` takes an isolated configuration, a tuple of tenant, enrollment, heartbeat control and asset, and the trusted ledger head. It opens a read-only transaction and matches ingestion and assessment records in audit order. At each run it recomputes the reference from events already received at the latest eligible second. The first pass can therefore include one event while two later evaluations include both. A missing source record, changed head or different binding stops replay. Retired rows cannot be reconstructed. Maintenance deferrals are counted separately using the recorded reason. This check neither renews an enrollment nor changes any decision.
 
+### Locating gaps after retention
+
+For a read-only diagnostic in isolated staging, supply a private checkpoint and the separately pinned custodian public key and receipt digest. Use the same tenant policy that authorized the plan.
+
+```sh
+python -m scripts.passive_review "$CONFIG" "$TENANT" "$ENROLLMENT" "$CONTROL" "$ASSET" "$PUBLIC_KEY" "$RECEIPT" --expected "$PIN"
+```
+
+The command checks the signature, tenant, checkpoint policy and exact audit head. It checks that head again inside the replay transaction. It returns only counts and inclusive generation ranges. Exit 2 means some evaluations could not be verified. Exit 0 means the review accounted for each evaluation, including any unknown and deferred results. Treat other failures as unusable evidence. An empty history establishes no coverage.
+
+A retired digest alone cannot identify an event's asset or historical source. The diagnostic conservatively marks non-maintenance evaluations in this tenant from ingestion until the corresponding retirement as unverified. Overlapping records keep the gap open until the last retires. A later identical delivery cannot repair prior evidence. Maintenance windows can still be checked against their own receipts. Outside those gaps the reviewer rebuilds all ties from retained records. A signed unknown is counted separately from an unverifiable evaluation.
+
+Strict replay still requires complete source retention. The diagnostic does not retain extra payloads, grant access, reopen plans or authorize closure. Completed-report review also checks the collector role, assigned source, enrollment period and collector expiry at the observation receipt, including queued reports after withdrawal. This establishes local attribution under the recorded policy. Independent custody and provider acceptance remain pending.
+
 ## Recovering a backlog
 
 Each active binding resumes from its most recent signed result with a report reference. The worker checks the tenant journal before each run. Its pending failure marker stays set until the newest failure has been evaluated. A stale report yields unknown and keeps the original reference. Status, overview and metrics withhold a control's earlier pass as soon as a replacement arrives, even when both reports say pass. The same applies when newer passive telemetry awaits evaluation. During source maintenance a previous pass becomes deferred. After a deferred run, another completed pass is required. An overdue evaluation blocks verification, owner closure and use of a pass in a program review. Requesting a run does not extend the last completed generation's cadence. The signed history remains unchanged. Reviewers must wait for the latest pass. Revocation or expiry stops the queue for that enrollment. Unprocessed reports remain historical and never transfer to another plan.

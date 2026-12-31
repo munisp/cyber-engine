@@ -93,6 +93,16 @@ test_replay_quality_against_all_four_report_sequences_and_poll_counts (tests.tes
 test_replay_quality_separates_report_outcomes_from_evaluations (tests.test_assessment.ScanSuite.test_replay_quality_separates_report_outcomes_from_evaluations) ... ok
 test_replay_requires_exact_report_summary_even_when_stale (tests.test_assessment.ScanSuite.test_replay_requires_exact_report_summary_even_when_stale) ... ok
 test_replay_shortened_windows_across_restart_and_expiry (tests.test_assessment.ScanSuite.test_replay_shortened_windows_across_restart_and_expiry) ... ok
+test_report_provenance_checks_receipt_clock_not_review_clock (tests.test_assessment.ScanSuite.test_report_provenance_checks_receipt_clock_not_review_clock) ... ok
+test_report_provenance_rejects_another_collector_after_withdrawal (tests.test_assessment.ScanSuite.test_report_provenance_rejects_another_collector_after_withdrawal) ... ok
+test_report_provenance_requires_collector_for_pending_reports (tests.test_assessment.ScanSuite.test_report_provenance_requires_collector_for_pending_reports) ... ok
+test_retirement_cli_reports_incomplete_without_event_content (tests.test_assessment.ScanSuite.test_retirement_cli_reports_incomplete_without_event_content) ... ok
+test_retirement_distinguishes_missing_unknown_and_new_evidence (tests.test_assessment.ScanSuite.test_retirement_distinguishes_missing_unknown_and_new_evidence) ... ok
+test_retirement_does_not_credit_unseen_asset_or_hide_maintenance (tests.test_assessment.ScanSuite.test_retirement_does_not_credit_unseen_asset_or_hide_maintenance) ... ok
+test_retirement_ledger_occurrences_are_distinct_even_for_identical_digest (tests.test_assessment.ScanSuite.test_retirement_ledger_occurrences_are_distinct_even_for_identical_digest) ... ok
+test_retirement_refuses_new_commit_between_checkpoint_and_replay (tests.test_assessment.ScanSuite.test_retirement_refuses_new_commit_between_checkpoint_and_replay) ... ok
+test_retirement_review_requires_current_checkpoint_and_correct_binding (tests.test_assessment.ScanSuite.test_retirement_review_requires_current_checkpoint_and_correct_binding) ... ok
+test_retirement_waits_for_last_overlapping_record (tests.test_assessment.ScanSuite.test_retirement_waits_for_last_overlapping_record) ... ok
 test_revoke_mid_backlog_keeps_new_plan_separate (tests.test_assessment.ScanSuite.test_revoke_mid_backlog_keeps_new_plan_separate) ... ok
 test_shared_host_control_keeps_independent_asset_cursors (tests.test_assessment.ScanSuite.test_shared_host_control_keeps_independent_asset_cursors) ... ok
 test_signed_backlog_command_requires_exact_checkpoint_and_returns_counts_only (tests.test_assessment.ScanSuite.test_signed_backlog_command_requires_exact_checkpoint_and_returns_counts_only) ... ok
@@ -1176,6 +1186,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1176 tests in 314.413s
+Ran 1186 tests in 392.266s
 
 OK

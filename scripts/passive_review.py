@@ -1,5 +1,6 @@
 """Synthetic passive evidence review across a disposable API restart."""
 from bisect import bisect_right, insort
+from collections import Counter
 from hashlib import sha256
 import json
 import time
@@ -20,6 +21,18 @@ from scripts.lab import require
 
 def replay(cfg,binding,anchor):
     """Rebuild historical heartbeat references in ledger order, without granting access."""
+    return _replay(cfg,binding,anchor,partial=False)
+
+
+def retention_review(cfg,binding,receipt,public_key,expected):
+    """Diagnose retention gaps against a pinned checkpoint. Never authorize a decision."""
+    position=anchor.review(cfg,binding[0],receipt,public_key,expected)
+    require(position['additional_rows']==0,'passive checkpoint behind ledger')
+    # Recheck the authenticated head inside the same snapshot used for replay.
+    return _replay(cfg,binding,position['candidate']['head'],partial=True)
+
+
+def _replay(cfg,binding,anchor,*,partial):
     tenant,plan_id,control,asset=binding
     require(cfg.get('mode')=='isolated' and tenant in cfg['tenants'],'invalid passive scope')
     scope=cfg['tenants'][tenant]
@@ -47,9 +60,16 @@ def replay(cfg,binding,anchor):
             matches=[r for r in results if (r['control'],r['asset'])==(control,asset)]
             require(len(matches)==1 and plan['started']<=at<plan['expires'],'unexpected passive run')
             runs[digest([uid,at,results])]=(generation,at,matches[0])
+        # verify() checked ingest/retirement pairing and the remaining event set.
+        # One digest can recur after deletion. The first N occurrences retired,
+        # even if a byte-identical record subsequently returned.
+        retired=Counter(dict(db.execute("""SELECT ref,count(*) FROM audit
+            WHERE verb='retire_event' GROUP BY ref"""))) if partial else Counter()
+        missing=set()
+        gaps=[]
         timeline=db.execute("""SELECT a.actor,a.verb,a.ref,m.until FROM audit a
             LEFT JOIN maintenance_history m ON m.tag=a.tag
-            WHERE a.verb IN ('ingest','assess') OR (a.verb='maintenance' AND m.source=?)
+            WHERE a.verb IN ('ingest','retire_event','assess') OR (a.verb='maintenance' AND m.source=?)
             ORDER BY a.seq""",(source,))
         seconds=[]
         groups={}
@@ -59,7 +79,18 @@ def replay(cfg,binding,anchor):
             if verb=='maintenance':
                 until=end
                 continue
+            if verb=='retire_event':
+                if partial:
+                    require(ref in missing,'unmatched retirement')
+                    missing.remove(ref)
+                continue
             if verb=='ingest':
+                if retired[ref]:
+                    # A retired hash cannot establish its asset or source. Even
+                    # a different actor may have had another historical scope.
+                    retired[ref]-=1
+                    missing.add(ref)
+                    continue
                 if actor not in actors:
                     continue
                 require(ref in records,'incomplete passive source retention')
@@ -84,6 +115,28 @@ def replay(cfg,binding,anchor):
                 continue
             pos=bisect_right(seconds,at)
             observed=seconds[pos-1] if pos else None
+            if missing:
+                # The ledger still proves what the worker claimed, but cannot
+                # prove the winning second or all ties. Reject contradictions
+                # visible from retained rows even in an incomplete interval.
+                seen=item['observed_at']
+                require((seen is None and observed is None) or
+                        (type(seen) is int and 0<=seen<=at and (observed is None or seen>=observed)),
+                        'inconsistent passive time during retention gap')
+                if seen is None or at-seen>rule['max_age']:
+                    require(item['result']=='unknown' and 'signal_ref' not in item and
+                            item['reason']==('missing' if seen is None else 'stale'),
+                            'unexpected passive credit')
+                else:
+                    proof=item.get('signal_ref')
+                    require(item['result']=='pass' and item['reason']=='recent_event' and
+                            type(proof) is str and len(proof)==64 and
+                            all(c in '0123456789abcdef' for c in proof),'invalid passive proof')
+                if gaps and gaps[-1][1]==number-1:
+                    gaps[-1][1]=number
+                else:
+                    gaps.append([number,number])
+                continue
             require(type(item['observed_at']) is type(observed)
                     and item['observed_at']==observed,'wrong passive event second')
             if observed is None or at-observed>rule['max_age']:
@@ -101,8 +154,15 @@ def replay(cfg,binding,anchor):
             confirmed+=1
             ties+=int(len(rows)>1)
         require(not records and not runs and count==plan['generation'],'incomplete passive history')
-        return dict(evaluations=count,confirmed=confirmed,unknown=unknown,deferred=deferred,
-                    tied_evaluations=ties)
+        summary=dict(evaluations=count,confirmed=confirmed,unknown=unknown,deferred=deferred,
+                     tied_evaluations=ties)
+        if partial:
+            unresolved=sum(last-first+1 for first,last in gaps)
+            require(not missing and not any(retired.values()) and
+                    count==confirmed+unknown+deferred+unresolved,'inconsistent retirement coverage')
+            summary.update(unverified=unresolved,unverified_ranges=gaps,
+                           customer_acceptance='pending')
+        return summary
 
 
 def begin(lab, tenant):
@@ -178,7 +238,11 @@ def begin(lab, tenant):
             auditor.public_key(),digest(receipt),tags=event_review.read_tags(tags),retention=True)
         require(result['matched_receipts']==result['retention']['reverified_batches']==2,
                 'missing passive acknowledgement or record')
-        history=replay(cfg,(tenant,plan,'network-reporting','app'),receipt['body']['head'])
+        binding=(tenant,plan,'network-reporting','app')
+        history=replay(cfg,binding,receipt['body']['head'])
+        coverage=retention_review(cfg,binding,receipt,auditor.public_key(),digest(receipt))
+        require(coverage==dict(**history,unverified=0,unverified_ranges=[],customer_acceptance='pending'),
+                'unexpected gaps before retirement')
         require(history==dict(evaluations=4,confirmed=3,unknown=1,deferred=0,tied_evaluations=2),
                 'passive history changed')
         return dict(**history,matched_receipts=result['matched_receipts'],
@@ -213,3 +277,28 @@ def begin(lab, tenant):
                     unchanged_reused=True,reviewed_case=closed,revoked=True)
 
     return finish,reconcile
+
+
+def main():
+    import argparse
+    from pathlib import Path
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    parser=argparse.ArgumentParser(description='Review one isolated passive binding after retention.')
+    parser.add_argument('config',type=Path)
+    for field in ('tenant','enrollment','control','asset'):
+        parser.add_argument(field)
+    parser.add_argument('public_key',type=Path)
+    parser.add_argument('receipt',type=Path)
+    parser.add_argument('--expected',required=True)
+    args=parser.parse_args()
+    key=Ed25519PublicKey.from_public_bytes(read_file(args.public_key,32))
+    receipt=json.loads(read_file(args.receipt,4096),object_pairs_hook=unique_keys)
+    binding=(args.tenant,args.enrollment,args.control,args.asset)
+    result=retention_review(load(args.config),binding,receipt,key,args.expected)
+    print(canonical(result))
+    return 2 if result['unverified'] else 0
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

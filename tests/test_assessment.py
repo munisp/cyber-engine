@@ -294,6 +294,44 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(sample['last_evaluation'],dict(result='unknown',reason='reported'))
         self.assertEqual(review(self.cfg,binding,head,quality=True),summary)
 
+    def misattributed_observation(self,plan,actor):
+        from cyberengine.store import audit
+        def record(db,cfg,tenant,who,verb,ref):
+            # Simulate incorrect source attribution before the ledger signs it.
+            return audit(db,cfg,tenant,actor if verb=='observation' else who,verb,ref)
+        with patch('cyberengine.assessment.audit',record):
+            self.report(plan,'pass')
+
+    def test_report_provenance_rejects_another_collector_after_withdrawal(self):
+        plan=self.enroll()
+        self.misattributed_observation(plan,'harbor-network')
+        self.run_due(plan)
+        self.act(plan,'revoke')
+        head=self.audit_position()
+        with self.assertRaises(ValueError):
+            review(self.cfg,('harbor',plan,'access-policy','app'),head,quality=True)
+        self.assertEqual(self.audit_position(),head)
+
+    def test_report_provenance_requires_collector_for_pending_reports(self):
+        plan=self.enroll()
+        self.misattributed_observation(plan,'harbor-owner')
+        self.act(plan,'pause')
+        with self.assertRaises(ValueError):
+            review(self.cfg,('harbor',plan,'access-policy','app'),self.audit_position(),paused=True)
+
+    def test_report_provenance_checks_receipt_clock_not_review_clock(self):
+        plan=self.enroll()
+        stamp=now()
+        self.report(plan,'unknown',at=stamp-300)
+        binding=('harbor',plan,'access-policy','app')
+        head=self.audit_position()
+        with patch('scripts.assessment_review.now',return_value=stamp+86401):
+            self.assertEqual(review(self.cfg,binding,head)['outstanding_adverse'],1)
+        with patch('cyberengine.store.now',return_value=stamp+1201):
+            self.report(plan,'pass',at=stamp)
+        with self.assertRaises(ValueError):
+            review(self.cfg,binding,self.audit_position())
+
     def test_offline_replay_requires_original_policy_and_report_control(self):
         from copy import deepcopy
         plan=self.enroll()
@@ -1245,6 +1283,154 @@ class ScanSuite(unittest.TestCase):
         cycle(self.cfg,'harbor',lambda:stamp+601)
         self.assertEqual(history(self.cfg,('harbor',plan,'network-reporting','app'),self.passive_head()),
             dict(evaluations=4,confirmed=1,unknown=2,deferred=1,tied_evaluations=0))
+
+    def passive_receipt(self):
+        from scripts.anchor import seal,Ed25519PrivateKey
+        signer=Ed25519PrivateKey.generate()
+        receipt=seal(self.cfg,'harbor',signer)
+        return receipt,signer.public_key(),digest(receipt)
+
+    def retire_fixture(self,count):
+        # Advance only the retention cutoff in the disposable store.
+        with patch('cyberengine.api.retention_cutoff',return_value=now()+10):
+            self.assertEqual(self.request('custodian','expire',dict(enabled=True))['pruned'],count)
+
+    def test_retirement_distinguishes_missing_unknown_and_new_evidence(self):
+        from scripts.passive_review import retention_review,replay as strict
+        plan=self.enroll([('network-reporting','app')])
+        binding=('harbor',plan,'network-reporting','app')
+        self.run_due(plan)
+        self.emit(base.ev('flow_ok','old',at=now()-4,peer='db'))
+        self.run_due(plan)
+        self.run_due(plan)
+        self.retire_fixture(1)
+        self.run_due(plan)
+        stamp=now()-1
+        for label in ('fresh','tied'):
+            self.emit(base.ev('flow_ok',label,at=stamp,peer='db'))
+        self.run_due(plan)
+        self.act(plan,'revoke')
+        cfg=create(self.path).state.cfg
+        head=self.passive_head()
+        with self.assertRaisesRegex(RuntimeError,'incomplete passive source retention'):
+            strict(cfg,binding,head)
+        self.assertEqual(retention_review(cfg,binding,*self.passive_receipt()),
+            dict(evaluations=5,unknown=2,deferred=0,confirmed=1,tied_evaluations=1,
+                 unverified=2,unverified_ranges=[[2,3]],customer_acceptance='pending'))
+        self.assertEqual(head,self.passive_head())
+        self.assertEqual(self.status()['state'],'revoked')
+
+    def test_retirement_ledger_occurrences_are_distinct_even_for_identical_digest(self):
+        from scripts.passive_review import retention_review
+        plan=self.enroll([('network-reporting','app')])
+        binding=('harbor',plan,'network-reporting','app')
+        stamp=now()-2
+        event=base.ev('flow_ok','reused',at=stamp,peer='db')
+        for i in range(3):
+            with patch('cyberengine.engine.now',return_value=stamp):
+                self.emit(event)
+            self.run_due(plan)
+            if i<2:
+                self.retire_fixture(1)
+                self.run_due(plan)
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(tuple(db.execute("""SELECT count(*),count(DISTINCT ref)
+                FROM audit WHERE verb='retire_event'""").fetchone()),(2,1))
+        result=retention_review(self.cfg,binding,*self.passive_receipt())
+        self.assertEqual((result['unverified_ranges'],result['unknown'],result['confirmed']),
+                         ([[1,1],[3,3]],2,1))
+
+    def test_retirement_does_not_credit_unseen_asset_or_hide_maintenance(self):
+        from scripts.passive_review import retention_review
+        plan=self.enroll([('network-reporting','app')])
+        binding=('harbor',plan,'network-reporting','app')
+        self.emit(base.ev('flow_ok','peer',asset='web',at=now()-2,peer='app'))
+        self.run_due(plan)
+        self.request('admin','maintenance',dict(source='network',expires=now()+90))
+        self.run_due(plan)
+        self.retire_fixture(1)
+        cycle(self.cfg,'harbor',lambda:now()+120)
+        result=retention_review(self.cfg,binding,*self.passive_receipt())
+        self.assertEqual(result,dict(evaluations=3,unknown=1,deferred=1,confirmed=0,
+            tied_evaluations=0,unverified=1,unverified_ranges=[[1,1]],customer_acceptance='pending'))
+
+    def test_retirement_review_requires_current_checkpoint_and_correct_binding(self):
+        from scripts.passive_review import retention_review
+        from cryptography.exceptions import InvalidSignature
+        plan=self.enroll([('network-reporting','app')])
+        binding=('harbor',plan,'network-reporting','app')
+        prior=self.passive_receipt()
+        self.run_due(plan)
+        receipt,key,pin=self.passive_receipt()
+        with self.assertRaisesRegex(RuntimeError,'behind ledger'):
+            retention_review(self.cfg,binding,*prior)
+        with self.assertRaises(InvalidSignature):
+            retention_review(self.cfg,binding,receipt,prior[1],pin)
+        with self.assertRaises(ValueError):
+            retention_review(self.cfg,binding,receipt,key,prior[2])
+        for wrong in [('summit',*binding[1:]),(*binding[:3],'web'),('harbor','other',*binding[2:])]:
+            with self.subTest(wrong=wrong),self.assertRaises((RuntimeError,ValueError)):
+                retention_review(self.cfg,wrong,receipt,key,pin)
+        self.assertEqual(retention_review(self.cfg,binding,receipt,key,pin)['unverified'],0)
+
+    def test_retirement_waits_for_last_overlapping_record(self):
+        from scripts.passive_review import retention_review
+        plan=self.enroll([('network-reporting','app')])
+        binding=('harbor',plan,'network-reporting','app')
+        stamp=now()-10
+        for offset in (0,1):
+            with patch('cyberengine.engine.now',return_value=stamp+offset):
+                self.emit(base.ev('flow_ok',str(offset),at=stamp,peer='db'))
+            self.run_due(plan)
+        with patch('cyberengine.api.retention_cutoff',return_value=stamp+1):
+            self.assertEqual(self.request('custodian','expire',dict(enabled=True))['pruned'],1)
+        self.run_due(plan)
+        self.retire_fixture(1)
+        self.run_due(plan)
+        result=retention_review(self.cfg,binding,*self.passive_receipt())
+        self.assertEqual(result,dict(evaluations=4,unknown=1,deferred=0,confirmed=0,
+            tied_evaluations=0,unverified=3,unverified_ranges=[[1,3]],customer_acceptance='pending'))
+
+    def test_retirement_refuses_new_commit_between_checkpoint_and_replay(self):
+        from scripts import passive_review
+        plan=self.enroll([('network-reporting','app')])
+        binding=('harbor',plan,'network-reporting','app')
+        original=passive_review.anchor.review
+        def interleave(*args):
+            position=original(*args)
+            self.act(plan,'revoke')
+            return position
+        with patch.object(passive_review.anchor,'review',interleave):
+            with self.assertRaisesRegex(RuntimeError,'unconfirmed passive history'):
+                passive_review.retention_review(self.cfg,binding,*self.passive_receipt())
+        self.assertEqual(self.status()['state'],'revoked')
+
+    def test_retirement_cli_reports_incomplete_without_event_content(self):
+        from scripts import passive_review
+        from io import StringIO
+        import tempfile
+        plan=self.enroll([('network-reporting','app')])
+        self.emit(base.ev('flow_ok','private',at=now()-1,peer='db'))
+        self.run_due(plan)
+        for code in (0,2):
+            if code:
+                self.retire_fixture(1)
+            receipt,key,pin=self.passive_receipt()
+            with tempfile.TemporaryDirectory() as root:
+                pub=Path(root)/'public'
+                packet=Path(root)/'receipt'
+                pub.write_bytes(key.public_bytes_raw())
+                pub.chmod(0o600)
+                passive_review.anchor.save(packet,receipt)
+                args=['review',str(self.path),'harbor',plan,'network-reporting','app',
+                      str(pub),str(packet),'--expected',pin]
+                with patch('sys.argv',args),patch('sys.stdout',new_callable=StringIO) as out:
+                    self.assertEqual(passive_review.main(),code)
+                result=json.loads(out.getvalue())
+                self.assertEqual(result['unverified'],int(code!=0))
+                self.assertEqual(result['confirmed'],int(code==0))
+                for private in (plan,pin,'harbor',digest('private')):
+                    self.assertNotIn(private,out.getvalue())
 
     def test_passive_replay_requires_complete_retention(self):
         from scripts.passive_review import replay as history

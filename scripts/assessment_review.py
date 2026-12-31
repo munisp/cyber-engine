@@ -34,7 +34,7 @@ def review(cfg,binding,anchor,*,quality=False,paused=False):
             require(len(items)==1 and plan['started']<=at<plan['expires'])
             runs[digest([uid,at,results])]=(generation,at,items[0])
         # Merge by authenticated commit order. Provider timestamps can precede delivery.
-        events=db.execute("""SELECT a.actor,a.verb,a.ref,h.body,m.until FROM audit a
+        events=db.execute("""SELECT a.actor,a.verb,a.ref,h.body,m.until,a.at FROM audit a
             LEFT JOIN report_history h ON a.tag=h.tag
             LEFT JOIN maintenance_history m ON a.tag=m.tag
             WHERE a.verb='assess' OR (a.verb='maintenance' AND m.source=?)
@@ -43,11 +43,18 @@ def review(cfg,binding,anchor,*,quality=False,paused=False):
         def timeline():
             generation=0
             until=0
-            for actor,verb,ref,body,end in events:
+            for actor,verb,ref,body,end,received in events:
                 if verb=='maintenance':
                     until=end
                 elif verb=='observation':
-                    yield 'report',json.loads(body)
+                    # Receipt order determines consumption. Check attribution
+                    # at acceptance even for reports still waiting at withdrawal.
+                    account=cfg['tenants'][tenant]['access'].get(actor,{})
+                    report=json.loads(body)
+                    require(account.get('role')=='collector' and account.get('source')==policy['source']
+                            and plan['started']<=received<min(plan['expires'],account['until'])
+                            and type(report['observed_at']) is int and report['observed_at']<=received)
+                    yield 'report',report
                 elif ref in runs:
                     number,at,item=runs.pop(ref)
                     generation+=1
