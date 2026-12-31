@@ -4,10 +4,14 @@ import os
 from pathlib import Path
 import tempfile
 
-from cyberengine.private_files import directory_ids, read_file, versions
+from cyberengine.private_files import directory_ids, read_file, revision, versions
 from cyberengine.store import canonical, digest
 
 STATES = {'prepare': (), 'record': ('intent.pin',), 'confirm': ('intent.pin','result.receipt')}
+
+
+class Replaced(ValueError):
+    """An existing private journal does not match the original review."""
 
 
 class Incomplete(ValueError):
@@ -47,9 +51,7 @@ def _source(profile, inputs):
 
 def _publish(folder, name, document, unchanged, observe):
     """Keep incomplete bytes unnamed. An existing receipt always wins."""
-    data = canonical(document).encode()
-    midpoint = len(data) // 2
-    require(0 < midpoint and hasattr(os, 'O_TMPFILE'))
+    require(hasattr(os, 'O_TMPFILE'))
     parent = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         def check_parent():
@@ -60,6 +62,12 @@ def _publish(folder, name, document, unchanged, observe):
         check_parent()
         fd = os.open('.', os.O_TMPFILE | os.O_WRONLY, 0o600, dir_fd=parent)
         try:
+            meta = os.fstat(fd)
+            if callable(document):
+                document = document((meta.st_dev, meta.st_ino))
+            data = canonical(document).encode()
+            midpoint = len(data) // 2
+            require(0 < midpoint and len(data) <= (1024 if name == 'intent.pin' else 65536))
             require(os.write(fd, data[:midpoint]) == midpoint)
             observe('partial')
             require(os.write(fd, data[midpoint:]) == len(data) - midpoint)
@@ -68,12 +76,15 @@ def _publish(folder, name, document, unchanged, observe):
             check_parent()
             # Linux linkat follows only our open anonymous descriptor. Never replace.
             os.link(f'/proc/self/fd/{fd}', name, dst_dir_fd=parent, follow_symlinks=True)
+            linked = revision(folder/name)
             observe('linked')
             os.fsync(parent)
             meta = os.fstat(parent)
             require(directory_ids((folder,))[0] == (meta.st_dev, meta.st_ino))
             require(os.path.samestat(os.fstat(fd), (folder/name).lstat()))
             require(read_file(folder/name, len(data)) == data)
+            require(revision(folder/name) == linked)
+            return linked
         finally:
             os.close(fd)
     finally:
@@ -96,27 +107,44 @@ def _run(directory, phase, profile, inputs, observe):
     if phase == 'confirm' and present == {'intent.pin'}:
         raise Incomplete('review result missing')
     require(present == set(names))
-    before = versions(*sources, *paths)
+    original = versions(*sources)
+    prior = versions(*paths)
 
-    def unchanged():
-        require(directory_ids((directory,)) == root and {p.name for p in directory.iterdir()} == set(names))
-        require(versions(*sources, *paths) == before)
+    def unchanged(extra=()):
+        require(directory_ids((directory,)) == root)
+        require({p.name for p in directory.iterdir()} == set(names).union(extra))
+        require(versions(*sources) == original and versions(*paths) == prior)
+
+    # Files are immutable for this review. Keep local identities out of
+    # reports and require a fresh journal if an archive has been copied.
+    def intent(identity):
+        return dict(purpose='offline-review-intent-v2', profile=profile, request=request,
+                    inputs=digest(original), publication=digest((root,identity)),
+                    result=digest(result))
+
+    def receipt(identity):
+        first = prior[1][0]
+        return dict(purpose='offline-review-result-v2', intent=digest(intent(first[:2])),
+                    original_intent=digest(first), publication=digest((root,identity)),
+                    result=result)
 
     unchanged()
     result = reader(*inputs)
-    intent = dict(purpose='offline-review-intent-v1', profile=profile,
-                  request=request, result=digest(result))
-    receipt = dict(purpose='offline-review-result-v1', intent=digest(intent), result=result)
-    require(len(canonical(receipt)) <= 65536)
     if phase in ('record','confirm'):
-        require(read_file(paths[0],1024) == canonical(intent).encode())
+        if read_file(paths[0],1024) != canonical(intent(prior[1][0][:2])).encode():
+            raise Replaced('offline review intent changed')
     if phase == 'confirm':
-        require(read_file(paths[1],65536) == canonical(receipt).encode())
+        if read_file(paths[1],65536) != canonical(receipt(prior[1][1][:2])).encode():
+            raise Replaced('offline review result changed')
     unchanged()
     if phase == 'confirm':
         return result
     name, document = ('intent.pin', intent) if phase == 'prepare' else ('result.receipt', receipt)
-    _publish(directory, name, document, unchanged, observe)
+    linked = _publish(directory, name, document, unchanged, observe)
+    # A late change withholds acknowledgement. Never unlink a visible
+    # publication or replace it with a different review.
+    unchanged((name,))
+    require(revision(directory/name) == linked)
     return dict(phase=phase, confirmed=False, resume_authorized=False)
 
 
@@ -140,6 +168,39 @@ def _writer(peer, folder, phase, profile, inputs, point, code):
             worker.kill()
             worker.join()
         worker.close()
+
+
+def linked_drill(root, profile, inputs, expected, peer):
+    """Stop after link but before directory sync in a separate disposable journal."""
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        folder = Path(tmp)
+        intent, receipt = folder/'intent.pin', folder/'result.receipt'
+        first = _writer(peer, folder, 'prepare', profile, inputs, 'linked', 84)
+        require(set(folder.iterdir()) == {intent})
+        original = revision(intent)
+        try:
+            run(folder, 'confirm', profile, inputs)
+        except Incomplete:
+            pass
+        else:
+            raise RuntimeError('linked intent confirmed alone')
+        second = _writer(peer, folder, 'record', profile, inputs, 'linked', 85)
+        require(revision(intent) == original)
+        before = versions(intent,receipt)
+        actual = run(folder,'confirm',profile,inputs)
+        require(canonical(actual) == canonical(expected) and before == versions(intent,receipt))
+
+        # Substitute only this drill's own copy of the local result.
+        copy = folder/'copy'
+        with copy.open('xb') as stream:
+            os.fchmod(stream.fileno(),0o600)
+            stream.write(read_file(receipt,65536))
+        copy.replace(receipt)
+        try:
+            run(folder, 'confirm', profile, inputs)
+        except Replaced:
+            return dict(exits=[first,second], read_only_confirmation=True, copy_rejected=True)
+        raise RuntimeError('replacement review accepted')
 
 
 def drill(root, profile, inputs, expected):
@@ -176,5 +237,7 @@ def drill(root, profile, inputs, expected):
         before = versions(*paths)
         actual = run(folder,'confirm',profile,inputs)
         require(canonical(actual) == canonical(expected) and before == versions(*paths))
-        return dict(writer_exits=exits, unpublished_exits=interrupted,
+        linked = linked_drill(root, profile, inputs, expected, peer)
+        require(before == versions(*paths))
+        return dict(writer_exits=exits, unpublished_exits=interrupted, linked=linked,
                     incomplete_rejected=True, confirmed_without_rewrite=True, resume_authorized=False)

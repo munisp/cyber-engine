@@ -233,6 +233,103 @@ class CollectorReview(unittest.TestCase):
             stream_archive.review(other,keys,'harbor',(2,),self.archive_pin)
         self.assertEqual(stream_archive.review(other,keys,'harbor',(2,),pin)['events'],3)
 
+    def journal_fixture(self, *phases):
+        from scripts import review_journal as journal
+        data, trust = self.archive_fixture()[:2]
+        folder = data.parent/'review'
+        folder.mkdir(mode=0o700)
+        inputs = (data, trust, 'harbor', (2,), self.archive_pin)
+        for phase in phases:
+            journal.run(folder,phase,'stream',inputs)
+        return folder, inputs
+
+    def substitute(self,path):
+        copy = path.with_name('replacement')
+        copy.write_bytes(path.read_bytes())
+        copy.chmod(0o600)
+        copy.replace(path)
+
+    def test_identical_archive_copy_requires_a_new_journal(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        self.substitute(inputs[0]/'harbor'/'ledger.backup')
+        with self.assertRaises(journal.Replaced):
+            journal.run(folder,'record','stream',inputs)
+        self.assertFalse((folder/'result.receipt').exists())
+        fresh = folder.parent/'fresh'
+        fresh.mkdir(mode=0o700)
+        for phase in ('prepare','record','confirm'):
+            result = journal.run(fresh,phase,'stream',inputs)
+        self.assertEqual(result['events'],3)
+        self.assertIs(result['resume_authorized'],False)
+
+    def test_replaced_anchor_refuses_confirmation_after_record(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare','record')
+        self.substitute(inputs[1]/'harbor'/'anchor.pin')
+        with self.assertRaises(journal.Replaced):
+            journal.run(folder,'confirm','stream',inputs)
+
+    def test_intent_copy_cannot_advance(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        self.substitute(folder/'intent.pin')
+        with self.assertRaises(journal.Replaced):
+            journal.run(folder,'record','stream',inputs)
+        self.assertFalse((folder/'result.receipt').exists())
+
+    def test_intent_revision_is_bound_in_result(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare','record')
+        path = folder/'intent.pin'
+        path.write_bytes(path.read_bytes())
+        with self.assertRaisesRegex(journal.Replaced,'result'):
+            journal.run(folder,'confirm','stream',inputs)
+
+    def test_relocated_intent_cannot_advance(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        other = folder.parent/'other-review'
+        other.mkdir(mode=0o700)
+        (folder/'intent.pin').rename(other/'intent.pin')
+        with self.assertRaises(journal.Replaced):
+            journal.run(other,'record','stream',inputs)
+
+    def test_late_source_change_withholds_acknowledgement_and_review(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        def change(point):
+            if point=='linked':
+                self.substitute(inputs[0]/'harbor'/'2.receipt')
+        with self.assertRaises(ValueError):
+            journal._run(folder,'record','stream',inputs,change)
+        self.assertEqual({p.name for p in folder.iterdir()},{'intent.pin','result.receipt'})
+        with self.assertRaises(journal.Replaced):
+            journal.run(folder,'confirm','stream',inputs)
+
+    def test_late_unknown_file_blocks_acknowledgement(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture()
+        def change(point):
+            if point=='linked':
+                (folder/'unrelated').touch(mode=0o600)
+        with self.assertRaises(ValueError):
+            journal._run(folder,'prepare','stream',inputs,change)
+        self.assertEqual({p.name for p in folder.iterdir()},{'intent.pin','unrelated'})
+
+    def test_legacy_intent_never_upgraded_in_place(self):
+        from scripts import review_journal as journal, stream_archive
+        folder, inputs = self.journal_fixture()
+        old = dict(purpose='offline-review-intent-v1',profile='stream',
+                   request=digest(['stream',*inputs[2:]]),result=digest(stream_archive.review(*inputs)))
+        path = folder/'intent.pin'
+        path.write_text(canonical(old))
+        path.chmod(0o600)
+        with self.assertRaises(journal.Replaced):
+            journal.run(folder,'record','stream',inputs)
+        self.assertEqual(path.read_text(),canonical(old))
+        self.assertFalse((folder/'result.receipt').exists())
+
     def test_private_journal_interruptions_leave_only_completed_phases(self):
         from scripts import review_journal as journal, stream_archive
         data, trust = self.archive_fixture()[:2]
@@ -243,6 +340,7 @@ class CollectorReview(unittest.TestCase):
             'prepare': {'partial': 80, 'synced': 82},
             'record': {'partial': 81, 'synced': 83}})
         self.assertEqual(proof['writer_exits'], [78, 79])
+        self.assertEqual(proof['linked'],dict(exits=[84,85],read_only_confirmation=True,copy_rejected=True))
         self.assertIs(proof['resume_authorized'], False)
 
     def test_journal_rechecks_sources_at_publication(self):

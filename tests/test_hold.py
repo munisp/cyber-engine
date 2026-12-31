@@ -1638,6 +1638,10 @@ class PreflightTests(unittest.TestCase):
                 for field,bad in [('writer_exits',[79,78]),('writer_exits',[78,79.0]),
                                   ('unpublished_exits',{}),('unpublished_exits',dict(prepare=dict(partial=80,synced=82),
                                       record=dict(partial=81,synced=83.0))),
+                                  ('linked',{}),
+                                  ('linked',dict(exits=[85,84],read_only_confirmation=True,copy_rejected=True)),
+                                  ('linked',dict(exits=[84,85],read_only_confirmation=1,copy_rejected=True)),
+                                  ('linked',dict(exits=[84,85],read_only_confirmation=True,copy_rejected=False)),
                                   ('incomplete_rejected',False),('confirmed_without_rewrite',1),
                                   ('resume_authorized',True)]])
 

@@ -898,6 +898,21 @@ in order. Run one writer at a time with the source files quiescent.
 | `--journal "$REVIEW" --phase record` | A fresh review matched the intent and wrote `result.receipt` exclusively. Confirmation remains pending. |
 | `--journal "$REVIEW" --phase confirm` | Another full review matched both files byte for byte. The command returns the findings without rewriting either file. |
 
+Version 2 binds the intent to a digest of the source file revisions and
+parent directory identities. Each publication also binds its private
+directory and file identity. The result records the revision of the intent
+it used. Replacing a source with an identical copy, moving the pair to a
+different directory or substituting a copied result blocks confirmation.
+These checks depend on local filesystem metadata. They cannot establish
+independent custody, prevent inode reuse or detect rollback of the whole
+environment.
+
+Preserve version 1 journals as historical evidence. This reviewer does not
+upgrade them in place. For an older journal or a deliberately copied
+archive, verify the original independent pins and start a separate review
+in a fresh directory. Keep the prior journal and investigate any unexpected
+change before starting again.
+
 After loss of an acknowledgement, retain both files and try confirmation.
 If only the original intent survives and the result is known never to have
 been published, run the record step before confirmation. A missing result
@@ -913,7 +928,9 @@ Direct read-only reviews still work without those facilities.
 The writer stages each document in an unnamed file inside the journal
 directory. It syncs the file, rechecks the input revisions, existing journal
 files and directory identity, then links the open file under its final name.
-It syncs the directory before responding. A competing publication cannot
+It syncs the directory and checks the original inputs, journal membership
+and published revision again before responding. A late mismatch withholds
+acknowledgement and leaves visible evidence intact. A competing publication cannot
 replace a receipt. Keep one writer per journal. After an uncertain outcome,
 inspect retained state as described above.
 
@@ -923,10 +940,13 @@ Each disposable reviewer exercises the following process exits.
 | --- | --- | --- | --- |
 | Half the encoded bytes written | 80 | 81 | No new directory entry and confirmation blocked |
 | File synced before link | 82 | 83 | Same prior files and confirmation blocked |
+| Linked before directory sync | 84 | 85 | Intent alone withholds findings. Both original files confirm read-only. A byte-for-byte replacement result is refused. |
 | Directory synced before acknowledgement | 78 | 79 | Intent alone withholds findings, completed pair confirms without rewriting |
 
 The harness only retries the pre-link trials because it controls the exact
-exit point. The six exits per review test process loss. Machine power loss,
+exit point. A separate synthetic journal exercises both exits just after
+linking, without reissuing either publication. The eight exits per review
+test process loss. Machine power loss,
 storage failure and rollback of every copy remain unverified. Local
 journal files provide no independent timestamp, approval or authority to
 resume delivery.
