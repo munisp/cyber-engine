@@ -756,6 +756,13 @@ def check_custody(report):
                       summit=tenant|dict(publication=dict(**publication,child_exit=76,
                           retry='unchanged',waiting_checked=False),interruption=dict(child_exit=74,status='committed',
                           retry='duplicate',sequence=33,stale_rejected=True))))
+    expected['aging'] = {
+        name:dict(evaluations=['unknown','deferred'],source_failures=failures,
+                  matched_rows=1,revoked=True,promoted=False,pending=0,
+                  case_history=dict(stale_events=1,stale_evaluations=1,deferred_evaluations=1,
+                                    report_events=0,gap_events=0,reused_reports=0,
+                                    passes_before_case=0,scheduler_updates=0))
+        for name,failures in [('harbor',0),('summit',1)]}
     # Of the first 32 packets, ten fail and five are unknown. Timing can
     # vary, but the restart must split those fifteen between both states.
     require(type(report) is dict and type(report.get('tenants')) is dict

@@ -1233,6 +1233,17 @@ class PreflightTests(unittest.TestCase):
             for field,bad in [('report_events',True),('report_events',0),('gap_events',2),
                               ('passes_before_case',1),('scheduler_updates',-1),('reused_reports',0)]])
 
+    def test_resealed_recovery_cannot_credit_stale_or_deferred_proof(self):
+        for name,wrong in [('harbor',1),('summit',0)]:
+            prefix=['aging',name]
+            self.assert_evidence_rejected('custody',[
+                (prefix+path,bad) for path,bad in [
+                    (['evaluations'],['pass','deferred']),(['source_failures'],wrong),
+                    (['promoted'],True),(['revoked'],False),(['matched_rows'],True),
+                    (['pending'],1),(['case_history','stale_events'],0),
+                    (['case_history','report_events'],1),(['case_history','scheduler_updates'],1),
+                    (['case_history','deferred_evaluations'],False)]])
+
     def test_restored_cases_must_match_both_live_tenant_histories(self):
         self.assert_evidence_rejected('custody',[
             (['tenants',name]+suffix+['case_history',field],bad)

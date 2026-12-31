@@ -680,6 +680,128 @@ class ScanSuite(unittest.TestCase):
         self.assertEqual(len(self.cases()),1)
         self.assertEqual(self.cases('summit'),[])
 
+    def test_stale_source_pass_remains_an_open_gap_after_restore_review(self):
+        plan=self.enroll()
+        self.report(plan,'pass',now()-950)
+        first,=self.run_due(plan)
+        self.assertEqual((first['result'],first['reason']),('unknown','stale'))
+        self.assertEqual(self.run_due(plan),[first])
+        self.act(plan,'revoke')
+        self.assertEqual(self.case_links(plan),dict(report_events=0,gap_events=0,reused_reports=1,
+            passes_before_case=0,scheduler_updates=0,stale_events=1,stale_evaluations=2,
+            deferred_evaluations=0))
+
+    def test_same_unknown_report_gets_one_new_event_when_it_ages(self):
+        plan=self.enroll()
+        stamp=now()-800
+        self.report(plan,'unknown',stamp)
+        first,=self.run_due(plan)
+        at=stamp+900
+        current,=cycle(self.cfg,'harbor',lambda:at)
+        self.assertEqual(current,first)
+        stale,=cycle(self.cfg,'harbor',lambda:at+60)
+        self.assertEqual(stale['report_ref'],first['report_ref'])
+        self.assertNotEqual(stale['evidence'],first['evidence'])
+        self.assertEqual(cycle(self.cfg,'harbor',lambda:at+120),[stale])
+        self.act(plan,'revoke')
+        self.assertEqual(self.case_links(plan),dict(report_events=1,gap_events=0,reused_reports=2,
+            passes_before_case=0,scheduler_updates=1,stale_events=1,stale_evaluations=2,
+            deferred_evaluations=0))
+
+    def test_shortened_maintenance_preserves_cursor_until_exact_end(self):
+        plan=self.enroll()
+        stamp=now()
+        self.report(plan,'fail',stamp-1000)
+        self.report(plan,'pass',stamp-1)
+        for duration in (300,90):
+            self.request('admin','maintenance',dict(source='identity',expires=stamp+duration))
+            item,=self.run_due(plan)
+            self.assertEqual((item['reason'],item['evidence']),('maintenance',None))
+        self.request('admin','maintenance',dict(source='network',expires=stamp+300))
+        cfg=create(self.path).state.cfg
+        stale,=cycle(cfg,'harbor',lambda:stamp+90)
+        passed,=cycle(cfg,'harbor',lambda:stamp+92)
+        self.assertEqual((stale['reason'],passed['result']),('stale','pass'))
+        self.assertEqual(stale['incident'],passed['incident'])
+        self.act(plan,'revoke')
+        self.assertEqual(self.case_links(plan),dict(report_events=1,gap_events=0,reused_reports=0,
+            passes_before_case=0,scheduler_updates=1,stale_events=1,stale_evaluations=1,
+            deferred_evaluations=2))
+
+    def test_maintenance_preserves_last_evidence_across_repeated_read(self):
+        plan=self.enroll()
+        stamp=now()
+        self.report(plan,'fail',stamp-3)
+        first,=self.run_due(plan)
+        self.request('admin','maintenance',dict(source='identity',expires=stamp+90))
+        paused,=self.run_due(plan)
+        self.assertEqual(paused['evidence'],first['evidence'])
+        self.assertEqual(cycle(self.cfg,'harbor',lambda:stamp+90),[first])
+        self.act(plan,'revoke')
+        self.assertEqual(self.case_links(plan),dict(report_events=1,gap_events=0,reused_reports=1,
+            passes_before_case=0,scheduler_updates=0,stale_events=0,stale_evaluations=0,
+            deferred_evaluations=1))
+
+    def test_case_replay_rejects_later_maintenance_as_authority(self):
+        plan=self.enroll()
+        self.run_due(plan)
+        with patch('cyberengine.assessment.read_signal',return_value=('deferred',None,'maintenance')), \
+                patch('cyberengine.assessment.signal_deadline',return_value=None):
+            self.run_due(plan)
+        self.request('admin','maintenance',dict(source='identity',expires=now()+90))
+        self.act(plan,'revoke')
+        with self.assertRaises(ValueError):
+            self.case_links(plan)
+
+    def test_case_replay_rejects_early_staleness_even_with_signed_gap(self):
+        plan=self.enroll()
+        stamp=now()
+        self.report(plan,'pass',stamp)
+        with patch('cyberengine.assessment.read_signal',return_value=('unknown',stamp,'stale')):
+            self.run_due(plan)
+        self.act(plan,'revoke')
+        with self.assertRaises(ValueError):
+            self.case_links(plan)
+
+    def test_case_replay_rejects_evaluation_inside_maintenance(self):
+        plan=self.enroll()
+        self.request('admin','maintenance',dict(source='identity',expires=now()+90))
+        with patch('cyberengine.assessment.read_signal',return_value=('unknown',None,'missing')):
+            self.run_due(plan)
+        self.act(plan,'revoke')
+        with self.assertRaises(ValueError):
+            self.case_links(plan)
+
+    def test_case_replay_rejects_a_changed_pointer_during_deferral(self):
+        from cyberengine import assessment
+        plan=self.enroll()
+        self.report(plan,'unknown',now()-1000)
+        self.run_due(plan)
+        self.request('admin','maintenance',dict(source='identity',expires=now()+90))
+        original=assessment.record
+        def lose_pointer(*args):
+            return original(*args) | dict(evidence=None)
+        with patch.object(assessment,'record',lose_pointer):
+            self.run_due(plan)
+        self.act(plan,'revoke')
+        with self.assertRaises(ValueError):
+            self.case_links(plan)
+
+    def test_case_replay_rejects_skipping_queued_unknown_after_deferral(self):
+        plan=self.enroll()
+        first,=self.run_due(plan)
+        stamp=now()
+        self.report(plan,'unknown',stamp-4)
+        self.report(plan,'pass',stamp-2)
+        self.request('admin','maintenance',dict(source='identity',expires=stamp+90))
+        self.assertEqual(self.run_due(plan)[0]['evidence'],first['evidence'])
+        with patch('cyberengine.assessment.pending_adverse',return_value=None):
+            selected,=cycle(self.cfg,'harbor',lambda:stamp+90)
+        self.assertEqual(selected['result'],'pass')
+        self.act(plan,'revoke')
+        with self.assertRaisesRegex(ValueError,'inconsistent assessment history'):
+            self.case_links(plan)
+
     def case_links(self,plan):
         from scripts.case_history import open_case_history
         with txn(self.cfg,'harbor',False) as db:

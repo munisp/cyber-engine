@@ -500,6 +500,78 @@ def exercise(lab):
                 independent_custody=False,customer_acceptance='pending')
 
 
+def aging(lab):
+    """Recover a stale pass and a stale failure, each followed by a deferral."""
+    from scripts.restore_delivery import rehearse
+    lab.engine()
+    lab.client.base_url = lab.api
+    cfg = load(lab.path)
+    saved = {}
+    for tenant in TENANTS:
+        feed = Source(lab,tenant)
+        plan = feed.binding[1]
+        packet = canonical(dict(tenant=tenant,enrollment=plan,control='access-policy',asset='app',
+                                sequence=1,previous=GENESIS,observed_at=now()-960,
+                                report={'result':tenant=='harbor'})).encode()
+        feed.packets.append((packet,feed.source.sign(packet)))
+        feed.stage(1,*feed.packets[0])
+        require(feed.send()==dict(state='accepted',sequence=1),'old observation not delivered')
+
+        def result(generation):
+            with txn(cfg,tenant,False) as db:
+                row = db.execute('SELECT results FROM assessment WHERE plan=? AND generation=?',
+                                 (plan,generation)).fetchone()
+                return json.loads(row[0])[0] if row else None
+
+        wait(lambda:result(1),'stale evaluation',seconds=25)
+        first = result(1)
+        require(first['result']=='unknown' and first['reason']=='stale' and first['evidence'],
+                'stale evidence used as current')
+        answer = lab.client.post(f'/v1/{tenant}/maintenance',
+            headers={'Authorization':'Bearer '+issue(lab.path,tenant,'admin')},
+            json=dict(source='identity',expires=now()+180))
+        require(answer.status_code==200,'maintenance failed')
+        feed.call('assessment-command',dict(command='run',enrollment=plan))
+        wait(lambda:result(2),'deferred evaluation',seconds=25)
+        second = result(2)
+        require(second['result']=='deferred' and second['reason']=='maintenance'
+                and second['evidence']==first['evidence'] and second['incident']==first['incident'],
+                'maintenance replaced evidence')
+        archive = feed.checkpoint()
+        feed.call('assessment-command',dict(command='revoke',enrollment=plan))
+        saved[tenant] = (feed,archive,first,second)
+    lab.stop('engine')
+    results = {}
+    for tenant,(feed,archive,first,second) in saved.items():
+        key = Ed25519PrivateKey.generate()
+        receipt = seal(cfg,tenant,key)
+        image = lab.root/(tenant+'.sealed')
+        require(snapshot(cfg,tenant,image)==receipt['body']['head'],'aging snapshot mismatch')
+        with txn(cfg,tenant,False) as db:
+            db.execute('PRAGMA query_only=ON')
+            require(verify(db,cfg,tenant)==receipt['body']['head'],'moved aging checkpoint')
+            before = open_case_history(db,feed.binding)
+        restored = rehearse(cfg,feed.binding,feed.public,feed.second,*archive,
+                            key.public_key().public_bytes_raw(),receipt,digest(receipt),
+                            image,sha256(image.read_bytes()).hexdigest(),case_history=True)
+        require(restored['case_history']==before and restored['revoked'] and not restored['promoted'],
+                'aging case changed on recovery')
+        results[tenant] = dict(evaluations=[first['result'],second['result']],
+                               source_failures=restored['history']['failures'],case_history=before,
+                               matched_rows=restored['matched_rows'],revoked=restored['revoked'],
+                               promoted=restored['promoted'],pending=restored['pending_operations'])
+    return results
+
+
+def run_aging():
+    with tempfile.TemporaryDirectory() as directory:
+        lab = Lab(Path(directory))
+        try:
+            return aging(lab)
+        finally:
+            lab.close()
+
+
 if __name__=='__main__':
     require(os.geteuid()!=0,'unprivileged account required')
     os.umask(0o077)
@@ -510,4 +582,5 @@ if __name__=='__main__':
             result=exercise(lab)
         finally:
             lab.close()
+    result['aging'] = run_aging()
     print(json.dumps(result,indent=2,sort_keys=True))

@@ -34,6 +34,11 @@ test_all_passive_controls_withhold_tied_replacements (tests.test_assessment.Scan
 test_audit_rejects_edited_history (tests.test_assessment.ScanSuite.test_audit_rejects_edited_history) ... ok
 test_backlog_and_read_only_views_cannot_authorize_old_closure (tests.test_assessment.ScanSuite.test_backlog_and_read_only_views_cannot_authorize_old_closure) ... ok
 test_backlog_metrics_before_first_cycle_and_after_restart (tests.test_assessment.ScanSuite.test_backlog_metrics_before_first_cycle_and_after_restart) ... ok
+test_case_replay_rejects_a_changed_pointer_during_deferral (tests.test_assessment.ScanSuite.test_case_replay_rejects_a_changed_pointer_during_deferral) ... ok
+test_case_replay_rejects_early_staleness_even_with_signed_gap (tests.test_assessment.ScanSuite.test_case_replay_rejects_early_staleness_even_with_signed_gap) ... ok
+test_case_replay_rejects_evaluation_inside_maintenance (tests.test_assessment.ScanSuite.test_case_replay_rejects_evaluation_inside_maintenance) ... ok
+test_case_replay_rejects_later_maintenance_as_authority (tests.test_assessment.ScanSuite.test_case_replay_rejects_later_maintenance_as_authority) ... ok
+test_case_replay_rejects_skipping_queued_unknown_after_deferral (tests.test_assessment.ScanSuite.test_case_replay_rejects_skipping_queued_unknown_after_deferral) ... ok
 test_competing_workers_keep_tenant_gap_cursors_separate (tests.test_assessment.ScanSuite.test_competing_workers_keep_tenant_gap_cursors_separate) ... ok
 test_completed_restore_with_partial_evidence_stays_under_review (tests.test_assessment.ScanSuite.test_completed_restore_with_partial_evidence_stays_under_review) ... ok
 test_concurrent_ticks_and_restart (tests.test_assessment.ScanSuite.test_concurrent_ticks_and_restart) ... ok
@@ -56,6 +61,7 @@ test_interrupted_cursor_and_maintenance_preserve_unread_failures (tests.test_ass
 test_maintenance_and_staleness_withhold_signal_reference (tests.test_assessment.ScanSuite.test_maintenance_and_staleness_withhold_signal_reference) ... ok
 test_maintenance_end_during_receipt_retries_pending_failure (tests.test_assessment.ScanSuite.test_maintenance_end_during_receipt_retries_pending_failure) ... ok
 test_maintenance_keeps_cursor_and_requires_completed_reassessment (tests.test_assessment.ScanSuite.test_maintenance_keeps_cursor_and_requires_completed_reassessment) ... ok
+test_maintenance_preserves_last_evidence_across_repeated_read (tests.test_assessment.ScanSuite.test_maintenance_preserves_last_evidence_across_repeated_read) ... ok
 test_maintenance_suppression (tests.test_assessment.ScanSuite.test_maintenance_suppression) ... ok
 test_metrics_content_negotiation (tests.test_assessment.ScanSuite.test_metrics_content_negotiation) ... ok
 test_missing_review_cannot_support_closure (tests.test_assessment.ScanSuite.test_missing_review_cannot_support_closure) ... ok
@@ -104,13 +110,16 @@ test_retirement_refuses_new_commit_between_checkpoint_and_replay (tests.test_ass
 test_retirement_review_requires_current_checkpoint_and_correct_binding (tests.test_assessment.ScanSuite.test_retirement_review_requires_current_checkpoint_and_correct_binding) ... ok
 test_retirement_waits_for_last_overlapping_record (tests.test_assessment.ScanSuite.test_retirement_waits_for_last_overlapping_record) ... ok
 test_revoke_mid_backlog_keeps_new_plan_separate (tests.test_assessment.ScanSuite.test_revoke_mid_backlog_keeps_new_plan_separate) ... ok
+test_same_unknown_report_gets_one_new_event_when_it_ages (tests.test_assessment.ScanSuite.test_same_unknown_report_gets_one_new_event_when_it_ages) ... ok
 test_shared_host_control_keeps_independent_asset_cursors (tests.test_assessment.ScanSuite.test_shared_host_control_keeps_independent_asset_cursors) ... ok
+test_shortened_maintenance_preserves_cursor_until_exact_end (tests.test_assessment.ScanSuite.test_shortened_maintenance_preserves_cursor_until_exact_end) ... ok
 test_signed_backlog_command_requires_exact_checkpoint_and_returns_counts_only (tests.test_assessment.ScanSuite.test_signed_backlog_command_requires_exact_checkpoint_and_returns_counts_only) ... ok
 test_signed_projection_cannot_substitute_for_the_scheduler_attachment (tests.test_assessment.ScanSuite.test_signed_projection_cannot_substitute_for_the_scheduler_attachment) ... ok
 test_signed_result_must_reference_its_actual_observation (tests.test_assessment.ScanSuite.test_signed_result_must_reference_its_actual_observation) ... ok
 test_source_freshness (tests.test_assessment.ScanSuite.test_source_freshness) ... ok
 test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_and_missing_are_unknown) ... ok
 test_stale_failure_does_not_consume_newer_adverse_reports (tests.test_assessment.ScanSuite.test_stale_failure_does_not_consume_newer_adverse_reports) ... ok
+test_stale_source_pass_remains_an_open_gap_after_restore_review (tests.test_assessment.ScanSuite.test_stale_source_pass_remains_an_open_gap_after_restore_review) ... ok
 test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
 test_tied_events_use_all_witnesses_in_stable_order (tests.test_assessment.ScanSuite.test_tied_events_use_all_witnesses_in_stable_order) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
@@ -609,6 +618,7 @@ test_resealed_provider_pass_preserves_prior_gap (tests.test_hold.PreflightTests.
 test_resealed_publication_cannot_conflate_staging_and_acceptance (tests.test_hold.PreflightTests.test_resealed_publication_cannot_conflate_staging_and_acceptance) ... ok
 test_resealed_read_recovery_requires_continuity_and_new_receipts (tests.test_hold.PreflightTests.test_resealed_read_recovery_requires_continuity_and_new_receipts) ... ok
 test_resealed_reader_history_requires_interruption_and_complete_replay (tests.test_hold.PreflightTests.test_resealed_reader_history_requires_interruption_and_complete_replay) ... ok
+test_resealed_recovery_cannot_credit_stale_or_deferred_proof (tests.test_hold.PreflightTests.test_resealed_recovery_cannot_credit_stale_or_deferred_proof) ... ok
 test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix (tests.test_hold.PreflightTests.test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix) ... ok
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_restart_needs_both_exact_ledger_prefixes (tests.test_hold.PreflightTests.test_resealed_restart_needs_both_exact_ledger_prefixes) ... ok
@@ -1206,6 +1216,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1206 tests in 392.957s
+Ran 1216 tests in 410.110s
 
 OK

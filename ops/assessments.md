@@ -8,7 +8,31 @@ An unchanged assessment can reuse its event only within the same enrollment, for
 
 The local provider and two-tenant custody drills replay each case from the signed scheduler history. They reconstruct the opening event, subsequent updates and final binding, then compare those records with the quarantined copy. The public counts distinguish report events, missing evidence, repeated references and passes before a case opened. The opening event counts once. Only subsequent changes count as scheduler updates.
 
-For a withdrawn, single-binding exercise with one open case and no human decisions, add `--case-history` to the offline `scripts.restore_delivery` command. This additional check requires the dedicated scheduler history, fresh reports or initial gaps, and complete retained evidence. It rejects other profiles, including previously coalesced adverse reports without separate event witnesses. Preserve those archives for separate review. Never backfill events from the current case pointer. A successful comparison confers no approval.
+For a withdrawn, single-binding exercise with one open case and no human decisions, add `--case-history` to the offline `scripts.restore_delivery` command. This additional check requires the dedicated scheduler history and complete retained evidence. It accepts initial gaps, fresh reports, stale reports and maintenance deferrals. It rejects other profiles, including previously coalesced adverse reports without separate event witnesses. Preserve those archives for separate review. Never backfill events from the current case pointer. A successful comparison confers no approval.
+
+### Case evidence after a report expires
+
+The reviewer merges signed report receipts and maintenance instructions with the
+case events and scheduler evaluations in tenant ledger order. It checks the
+evaluation against the oldest waiting adverse report or the latest applicable
+report. A maintenance window must apply to that source before the evaluation.
+During the window the last case and evidence pointers must stay unchanged.
+A deferred result does not consume a waiting report.
+
+When the age exceeds the control limit, even a passing source report yields
+an unknown assessment. A transition from a fresh unknown to a stale unknown
+requires a separate case event. Further reads of the same stale proof reuse
+that event. The reviewer counts fresh report events, missing evidence and
+stale events separately. For histories with stale or deferred evaluations it
+also returns `stale_events`, `stale_evaluations` and `deferred_evaluations`.
+The source verdict remains part of the delivery history.
+
+In the separate aging exercise in `make custody`, each synthetic tenant sends
+one signed observation over loopback HTTPS. One producer reports a pass and
+the other reports a failure. Both observations are already stale. The scheduler
+evaluates each again during maintenance. After withdrawal and shutdown, the
+drill compares each open case with a restore from an encrypted snapshot and
+a signed delivery archive. A match grants no permission to resume or close a case.
 
 ## Reconcile maintenance after recovery
 
