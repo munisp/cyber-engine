@@ -316,6 +316,17 @@ Drain time measures the additional wait for the final receipt. A missing receipt
                      f"<td>{row['awaiting_receipt']}</td><td>{row['confirmed']}</td>"
                      f"<td>{row['drain_us']/1000:.2f}</td></tr>")
     html_out += "</tbody></table>"
+    html_out += """<h3>Delivery phases for 200 batches per tenant</h3>
+<p>Client measurements start after local capture and any wait to resume.
+The request includes client work, loopback transport and response validation.
+Each column reports a separate 95th percentile. Adding the columns would mix different batches.</p>
+<table><thead><tr><th>Tenant</th><th>Reserve (ms)</th><th>Request (ms)</th>
+<th>Store receipt (ms)</th></tr></thead><tbody>"""
+    for tenant, row in stream['delivery_phases'].items():
+        cells = ''.join(f"<td>{row['p95_us'][phase]/1000:.3f}</td>"
+                        for phase in ('reserve', 'request', 'record'))
+        html_out += f"<tr><td>{escape(tenant)}</td>{cells}</tr>"
+    html_out += "</tbody></table>"
     html_out += """<h3>Late batches by tenant</h3>
 <p>Peak overdue counts scheduled batches past deadline without a stored receipt at the same time.
 The next two columns split late receipts by whether the sender still had time when it started.
@@ -375,14 +386,15 @@ Import durations can overlap. Successful starts still verify both complete ledge
         html_out += f"<td>{sum(phase.values())/1000:.2f}</td></tr>"
     html_out += "</tbody></table>"
     html_out += """<h3>Live checks before delivery resumes</h3>
-<p>The supervisor checked one tenant at a time. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. For each tenant, the supervisor also verified the signed batches due but unsent at the start of final review. These checks did not issue delivery receipts. Times below are part of validation.</p>
-<table><thead><tr><th>After batch</th><th>First tenant</th><th>Harbor (ms)</th><th>Summit (ms)</th><th>Final review (ms)</th><th>Verified reads</th><th>Unsent batches checked per tenant</th></tr></thead><tbody>"""
+<p>The supervisor checked one tenant at a time. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. For each tenant, the supervisor also verified the signed batches due but unsent through the final decision. A new slot during review required checking both queues again. These checks did not issue delivery receipts. Times below are part of validation.</p>
+<table><thead><tr><th>After batch</th><th>First tenant</th><th>Harbor (ms)</th><th>Summit (ms)</th><th>Final review (ms)</th><th>Verified reads</th><th>Extra queue checks</th><th>Unsent batches checked per tenant</th></tr></thead><tbody>"""
     for batch, group in zip((66,133), stream['release_checks'], strict=True):
         live = group['live_us']
         html_out += f"<tr><td>{batch}</td><td>{escape(min(live,key=live.get))}</td>"
         for start, end in (live['harbor'], live['summit'], group['review_us']):
             html_out += f"<td>{(end-start)/1000:.2f}</td>"
         html_out += f"<td>{sum(group['verified_reads'].values())}</td>"
+        html_out += f"<td>{len(group['extensions_us'])}</td>"
         html_out += f"<td>{group['verified_backlog']['harbor']['batches']}</td></tr>"
     html_out += "</tbody></table>"
     html_out += """<h3>Recovered restart receipts</h3>

@@ -338,9 +338,23 @@ Use private regular files outside the checkout. Distribute the trusted pin and d
 
 ## Inventory backlog at restart
 
-In `make stream`, capture continues while both inventory senders pause after batches 66 and 133. At the start of final review the supervisor fixes a cutoff on the same monotonic clock used for the 600 ms schedule. Include a batch due exactly at that instant. Wait up to 30 seconds per tenant for its last due capture. The single writer publishes completion in order.
+In `make stream`, capture continues while both inventory senders pause after batches 66 and 133. At the start of final review the supervisor sets an initial cutoff on the same monotonic clock used for the 600 ms schedule. Include a batch due exactly at that instant. Wait up to 30 seconds per tenant for its last due capture. The single writer publishes completion in order.
 
 Before either sender resumes, read the unsent batches through that cutoff from both private stores. Check the producer manifest, scoped inventory fields, digest and signature of each capture. Compare file identities across the ledger and handoff review. Any disagreement stops both senders. Preserve the private evidence and investigate before retrying. Later captures may append while review runs. The normal reservation checks still run for each send.
+
+The supervisor samples the clock again after sealing the live read receipts
+and rechecking file identities. If another batch is now due, it verifies the
+entire unsent range for both tenants again, including the new batch.
+It never repeats the ledger requests, signs another receipt or reserves a
+delivery in an extra pass. Each pass must extend the range, which ends at
+batch 200. A clock regression or failed check blocks release. Preserve the
+files for review, including any receipts written before a later check failed.
+
+`release_checks[].extensions_us` records each new cutoff. The last timestamp
+in `review_us` marks the decision. Preflight counts due slots independently
+through that instant, including one exactly at the decision. The decision
+precedes sender bookkeeping and the first new reservation. Batches due
+after the decision still require normal per-send checks.
 
 The per-tenant counts in `release_checks[].verified_backlog` describe work verified at each pause. They grant no delivery credit. A long pause can cause a future window to be checked twice. Use ledger receipts for delivered totals. The final review duration includes any wait for local capture and does not establish an availability target.
 

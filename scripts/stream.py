@@ -319,6 +319,50 @@ def review_backlog(boxes, staged, observed, first, cutoff, review):
     return checked
 
 
+def review_through_release(boxes, staged, observed, first, clock, finalize):
+    """Recheck the whole due range if a new slot opens during either review.
+
+    Each additional pass covers at least one more batch, up to ROUNDS.
+    Only the initial pass can seal live receipts. No pass starts delivery.
+    """
+    start = cutoff = clock()
+    extensions = []
+
+    def stop(at):
+        require(type(at) is int and at >= 0, 'invalid release clock')
+        return min(ROUNDS, max(first, 1 + at // (INTERVAL_MS * 1000)))
+
+    while True:
+        checked = review_backlog(boxes, staged, observed, first, cutoff,
+                                 finalize if not extensions else lambda: None)
+        end = clock()
+        limit = stop(end)
+        require(end >= cutoff and end > start, 'release clock regressed')
+        if limit == stop(cutoff):
+            return dict(review_us=[start, end], extensions_us=extensions, verified_backlog=checked)
+        extensions.append(end)
+        cutoff = end
+
+
+def delivery_phases(timings, calls):
+    """Split client latency at the actual submission and validated response."""
+    require(set(calls) == set(timings) == set(TENANTS), 'wrong sender timelines')
+    report = {}
+    for tenant in TENANTS:
+        points = calls[tenant]
+        require(len(points) == len(timings[tenant]) == ROUNDS, 'missing submission')
+        reserve, request, record = [], [], []
+        for (start, end), (sent, replied) in zip(timings[tenant], points, strict=True):
+            require(all(type(v) is int for v in (start, sent, replied, end))
+                    and 0 <= start < sent < replied < end, 'invalid delivery timeline')
+            reserve.append(sent - start)
+            request.append(replied - sent)
+            record.append(end - replied)
+        report[tenant] = dict(submit_and_reply_us=points, p95_us=dict(
+            reserve=sorted(reserve)[189], request=sorted(request)[189], record=sorted(record)[189]))
+    return report
+
+
 def pacing_summary(samples, pauses, elapsed, phases, replays):
     """All times are relative microseconds. A deadline is the next scheduled slot."""
     interval = INTERVAL_MS * 1000
@@ -1085,10 +1129,16 @@ def exercise(lab, archive):
 
     boxes={t:reopen(t,create=True) for t in TENANTS}
     verified={t:[] for t in TENANTS}
+    calls = {t: [] for t in TENANTS}
+
     def publish(t,n):
         def submit(events):
             require(len(events) == SIZE, 'incomplete inventory batch')
-            return submit_batch(lab.client, f'{lab.api}/v1/{t}/events', tokens[t,'inventory'], events)
+            require(len(calls[t]) == n, 'out of order submission')
+            sent = clock()
+            response = submit_batch(lab.client, f'{lab.api}/v1/{t}/events', tokens[t,'inventory'], events)
+            calls[t].append([sent, clock()])
+            return response
         deliver_capture(boxes[t], n, staged[t][n].result(timeout=30), submit)
 
     timings = {t:[] for t in TENANTS}
@@ -1208,22 +1258,20 @@ def exercise(lab, archive):
                         windows[t] = [start, steps[t]['after']]
 
                 def authorize(observed, restored):
-                    start = clock()
                     verified_reads = {}
 
-                    def check_ledgers():
+                    def finalize():
                         for t in TENANTS:
                             verified_reads[t] = verify_restart_reads(config, t, tails[t], reads[t])
                         confirm(observed)
+                        for t in TENANTS:
+                            path = lab.root / f'{t}.{n}.reads.receipt'
+                            pin = retain_reads(path, read_signer, t, n, tails[t], reads[t])
+                            receipts[t].append((path, pin))
 
-                    backlog = review_backlog(restored, staged, observed, n, start, check_ledgers)
-                    for t in TENANTS:
-                        path = lab.root / f'{t}.{n}.reads.receipt'
-                        pin = retain_reads(path, read_signer, t, n, tails[t], reads[t])
-                        receipts[t].append((path, pin))
-                    release_checks.append(dict(live_us=windows, completed_us=steps, verified_reads=verified_reads,
-                                               verified_backlog=backlog,
-                                               review_us=[start, clock()]))
+                    decision = review_through_release(restored, staged, observed, n, clock, finalize)
+                    release_checks.append(dict(live_us=windows, completed_us=steps,
+                                               verified_reads=verified_reads, **decision))
 
                 def activate():
                     nonlocal confirm
@@ -1294,6 +1342,7 @@ def exercise(lab, archive):
     return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
         witness=dict(verified_records=verified, independent_custody=False,
                      original_captures={t:len(times) for t,times in captures.items()}),
+        delivery_phases=delivery_phases(timings, calls),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
         refusal_checks=refusals, planned_imports_us=preparations,
         signed_handoffs=handoffs, release_checks=release_checks,

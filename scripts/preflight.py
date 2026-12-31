@@ -153,7 +153,7 @@ def check_release_windows(checks, pacing, capture):
     """The two live checks must finish before the final review and resumption."""
     require(type(checks) is list and len(checks) == 2)
     for i, group in enumerate(checks):
-        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads','verified_backlog','completed_us'})
+        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads','verified_backlog','completed_us','extensions_us'})
         exact(group['verified_reads'], dict(harbor=3, summit=3))
         live = group['live_us']
         require(type(live) is dict and set(live) == {'harbor','summit'})
@@ -175,13 +175,43 @@ def check_release_windows(checks, pacing, capture):
         first, second = sorted(live.values())
         require(first[1] <= second[0] and second[1] <= review[0])
         sent = (66, 133)[i]
-        stop = min(200, max(sent, 1 + review[0] // 600_000))
+        # Independently count scheduled slots, including one exactly at decision time.
+        def due(stamp):
+            return sum(n * 600_000 <= stamp for n in range(sent, 200))
+
+        extensions = group['extensions_us']
+        require(type(extensions) is list and len(extensions) <= 200 - sent and integers(extensions))
+        last = review[0]
+        for stamp in extensions:
+            require(last < stamp <= review[1] and due(stamp) > due(last))
+            last = stamp
+        require(due(last) == due(review[1]))
+        stop = sent + due(last)
         expected = {}
         for tenant in ('harbor','summit'):
             times = capture[tenant]['captured_us'][sent:stop]
             require(all(at <= review[1] for at in times))
             expected[tenant] = dict(batches=len(times), events=50*len(times))
         exact(group['verified_backlog'], expected)
+
+
+def check_delivery_phases(report, pacing):
+    tracks = pacing['send_and_receipt_us']
+    require(type(report) is dict and set(report) == set(tracks))
+    for tenant, track in tracks.items():
+        row = report[tenant]
+        require(type(row) is dict)
+        calls = row.get('submit_and_reply_us')
+        require(type(calls) is list and len(calls) == len(track) == 200)
+        samples = dict(reserve=[], request=[], record=[])
+        for pair, bounds in zip(calls, track, strict=True):
+            require(type(pair) is list and len(pair) == 2 and integers(pair))
+            times = [bounds[0], *pair, bounds[1]]
+            for phase, left, right in zip(samples, times[:-1], times[1:], strict=True):
+                require(left < right)
+                samples[phase].append(right - left)
+        percentiles = {k: sorted(v)[(95*len(v)+99)//100-1] for k,v in samples.items()}
+        exact(row, dict(submit_and_reply_us=calls, p95_us=percentiles))
 
 
 def expected_review_handoff():
@@ -245,6 +275,7 @@ def check_stream(report):
         earliest = start
     capture = stream.pop('capture',None)
     check_capture(capture,pacing)
+    check_delivery_phases(stream.pop('delivery_phases',None), pacing)
     check_release_windows(stream.pop('release_checks', None), pacing, capture)
     reads=stream.pop('loaded_metrics').copy()
     slowest=reads.pop('max_ms',None)

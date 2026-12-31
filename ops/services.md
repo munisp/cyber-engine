@@ -720,6 +720,16 @@ the number of missed 600 ms slots, and both scheduled and send-to-receipt
 latency. A faster local verification step alone cannot establish service
 availability.
 
+For each tenant, `delivery_phases.submit_and_reply_us` records the
+monotonic time before calling the local batch client and the time it
+returns a validated response. Pair those points by batch index with
+`pacing.send_and_receipt_us`. The three intervals cover reservation and
+local checks, the client request, and final verification and receipt
+storage. Scheduled waiting and capture precede all three. Preflight
+checks all 400 ordered pairs and recomputes each phase's nearest-rank
+95th percentile independently. The intervals describe client observations.
+They cannot isolate server processing time or prove the cause of a delay.
+
 #### Retaining the restart reads through recovery
 
 Each time the stream stops after 66 or 133 accepted batches per tenant,

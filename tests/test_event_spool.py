@@ -459,6 +459,42 @@ class CaptureRecovery(unittest.TestCase):
         copy.chmod(0o600)
         copy.replace(path)
 
+    def test_review_follows_new_due_captures_without_reissuing_reads(self):
+        from scripts.stream import pause_senders, review_through_release
+        _, restored, staged, _ = self.due_pair()
+        observed = pause_senders(restored, 1)
+        finalized = []
+        times = iter([1_199_999, 1_200_000, 1_200_010])
+        result = review_through_release(restored, staged, observed, 1, times.__next__,
+                                        lambda: finalized.append(True))
+        self.assertEqual(finalized, [True])
+        self.assertEqual(result['extensions_us'], [1_200_000])
+        self.assertEqual(result['review_us'], [1_199_999, 1_200_010])
+        for tenant, box in restored.items():
+            self.assertEqual(result['verified_backlog'][tenant]['batches'], 2)
+            self.assertEqual(box.position[0], 1)
+            self.assertFalse(box.pending)
+
+    def test_changed_newly_due_capture_blocks_both_senders(self):
+        from scripts.stream import pause_senders, review_through_release
+        _, restored, staged, _ = self.due_pair()
+        observed = pause_senders(restored, 1)
+        times = iter([1_000_000, 1_200_001])
+        path = restored['summit'].box.folder/'2.batch'
+        with self.assertRaises(ValueError):
+            review_through_release(restored, staged, observed, 1, times.__next__,
+                                   lambda: self.replace_capture_file(path))
+        self.assertEqual(pause_senders(restored, 1), observed)
+
+    def test_clock_rollback_during_extended_review_stops_release(self):
+        from scripts.stream import pause_senders, review_through_release
+        _, restored, staged, _ = self.due_pair()
+        observed = pause_senders(restored, 1)
+        times = iter([1_000_000, 1_200_001, 1_200_000])
+        with self.assertRaisesRegex(RuntimeError, 'clock regressed'):
+            review_through_release(restored, staged, observed, 1, times.__next__, lambda: None)
+        self.assertEqual(pause_senders(restored, 1), observed)
+
     def test_original_capture_required_before_either_tenant_resumes(self):
         _, restored, _, verify = self.due_pair()
         box = restored['summit']

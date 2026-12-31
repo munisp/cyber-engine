@@ -1612,7 +1612,7 @@ class PreflightTests(unittest.TestCase):
         self.assert_evidence_rejected('stream', changes)
 
     def paced(self, samples, pauses=(25,27)):
-        from scripts.stream import capture_summary, pacing_summary
+        from scripts.stream import capture_summary, pacing_summary, delivery_phases
         tracks = {t: [] for t in samples}
         barriers = []
         for i in range(200):
@@ -1639,6 +1639,8 @@ class PreflightTests(unittest.TestCase):
                     permitted_us=first+1,joining_us=first+1,last_us=first+2,turn_wait_us=delay,
                     review_overlap_us=0,overlap_us=int(delay==0),records=(133,267)[i])
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
+            delivery_phases=delivery_phases(tracks, {
+                t:[[a+1,b-1] for a,b in track] for t,track in tracks.items()}),
             planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
             refusal_checks={
                 role:dict(reason=reason,imports_us=[barriers[0][1]+n,barriers[0][1]+n+1])
@@ -1646,11 +1648,55 @@ class PreflightTests(unittest.TestCase):
             release_checks=[dict(live_us=dict(harbor=[end-9,end-5],summit=[end-5,end-1]),
                                  completed_us={t:dict(audit=a+1,before=a+2,rejection=a+3,after=a+4)
                                                for t,a in [('harbor',end-9),('summit',end-5)]},
+                                 extensions_us=[end] if end%600_000==0 and end<120_000_000 else [],
                                  review_us=[end-1,end],verified_reads=dict(harbor=3,summit=3),
                                  verified_backlog={t:dict(batches=n,events=n*50) for t in tracks})
                             for first,(_,end) in zip((66,133),barriers)
-                            for n in [max(0,min(200,(end-1)//600_000+1)-first)]],
+                            for n in [max(0,min(200,end//600_000+1)-first)]],
             capture=capture_summary(stored,tracks,barriers))
+
+    def test_release_cannot_omit_a_batch_due_at_the_decision(self):
+        from scripts.preflight import check_stream
+        baseline = json.loads(self.data['evidence/stream.json'])
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (600_000, 600_000))
+        check_stream(baseline | result)
+        check = result['release_checks'][0]
+        self.assertEqual(check['verified_backlog']['harbor']['batches'], 2)
+        when = check['review_us'][1]
+        for invalid in ([], [True], [when-1], [when+1], [when,when], [float(when)]):
+            check['extensions_us'] = invalid
+            with self.assertRaises(ValueError):
+                check_stream(baseline | result)
+        check['extensions_us'] = [when]
+        check['verified_backlog']['summit'] = dict(batches=1, events=50)
+        with self.assertRaises(ValueError):
+            check_stream(baseline | result)
+
+    def test_delivery_phases_reject_incomplete_or_shifted_evidence(self):
+        changes = [(['delivery_phases'], {})]
+        report = json.loads(self.data['evidence/stream.json'])
+        for t, samples in report['pacing']['send_and_receipt_us'].items():
+            start, end = samples[0]
+            root = ['delivery_phases',t]
+            calls = root+['submit_and_reply_us']
+            changes.extend([(calls, []), (calls+[0], [start,end-1]),
+                            (calls+[0], [start+1,end]), (calls+[0], [end-1,start+1]),
+                            (calls+[0,0], True), (calls+[199,1], 2**63)])
+            for field in ('reserve','request','record'):
+                changes.append((root+['p95_us',field], 0))
+        self.assert_evidence_rejected('stream', changes)
+
+    def test_phase_percentiles_use_individual_batch_durations(self):
+        from scripts.stream import delivery_phases
+        from scripts.preflight import check_delivery_phases
+        tracks = {t:[[i*500, i*500+400] for i in range(200)] for t in ('harbor','summit')}
+        calls = {t:[[a+1,a+2+i] for i,(a,b) in enumerate(track)] for t,track in tracks.items()}
+        report = delivery_phases(tracks, calls)
+        self.assertEqual(report['harbor']['p95_us'], dict(reserve=1, request=190, record=388))
+        check_delivery_phases(report, dict(send_and_receipt_us=tracks))
+        calls['summit'].pop()
+        with self.assertRaises(RuntimeError):
+            delivery_phases(tracks, calls)
 
     def test_preparation_belongs_to_the_prior_delivery_window(self):
         report = json.loads(self.data['evidence/stream.json'])
@@ -1850,7 +1896,7 @@ class PreflightTests(unittest.TestCase):
         # This review extends into the next window. All due captures are
         # checked even though only 67 can be sent before the next pause.
         self.assertEqual(result['release_checks'][0]['verified_backlog']['summit'],
-                         dict(batches=75, events=3750))
+                         dict(batches=76, events=3800))
         times = {t:r['captured_us'] for t,r in result['capture'].items()}
         pauses = result['pacing']['restart_checks_us']
         # A capture on resumption counts as saved. The next occurs after resumption.
