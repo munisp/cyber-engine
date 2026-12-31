@@ -153,7 +153,8 @@ def check_release_windows(checks, pacing, capture):
     """The two live checks must finish before the final review and resumption."""
     require(type(checks) is list and len(checks) == 2)
     for i, group in enumerate(checks):
-        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads','verified_backlog','completed_us','extensions_us'})
+        require(type(group) is dict and set(group) == {'live_us','review_us','verified_reads','verified_backlog','completed_us','extensions_us',
+                                                     'ledger_us','guarded_passes'})
         exact(group['verified_reads'], dict(harbor=3, summit=3))
         live = group['live_us']
         require(type(live) is dict and set(live) == {'harbor','summit'})
@@ -174,6 +175,14 @@ def check_release_windows(checks, pacing, capture):
             require(points[-1] == finish and all(a < b for a,b in zip(points, points[1:])))
         first, second = sorted(live.values())
         require(first[1] <= second[0] and second[1] <= review[0])
+        # A replay starts only after its own complete HTTPS sequence.
+        # It may run during the peer's live requests. Both must finish
+        # before any decision about releasing captured batches.
+        ledgers = group['ledger_us']
+        require(type(ledgers) is dict and set(ledgers) == set(live))
+        for tenant, interval in ledgers.items():
+            require(type(interval) is list and len(interval) == 2 and integers(interval)
+                    and live[tenant][1] <= interval[0] < interval[1] <= review[0])
         sent = (66, 133)[i]
         # Independently count scheduled slots, including one exactly at decision time.
         def due(stamp):
@@ -181,6 +190,7 @@ def check_release_windows(checks, pacing, capture):
 
         extensions = group['extensions_us']
         require(type(extensions) is list and len(extensions) <= 200 - sent and integers(extensions))
+        exact(group["guarded_passes"], 1+len(extensions))
         last = review[0]
         for stamp in extensions:
             require(last < stamp <= review[1] and due(stamp) > due(last))
@@ -250,10 +260,14 @@ def check_stream(report):
     check_pacing(pacing, duration, windows, latency)
     notices = stream.pop('listener_notified_us', None)
     require(type(notices) is list and len(notices) == 2 and integers(notices))
-    for notified, phase, (_, end) in zip(notices, pacing['restart_phases_us'],
-                                         pacing['restart_checks_us'], strict=True):
+    startup = stream.pop('startup_checks', None)
+    require(type(startup) is list and len(startup) == 2)
+    for notified, marks, phase, (_, end) in zip(notices, startup, pacing['restart_phases_us'],
+                                                pacing['restart_checks_us'], strict=True):
         ready = end - phase['validation']
-        require(ready - phase['startup'] < notified < ready)
+        require(type(marks) is dict and set(marks) == {'dispatched_us','rechecked_us'}
+                and integers(marks.values()) and ready - phase['startup'] < marks['dispatched_us']
+                < notified < marks['rechecked_us'] < ready)
     imports = stream.pop('planned_imports_us', None)
     require(type(imports) is list and len(imports) == 2)
     exact(stream.pop('signed_handoffs', None), 2)

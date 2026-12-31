@@ -77,6 +77,107 @@ class CollectorReview(unittest.TestCase):
             reads.append((data['audit_tag'], digest([params, None, data['data']])))
         return point, reads
 
+    def watched_reads(self):
+        # Match the private file mode of the disposable stream processes.
+        for tenant in ('harbor','summit'):
+            (self.cfg['_root']/tenant/'state.db').chmod(0o600)
+        return self.live_reads()
+
+    def test_release_watch_refuses_nonprivate_database(self):
+        from contextlib import ExitStack
+        from scripts.stream import watch_reads
+        point, reads = self.watched_reads()
+        (self.cfg['_root']/'harbor'/'state.db').chmod(0o640)
+        with ExitStack() as stack, self.assertRaises(ValueError):
+            watch_reads(stack,self.cfg,'harbor',point,reads)
+
+    def test_release_watch_allows_peer_activity_and_rollback(self):
+        from contextlib import ExitStack
+        from scripts.stream import watch_reads, verify_restart_reads
+        from concurrent.futures import ThreadPoolExecutor
+        point, reads = self.watched_reads()
+        with ExitStack() as stack, ThreadPoolExecutor(1) as workers:
+            check = workers.submit(watch_reads,stack,self.cfg,'harbor',point,reads).result()
+            self.assertEqual(verify_restart_reads(self.cfg,'harbor',point,reads),3)
+            self.request('analyst','metrics',t='summit')
+            with self.assertRaises(InterruptedError):
+                with txn(self.cfg,'harbor') as db:
+                    db.execute('CREATE TABLE rolled_back(id INTEGER)')
+                    raise InterruptedError
+            check()
+            check()
+
+    def test_release_watch_rejects_later_authenticated_read(self):
+        from contextlib import ExitStack
+        from scripts.stream import watch_reads
+        point, reads = self.watched_reads()
+        with ExitStack() as stack:
+            check = watch_reads(stack,self.cfg,'harbor',point,reads)
+            self.request('analyst','metrics')
+            with self.assertRaises(RuntimeError):
+                check()
+
+    def test_release_watch_rejects_commit_even_if_the_audit_tail_is_unchanged(self):
+        from contextlib import ExitStack
+        from scripts.stream import watch_reads
+        point, reads = self.watched_reads()
+        with ExitStack() as stack:
+            check = watch_reads(stack,self.cfg,'harbor',point,reads)
+            with txn(self.cfg,'harbor') as db:
+                db.execute('CREATE TABLE new_generation(id INTEGER)')
+            with self.assertRaises(RuntimeError):
+                check()
+
+    def test_release_watch_refuses_byte_identical_key_replacement(self):
+        from contextlib import ExitStack
+        from scripts.stream import watch_reads
+        from cyberengine.stage import write_private
+        point, reads = self.watched_reads()
+        with ExitStack() as stack:
+            check = watch_reads(stack,self.cfg,'harbor',point,reads)
+            key = self.cfg['_root']/'harbor'/'audit.key'
+            replacement = key.with_suffix('.copy')
+            write_private(replacement,key.read_bytes())
+            replacement.replace(key)
+            with self.assertRaises(RuntimeError):
+                check()
+
+    def test_release_watch_requires_matching_terminal_position_and_scope(self):
+        from contextlib import ExitStack
+        from scripts.stream import watch_reads
+        point, reads = self.watched_reads()
+        with ExitStack() as stack:
+            for tenant,cut,samples in [('summit',point,reads),('harbor',point,reads[::-1]),
+                    ('harbor',point,reads[:2]),('harbor',point|dict(seq=point['seq']-1),reads)]:
+                with self.subTest(tenant=tenant),self.assertRaises(RuntimeError):
+                    watch_reads(stack,self.cfg,tenant,cut,samples)
+            with self.assertRaises(RuntimeError):
+                watch_reads(stack,self.cfg|dict(mode='other'),'harbor',point,reads)
+
+    def test_release_watch_rechecks_earlier_seals_even_when_replaced_identically(self):
+        from scripts.stream import check_seals
+        from scripts.anchor import save
+        from cyberengine.private_files import versions
+        with tempfile.TemporaryDirectory() as folder:
+            archives = {}
+            for tenant in ('harbor','summit'):
+                archives[tenant] = []
+                for cut in (66,133):
+                    path = Path(folder)/(tenant+str(cut))
+                    archives[tenant].append((path,save(path,[tenant,cut])))
+            before = versions(*(p for group in archives.values() for p,_ in group))
+            check_seals(archives,before)
+            first = archives['harbor'][0][0]
+            tmp = first.with_suffix('.replacement')
+            save(tmp,['harbor',66])
+            tmp.replace(first)
+            with self.assertRaises(RuntimeError):
+                check_seals(archives,before)
+            fresh = versions(*(p for group in archives.values() for p,_ in group))
+            archives['harbor'][0] = (first,archives['summit'][0][1])
+            with self.assertRaises(RuntimeError):
+                check_seals(archives,fresh)
+
     def test_restart_requires_distinct_ordered_reads_at_the_exact_cut(self):
         from scripts.stream import verify_restart_reads
         point, reads = self.live_reads()

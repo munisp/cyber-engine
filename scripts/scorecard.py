@@ -391,22 +391,26 @@ Import durations can overlap. Successful starts still verify both complete ledge
     html_out += """<h3>Guarded startup breakdown (ms)</h3>
 <p>Startup includes the private listener notification and the subsequent handoff and HTTPS checks.
 The notification alone cannot release a sender. Both rows are included in the startup totals above.</p>
-<table><thead><tr><th>After batch</th><th>Through notification</th>
-<th>Notification to HTTPS confirmation</th></tr></thead><tbody>"""
+<table><thead><tr><th>After batch</th><th>Dispatch</th><th>Wait for listener</th>
+<th>Recheck handoff</th><th>HTTPS health and return</th></tr></thead><tbody>"""
     pacing = stream['pacing']
-    for batch, notified, phase, (_, end) in zip((66,133), stream['listener_notified_us'],
-            pacing['restart_phases_us'], pacing['restart_checks_us'], strict=True):
-        after = end - phase['validation'] - notified
-        html_out += (f"<tr><td>{batch}</td><td>{(phase['startup']-after)/1000:.2f}</td>"
-                     f"<td>{after/1000:.2f}</td></tr>")
+    for batch, marks, notified, phase, (_, end) in zip((66,133), stream['startup_checks'],
+            stream['listener_notified_us'], pacing['restart_phases_us'], pacing['restart_checks_us'], strict=True):
+        ready = end - phase['validation']
+        points = [ready-phase['startup'], marks['dispatched_us'], notified, marks['rechecked_us'], ready]
+        html_out += f"<tr><td>{batch}</td>"
+        for left,right in zip(points,points[1:]):
+            html_out += f"<td>{(right-left)/1000:.2f}</td>"
+        html_out += "</tr>"
     html_out += "</tbody></table>"
     html_out += """<h3>Live checks before delivery resumes</h3>
-<p>The supervisor checked one tenant at a time. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. For each tenant, the supervisor also verified the signed batches due but unsent through the final decision. A new slot during review required checking both queues again. These checks did not issue delivery receipts. Times below are part of validation.</p>
-<table><thead><tr><th>After batch</th><th>First tenant</th><th>Harbor (ms)</th><th>Summit (ms)</th><th>Final review (ms)</th><th>Verified reads</th><th>Extra queue checks</th><th>Unsent batches checked per tenant</th></tr></thead><tbody>"""
+<p>HTTPS checks ran one tenant at a time. One ledger replay could overlap the other tenant’s HTTPS checks. Overlap is included in both durations. The supervisor rechecked both stores and sealed receipts on every review pass. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. For each tenant, the supervisor also verified the signed batches due but unsent through the final decision. A new slot during review required checking both queues again. These checks did not issue delivery receipts. Times below are part of validation.</p>
+<table><thead><tr><th>After batch</th><th>First tenant</th><th>Harbor HTTPS (ms)</th><th>Summit HTTPS (ms)</th><th>Harbor replay (ms)</th><th>Summit replay (ms)</th><th>Final review (ms)</th><th>Verified reads</th><th>Extra queue checks</th><th>Unsent batches checked per tenant</th></tr></thead><tbody>"""
     for batch, group in zip((66,133), stream['release_checks'], strict=True):
         live = group['live_us']
         html_out += f"<tr><td>{batch}</td><td>{escape(min(live,key=live.get))}</td>"
-        for start, end in (live['harbor'], live['summit'], group['review_us']):
+        ledger = group['ledger_us']
+        for start, end in (live['harbor'], live['summit'], ledger['harbor'], ledger['summit'], group['review_us']):
             html_out += f"<td>{(end-start)/1000:.2f}</td>"
         html_out += f"<td>{sum(group['verified_reads'].values())}</td>"
         html_out += f"<td>{len(group['extensions_us'])}</td>"

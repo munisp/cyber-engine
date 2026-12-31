@@ -502,6 +502,22 @@ class CaptureRecovery(unittest.TestCase):
             self.assertEqual(box.position[0], 1)
             self.assertFalse(box.pending)
 
+    def test_ledger_change_on_extended_pass_blocks_both_senders(self):
+        from scripts.stream import pause_senders, review_through_release
+        _, restored, staged, _ = self.due_pair()
+        observed = pause_senders(restored, 1)
+        times = iter([1_199_999, 1_200_000, 1_200_010])
+        calls = []
+        def guard():
+            calls.append('guard')
+            if len(calls)==3:
+                raise RuntimeError('advanced during extension')
+        with self.assertRaisesRegex(RuntimeError, 'advanced during extension'):
+            review_through_release(restored, staged, observed, 1, times.__next__,
+                                   lambda: calls.append('seal'), recheck=guard)
+        self.assertEqual(calls,['seal','guard','guard'])
+        self.assertEqual(pause_senders(restored, 1), observed)
+
     def test_changed_newly_due_capture_blocks_both_senders(self):
         from scripts.stream import pause_senders, review_through_release
         _, restored, staged, _ = self.due_pair()

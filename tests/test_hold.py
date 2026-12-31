@@ -1646,7 +1646,7 @@ class PreflightTests(unittest.TestCase):
                 start = max(due, track[-1][1] if track else 0)
                 track.append([start, start+round(samples[t][i]*1_000_000)])
         elapsed = max(120_000_000, *(v[-1][1] for v in tracks.values()))
-        phases = [dict(pinning=1, shutdown=1, signing=1, startup=2, validation=p-5-2*i,
+        phases = [dict(pinning=1, shutdown=1, signing=1, startup=4, validation=p-7-2*i,
                        stale_refusal=i, reviewer_refusal=i) for i,p in enumerate(pauses)]
         stored = {t:[i*600_000 for i in range(200)] for t in samples}
         replays = []
@@ -1661,15 +1661,20 @@ class PreflightTests(unittest.TestCase):
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             delivery_phases=delivery_phases(tracks, {
                 t:[[a+1,b-1] for a,b in track] for t,track in tracks.items()}),
-            listener_notified_us=[end-phase['validation']-1
+            startup_checks=[dict(dispatched_us=end-phase['validation']-3,
+                                 rechecked_us=end-phase['validation']-1)
+                            for (_,end),phase in zip(barriers,phases,strict=True)],
+            listener_notified_us=[end-phase['validation']-2
                                   for (_,end),phase in zip(barriers,phases,strict=True)],
             planned_imports_us=[[0,1], [barriers[0][1],barriers[0][1]+1]],
             refusal_checks={
                 role:dict(reason=reason,imports_us=[barriers[0][1]+n,barriers[0][1]+n+1])
                 for n,(role,reason) in enumerate((('stale','audit_tail'),('reviewer','signature')),1)},
-            release_checks=[dict(live_us=dict(harbor=[end-9,end-5],summit=[end-5,end-1]),
+            release_checks=[dict(live_us=dict(harbor=[end-10,end-6],summit=[end-6,end-2]),
+                                 ledger_us=dict(harbor=[end-6,end-5],summit=[end-2,end-1]),
+                                 guarded_passes=1+int(end%600_000==0 and end<120_000_000),
                                  completed_us={t:dict(audit=a+1,before=a+2,rejection=a+3,after=a+4)
-                                               for t,a in [('harbor',end-9),('summit',end-5)]},
+                                               for t,a in [('harbor',end-10),('summit',end-6)]},
                                  extensions_us=[end] if end%600_000==0 and end<120_000_000 else [],
                                  review_us=[end-1,end],verified_reads=dict(harbor=3,summit=3),
                                  verified_backlog={t:dict(batches=n,events=n*50) for t in tracks})
@@ -1719,6 +1724,28 @@ class PreflightTests(unittest.TestCase):
         calls['summit'].pop()
         with self.assertRaises(RuntimeError):
             delivery_phases(tracks, calls)
+
+    def test_restart_requires_replay_after_own_reads_before_joint_release(self):
+        stream=json.loads(self.data['evidence/stream.json'])
+        changes=[]
+        for i,group in enumerate(stream['release_checks']):
+            key=['release_checks',i]
+            changes.extend([(key+['guarded_passes'],True),
+                            (key+['guarded_passes'],group['guarded_passes']+1),
+                            (key+['ledger_us'],{})])
+            for tenant,(start,end) in group['ledger_us'].items():
+                changes.extend([(key+['ledger_us',tenant],bad) for bad in (
+                    [start,start],[True,end],[start,group['review_us'][0]+1],
+                    [group['live_us'][tenant][1]-1,end])])
+        self.assert_evidence_rejected('stream',changes)
+
+    def test_startup_breakdown_rejects_missing_and_misordered_boundaries(self):
+        stream=json.loads(self.data['evidence/stream.json'])
+        changes=[(['startup_checks'],[]),(['startup_checks'],stream['startup_checks'][::-1])]
+        for i,notice in enumerate(stream['listener_notified_us']):
+            for name in ('dispatched_us','rechecked_us'):
+                changes.extend([(['startup_checks',i,name],bad) for bad in (notice,True,0,2**63)])
+        self.assert_evidence_rejected('stream',changes)
 
     def test_listener_observations_must_fall_inside_each_guarded_start(self):
         report = json.loads(self.data['evidence/stream.json'])
@@ -1791,8 +1818,8 @@ class PreflightTests(unittest.TestCase):
         row = timing['sender_replay'][1]['summit']
         start = timing['restart_checks_us'][1][0]
         row.update(queued_us=start+4,first_us=start+4,replayed_us=start+5,
-                   permitted_us=start+6,joining_us=start+8,turn_wait_us=2,
-                   last_us=start+9,review_overlap_us=1,overlap_us=0)
+                   permitted_us=start+6,joining_us=start+10,turn_wait_us=4,
+                   last_us=start+11,review_overlap_us=1,overlap_us=0)
         check_stream(baseline | result)
         for key, value in [('first_us',start+3), ('joining_us',start+4),
                            ('replayed_us',start+7), ('overlap_us',1), ('review_overlap_us',3)]:

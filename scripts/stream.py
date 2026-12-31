@@ -1,7 +1,7 @@
 """Paced synthetic batches through two loopback TLS sessions and two clean API restarts."""
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from threading import Event, Lock
-from contextlib import closing
+from contextlib import closing, ExitStack
 import json
 import sqlite3
 import subprocess
@@ -21,6 +21,7 @@ from cyberengine.collect import submit_batch
 from scripts.event_review import manifest, reconcile, record_tag, read_tags
 from scripts.inventory_review import review as review_inventory
 from cyberengine.relay import read_file
+from cyberengine.private_files import versions
 from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import canonical,digest,now,load,snapshot,recover,verify,txn
@@ -162,6 +163,45 @@ def verify_restart_reads(config, tenant, tail, samples):
     return len(actual)
 
 
+def watch_reads(stack, config, tenant, tail, samples):
+    """Watch a verified cut for commits while the other tenant finishes.
+
+    A dedicated read-only connection observes data_version in autocommit
+    mode. Never compare versions from different connections or keep an open
+    read transaction that would hide a later commit. Only the supervisor
+    uses the observer after both validation workers have drained.
+    """
+    require(config.get('mode') == 'isolated' and tenant in TENANTS
+            and tenant in config['tenants'] and len(samples) == 3, 'invalid read scope')
+    folder = config['_root']/tenant
+    path = folder/'state.db'
+    files = (path, folder/'audit.key')
+    original = versions(*files)
+    db = stack.enter_context(closing(sqlite3.connect(
+        path.as_uri()+'?mode=ro', uri=True, isolation_level=None, check_same_thread=False)))
+    db.execute('PRAGMA query_only=ON')
+    version = db.execute('PRAGMA data_version').fetchone()
+    expected = (tail['seq']+3, samples[-1][0])
+
+    def check():
+        require(not db.in_transaction and versions(*files) == original, 'restart files changed')
+        head = db.execute('SELECT seq,tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
+        require(head == expected and db.execute('PRAGMA data_version').fetchone() == version
+                and versions(*files) == original, 'restart ledger advanced')
+    check()
+    return check
+
+
+def check_seals(receipts, original):
+    """Recheck all retained read receipts, including the preceding restart."""
+    paths = [path for t in TENANTS for path, _ in receipts[t]]
+    require(versions(*paths) == original, 'changed read receipt files')
+    for t in TENANTS:
+        for path, pin in receipts[t]:
+            require(sha256(read_file(path,4096)).hexdigest() == pin, 'changed read receipt')
+    require(versions(*paths) == original, 'changed read receipt files')
+
+
 def retain_reads(path, signer, tenant, batches, tail, samples):
     """Seal a successful live comparison before allowing delivery to resume."""
     require(len(samples) == 3 and type(batches) is int and batches > 0, 'incomplete read proof')
@@ -264,8 +304,12 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
     results = {t: job.result() for t,job in jobs.items()}
     # Always drain both checks, even if one raises. No worker may be
     # using the shared client when the supervisor shuts down the API.
-    checks = [pool.submit(check_api, t) for t in TENANTS]
-    wait(checks)
+    checks = []
+    try:
+        for tenant in TENANTS:
+            checks.append(pool.submit(check_api, tenant))
+    finally:
+        wait(checks)
     for check in checks:
         check.result()
     restored, timings, observed = {}, {}, {}
@@ -320,7 +364,7 @@ def review_backlog(boxes, staged, observed, first, cutoff, review):
     return checked
 
 
-def review_through_release(boxes, staged, observed, first, clock, finalize):
+def review_through_release(boxes, staged, observed, first, clock, finalize, *, recheck=None):
     """Recheck the whole due range if a new slot opens during either review.
 
     Each additional pass covers at least one more batch, up to ROUNDS.
@@ -336,6 +380,8 @@ def review_through_release(boxes, staged, observed, first, clock, finalize):
     while True:
         checked = review_backlog(boxes, staged, observed, first, cutoff,
                                  finalize if not extensions else lambda: None)
+        if recheck is not None:
+            recheck()
         end = clock()
         limit = stop(end)
         require(end >= cutoff and end > start, 'release clock regressed')
@@ -1247,6 +1293,7 @@ def exercise(lab, archive):
     supervisor = Ed25519PrivateKey.generate()
     preparations = []
     notifications = []
+    startup_checks = []
     trials = {}
     imports = {}
     refusals = {}
@@ -1325,6 +1372,7 @@ def exercise(lab, archive):
                 # normal publishing remain independent for the two tenants.
                 turn = Lock()
                 reads, windows, steps = {}, {}, {}
+                guards, ledgers, verified_reads = {}, {}, {}
 
                 def validate(t):
                     with turn:
@@ -1352,35 +1400,57 @@ def exercise(lab, archive):
                             steps[t]['after' if attempt else 'before'] = clock()
                         windows[t] = [start, steps[t]['after']]
 
+                        guards[t] = watch_reads(observers, config, t, tail, reads[t])
+                    # A full replay on this tenant can overlap the peer's
+                    # HTTPS checks. No shared SQLite transaction or sender.
+                    begin = clock()
+                    verified_reads[t] = verify_restart_reads(config, t, tail, reads[t])
+                    guards[t]()
+                    ledgers[t] = [begin, clock()]
+
                 def authorize(observed, restored):
-                    verified_reads = {}
+                    sealed = None
 
                     def finalize():
+                        nonlocal sealed
                         for t in TENANTS:
-                            verified_reads[t] = verify_restart_reads(config, t, tails[t], reads[t])
+                            guards[t]()
                         confirm(observed)
                         for t in TENANTS:
                             path = lab.root / f'{t}.{n}.reads.receipt'
                             pin = retain_reads(path, read_signer, t, n, tails[t], reads[t])
                             receipts[t].append((path, pin))
+                        sealed = versions(*(path for t in TENANTS for path, _ in receipts[t]))
 
-                    decision = review_through_release(restored, staged, observed, n, clock, finalize)
-                    release_checks.append(dict(live_us=windows, completed_us=steps,
+                    def recheck():
+                        confirm(observed)
+                        check_seals(receipts, sealed)
+                        for t in TENANTS:
+                            guards[t]()
+
+                    decision = review_through_release(restored, staged, observed, n, clock, finalize,
+                                                      recheck=recheck)
+                    release_checks.append(dict(live_us=windows, completed_us=steps, ledger_us=ledgers,
+                                               guarded_passes=1+len(decision['extensions_us']),
                                                verified_reads=verified_reads, **decision))
 
                 def activate():
                     nonlocal confirm
-                    checked, confirm, notified = stream_restart.activate(
+                    checked, confirm, marks = stream_restart.activate(
                         lab, previous, supervisor, challenge, n, boundary)
-                    notifications.append((notified-origin)//1000)
+                    dispatched, notified, rechecked = [(stamp-origin)//1000 for stamp in marks]
+                    notifications.append(notified)
+                    startup_checks.append(dict(dispatched_us=dispatched, rechecked_us=rechecked))
                     return checked
 
                 confirm = None
-                boxes, checked, ready, replay = restart_senders(
-                    pool, boundary, n, lambda t: reopen(t, config=config), activate, validate, clock,
-                    review=review,
-                    confirm=authorize)
-                require(launch < notifications[-1] < ready, 'invalid listener timing')
+                with ExitStack() as observers:
+                    boxes, checked, ready, replay = restart_senders(
+                        pool, boundary, n, lambda t: reopen(t, config=config), activate, validate, clock,
+                        review=review, confirm=authorize)
+                marks = startup_checks[-1]
+                require(launch < marks['dispatched_us'] < notifications[-1] < marks['rechecked_us'] < ready,
+                        'invalid listener timing')
                 handoffs += 1
                 replays.append(replay)
                 guarded.append(dict(matched_prefix=matches, shutdown=shutdown, checkpoint_tenants=checked, stale_exit=stale_exit,
@@ -1442,6 +1512,7 @@ def exercise(lab, archive):
         delivery_phases=delivery_phases(timings, calls),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,
         refusal_checks=refusals, planned_imports_us=preparations, listener_notified_us=notifications,
+        startup_checks=startup_checks,
         signed_handoffs=handoffs, release_checks=release_checks,
         guarded_restarts=guarded,clean_restarts=len(restart_rows),restart_rows_per_tenant=restart_rows,
         missing_or_extra_rows=0,

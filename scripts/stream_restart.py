@@ -221,6 +221,7 @@ def health_count(raw):
 
 def activate(lab, proofs, signer, challenge, count, boundaries):
     endpoint, confirm, pin = dispatch(lab, proofs, signer, challenge, count, boundaries, 'standby')
+    dispatched = time.monotonic_ns()
     os.replace(lab.root/'standby.log', lab.root/'engine.log')
     lab.jobs['engine'] = lab.jobs.pop('standby')
     lab.api = 'https://' + endpoint
@@ -228,9 +229,10 @@ def activate(lab, proofs, signer, challenge, count, boundaries):
     notified = await_listener(proc.stdout, pin, proc.pid)
     require(proc.poll() is None)
     confirm(boundaries)
+    rechecked = time.monotonic_ns()
     response = lab.client.get(lab.api+'/healthz')
     require(response.status_code == 200 and proc.poll() is None)
-    return health_count(response.content), confirm, notified
+    return health_count(response.content), confirm, (dispatched, notified, rechecked)
 
 
 def confirm_refusal(role, path, proofs):
