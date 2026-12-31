@@ -41,6 +41,33 @@ class InventorySpool(unittest.TestCase):
         self.box.reserve(i)
         self.box.record(i, digest(['synthetic receipt', i]))
 
+    def test_full_batch_encoding_matches_independent_receipt_and_envelope(self):
+        import json
+        from hashlib import sha256
+        from scripts.event_spool import PURPOSE
+        raw = dict(events=[ev('inventory', str(i), at=100, principal='analyst',
+                              count=i, version='v1.0', component='lib') for i in range(200)])
+        request = Batch.model_validate(raw).model_dump()
+        def encode(obj):
+            return json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()
+        expected = sha256(encode([{}, request, dict(accepted=200, dropped=0)])).hexdigest()
+        folder = self.root/'large'
+        folder.mkdir(mode=0o700)
+        producer = Ed25519PrivateKey.generate()
+        path = self.root/'large.manifest'
+        pin = save(path, manifest(self.cfg, 'harbor', 'inventory', [raw], producer))
+        box = Outbox(folder, self.cfg, 'harbor', (path, producer.public_key(), pin))
+        self.assertEqual(box.entries, ((200, expected),))
+        box.capture(0, raw)
+        packet = dict(purpose=PURPOSE, pin=pin, index=0, request=request)
+        self.assertEqual((folder/'0.batch').read_bytes(), encode(packet))
+        self.assertEqual(box.read(0), request['events'])
+        request['events'][-1]['count'] = 0
+        (folder/'0.batch').write_bytes(encode(packet))
+        with self.assertRaises(ValueError):
+            box.reserve(0)
+        self.assertFalse((folder/'0.claim').exists())
+
     def test_saved_batch_requires_exact_envelope_and_nested_encoding(self):
         self.box.capture(0, self.batches[0])
         path = self.folder/'0.batch'
@@ -342,14 +369,14 @@ class CaptureRecovery(unittest.TestCase):
         pin = box.prefix_pin(stopped=True)
         validate = box.box.checked
 
-        def change(index, batch):
+        def change(index, batch, **kwargs):
             if index == 3:
                 path = self.journal/'0.witness'
                 replacement = self.root/'copy'
                 replacement.write_bytes(path.read_bytes())
                 replacement.chmod(0o600)
                 replacement.replace(path)
-            return validate(index, batch)
+            return validate(index, batch, **kwargs)
 
         with patch.object(box.box, 'checked', side_effect=change), self.assertRaises(ReviewRequired):
             box.resume_capture(self.export, reviewed=pin)
@@ -577,6 +604,147 @@ class CaptureRecovery(unittest.TestCase):
             deliver_capture(box, 1, stamp, self.fail)
         with self.assertRaises(ReviewRequired):
             self.open()
+
+    def test_replaced_manifest_blocks_first_intent_without_writing(self):
+        for path in (self.sender[0], self.data/'manifest.pin', self.captures/'manifest.pin'):
+            box = self.open()
+            self.replace_capture_file(path)
+            with self.subTest(file=path.name), self.assertRaises(ValueError):
+                box.reserve(1)
+            self.assertFalse(box.pending)
+            self.assertFalse((self.journal/'3.witness').exists())
+            self.assertFalse((self.data/'1.claim').exists())
+
+    def test_identical_replacement_during_intent_stops_before_claim(self):
+        from unittest.mock import patch
+        box = self.open()
+        write = box._append
+
+        def change(phase, position):
+            write(phase, position)
+            self.replace_capture_file(self.data/'1.batch')
+
+        with patch.object(box, '_append', side_effect=change), self.assertRaises(ValueError):
+            box.reserve(1)
+        self.assertFalse((self.data/'1.claim').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_claim_replacement_after_reservation_never_reaches_transport(self):
+        from scripts.stream import deliver_capture
+        from unittest.mock import patch
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        reserve = box.reserve
+
+        def replace(index):
+            events = reserve(index)
+            self.replace_capture_file(self.data/'1.claim')
+            return events
+
+        with patch.object(box, 'reserve', side_effect=replace), self.assertRaises(ValueError):
+            deliver_capture(box, 1, stamp, self.fail)
+        self.assertFalse((self.data/'1.tag').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_pending_intent_replacement_requires_review_after_reply(self):
+        from scripts.stream import deliver_capture
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        calls = []
+
+        def submit(events):
+            calls.append(len(events))
+            self.replace_capture_file(self.journal/'3.witness')
+            return dict(accepted=1, dropped=0), digest('synthetic receipt')
+
+        with self.assertRaises(ValueError):
+            deliver_capture(box, 1, stamp, submit)
+        self.assertEqual(calls, [1])
+        self.assertFalse((self.data/'1.tag').exists())
+        self.assertFalse((self.journal/'4.witness').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_changed_intent_pin_blocks_receipt_without_capture_worker(self):
+        box = self.open()
+        box.reserve(1)
+        self.replace_capture_file(self.pins/'3.pin')
+        with self.assertRaises(ValueError):
+            box.record(1, digest('response'))
+        self.assertFalse((self.data/'1.tag').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_replaced_provisional_tag_during_capture_scan_cannot_be_signed(self):
+        from unittest.mock import patch
+        box = self.open()
+        box.reserve(1)
+        box.capture(2, self.export[2])
+        scan = box._observe_captures
+
+        def replace(phase, position):
+            scan(phase, position)
+            self.replace_capture_file(self.data/'1.tag')
+
+        with patch.object(box, '_observe_captures', side_effect=replace), self.assertRaises(ValueError):
+            box.record(1, digest('reply'))
+        self.assertTrue(box.pending)
+        self.assertFalse((self.journal/'4.witness').exists())
+        self.assertFalse((self.pins/'4.pin').exists())
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_unexpected_tag_after_claim_blocks_transport_and_receipt(self):
+        from scripts.stream import deliver_capture
+        from unittest.mock import patch
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        reserve = box.reserve
+        tag = self.data/'1.tag'
+
+        def unexpected(index):
+            events = reserve(index)
+            tag.write_text(digest('unconfirmed'))
+            tag.chmod(0o600)
+            return events
+
+        with patch.object(box, 'reserve', side_effect=unexpected), self.assertRaises(ReviewRequired):
+            deliver_capture(box, 1, stamp, self.fail)
+        with self.assertRaises(ReviewRequired):
+            box.record(1, digest('late'))
+        self.assertEqual(tag.read_text(), digest('unconfirmed'))
+        self.assertFalse((self.journal/'4.witness').exists())
+
+    def test_partial_tag_loss_does_not_allow_reuse_of_live_reservation(self):
+        box = self.open()
+        box.reserve(1)
+        path = box.box.record(1, digest('provisional'))
+        path.unlink()
+        with self.assertRaises(ReviewRequired):
+            box.confirm_reservation(1)
+        with self.assertRaises(ReviewRequired):
+            box.record(1, digest('replacement'))
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
+    def test_concurrent_later_capture_preserves_checked_reservation(self):
+        box = self.open()
+        original = box.reserve(1)
+        self.assertEqual(len(original), 1)
+        with self.assertRaises(ValueError):
+            box.confirm_reservation(True)
+        with self.assertRaises(ValueError):
+            box.confirm_reservation(2)
+        box.capture(2, self.export[2])
+        box.confirm_reservation(1)
+        box.record(1, digest('reply'))
+        with self.assertRaises(ValueError):
+            box.confirm_reservation(1)
+        restored = self.open()
+        self.assertEqual(restored.position, box.position)
+        self.assertEqual(restored.capture_floor, 3)
 
     def test_changed_capture_while_waiting_for_reply_requires_review(self):
         from scripts.stream import deliver_capture

@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 from cyberengine.relay import read_file
 from cyberengine.private_files import directory_ids, revision
-from cyberengine.store import canonical, digest
+from cyberengine.store import canonical, digest, digest_canonical
 from cyberengine.types import Batch, Strict
 from legacy.defense import unique_keys
 from scripts.anchor import save
@@ -97,14 +97,21 @@ class Outbox:
         self.position = (0, self.pin)
         self._restore(self.position if expected is None else expected, captures)
 
-    def checked(self, index, raw):
+    def checked(self, index, raw, *, saved=None):
         require(type(index) is int and 0 <= index < len(self.entries))
         batch = Batch.model_validate(raw)
         count = len(batch.events)
         require(count and not batch.dropped and all(e.kind == 'inventory' and e.asset in self.assets for e in batch.events))
         request = batch.model_dump()
-        ref = digest([{}, request, dict(accepted=count, dropped=0)])
+        # Encode the normalized request once. It must be the same JSON in
+        # both the API receipt and the saved envelope, including defaults.
+        encoded = canonical(request)
+        result = canonical(dict(accepted=count, dropped=0))
+        ref = digest_canonical('[{},' + encoded + ',' + result + ']')
         require(self.entries[index] == (count, ref))
+        if saved is not None:
+            header = canonical(dict(index=index, pin=self.pin, purpose=PURPOSE))
+            require(saved == (header[:-1] + ',"request":' + encoded + '}').encode())
         return request
 
     def capture(self, index, batch):
@@ -126,8 +133,7 @@ class Outbox:
         # Decode and validate in one pass. The exact canonical comparison below
         # also rejects repeated keys, aliases and noncanonical encodings.
         item = SavedBatch.model_validate_json(raw)
-        request = self.checked(index, item.request)
-        require(raw == canonical(dict(purpose=PURPOSE, pin=self.pin, index=index, request=request)).encode())
+        request = self.checked(index, item.request, saved=raw)
         if self.seals is not None:
             verify_capture(*self.seals, self.pin, index, sha256(raw).hexdigest())
         return raw, request['events']
@@ -138,7 +144,7 @@ class Outbox:
     def claim(self, index):
         return digest([self.pin, index, self.entries[index], self.position])
 
-    def reserve(self, index, *, captures=None, before_claim=None):
+    def reserve(self, index, *, captures=None, before_claim=None, confirm=None):
         require(self.position[0] == index)
         raw, events = self._validated(index, captures)
         if before_claim is not None:
@@ -148,6 +154,8 @@ class Outbox:
             require(self.position[0] == index and self._snapshot(index, captures) == raw)
             if self.seals is not None:
                 verify_capture(*self.seals, self.pin, index, sha256(raw).hexdigest())
+        if confirm is not None:
+            confirm()
         if os.path.lexists(self.folder / f'{index}.tag'):
             raise ReviewRequired('unexpected receipt')
         try:
@@ -261,12 +269,15 @@ class WitnessedOutbox:
         self.tip = self.pin
         self.position = (0, self.pin)
         self.pending = False
+        self.reservation = None
+        self.provisional_tag = None
         self.capture_floor = 0
         require(key.public_key().public_bytes_raw() != sender[1].public_bytes_raw())
         self.captures = captures
         self.seals = None if captures is None else (pins, key.public_key())
         directories = (folder, journal, pins) + (() if captures is None else (captures,))
         self.directories = directories
+        self.manifest_revision = revision(self.manifest)
         self.identities = self._identities()
         locations = [p.resolve() for p in directories]
         require(len(set(locations)) == len(directories) and all(
@@ -282,6 +293,11 @@ class WitnessedOutbox:
                 require(read_file(captures / 'manifest.pin', 64) == self.pin.encode())
             self._recover(folder, cfg, tenant, sender)
         require(self.identities == self._identities())
+        require(revision(self.manifest) == self.manifest_revision)
+        self.markers = self._markers()
+        for path, _ in self.markers:
+            require(read_file(path, 64) == self.pin.encode())
+        require(self.markers == self._markers())
 
     def _identities(self):
         return directory_ids(self.directories)
@@ -321,6 +337,12 @@ class WitnessedOutbox:
         if self.captures is not None and phase != 'begin':
             self._observe_captures(phase, position)
             require(self.identities == self._identities())
+        if phase == 'receipt':
+            # Scanning newly sealed captures can take time. Check again at
+            # the signing boundary, after the scan and before publishing.
+            self._confirm_files(self.position[0])
+            path, tag, version = self.provisional_tag
+            require(read_file(path, 64) == tag.encode() and revision(path) == version)
         body = self._body(phase, position)
         packet = dict(body=body, signature=self.key.sign(canonical(body).encode()).hex())
         # Exclusive creation fences a stale writer at the next sequence number.
@@ -343,7 +365,8 @@ class WitnessedOutbox:
         for i in range(length):
             raw = read_file(self.journal / f'{i}.witness', 2048)
             packet = json.loads(raw, object_pairs_hook=unique_keys)
-            tip = digest(packet)
+            # The exact packet encoding is checked before advancing.
+            tip = sha256(raw).hexdigest()
             require(read_file(self.pins / f'{i}.pin', 64) == tip.encode())
             phase = 'begin' if i == 0 else 'intent' if i % 2 else 'receipt'
             position = self.position
@@ -362,8 +385,9 @@ class WitnessedOutbox:
             body = self._body(phase, position)
             signature = packet['signature']
             require(type(signature) is str and re.fullmatch('[0-9a-f]{128}', signature))
-            require(raw == canonical(dict(body=body, signature=signature)).encode())
-            public.verify(bytes.fromhex(signature), canonical(body).encode())
+            message = canonical(body)
+            require(raw == ('{"body":' + message + ',"signature":"' + signature + '"}').encode())
+            public.verify(bytes.fromhex(signature), message.encode())
             self._advance(phase, position, tip)
         if self.pending:
             raise ReviewRequired('unresolved signed inventory intent')
@@ -506,19 +530,74 @@ class WitnessedOutbox:
             self.check_prefix(reviewed, stopped=False)
         return count
 
+    def _markers(self):
+        paths = [self.box.folder/'manifest.pin']
+        if self.captures is not None:
+            paths.append(self.captures/'manifest.pin')
+        return tuple((path, revision(path)) for path in paths)
+
+    def _delivery_files(self, index):
+        """Pin only this delivery. A producer can publish subsequent captures."""
+        require(self.identities == self._identities())
+        require(revision(self.manifest) == self.manifest_revision and self._markers() == self.markers)
+        paths = [self.box.folder/f'{index}.batch']
+        if self.captures is not None:
+            paths.extend((self.captures/f'{index}.pin', self.pins/f'{index}.seal'))
+        return tuple(revision(path) for path in paths)
+
+    def _intent_files(self, index):
+        number = 2*index + 1
+        require(self.pending and self.sequence == number+1 and self.position[0] == index)
+        witness = self.journal/f'{number}.witness'
+        pin = self.pins/f'{number}.pin'
+        files = revision(witness), revision(pin)
+        require(sha256(read_file(witness, 2048)).hexdigest() == self.tip)
+        require(read_file(pin, 64) == self.tip.encode())
+        require(files == (revision(witness), revision(pin)))
+        return files
+
+    def _confirm_files(self, index):
+        require(self.pending and self.reservation is not None and type(index) is int)
+        original, intent, claim = self.reservation
+        require(self._intent_files(index) == intent and self._delivery_files(index) == original)
+        path = self.box.folder/f'{index}.claim'
+        expected = digest([self.pin, index, self.box.entries[index], self.position])
+        require(read_file(path, 64) == expected.encode() and revision(path) == claim)
+        require(self.identities == self._identities())
+
+    def confirm_reservation(self, index):
+        """Never submit or retry an attempt with a provisional receipt."""
+        self._confirm_files(index)
+        if (self.box.position != self.position or self.provisional_tag is not None or
+                os.path.lexists(self.box.folder/f'{index}.tag')):
+            raise ReviewRequired('unconfirmed inventory receipt')
+
     def reserve(self, index):
         require(not self.pending and type(index) is int and index == self.position[0])
-        require(self.identities == self._identities())
+        original = self._delivery_files(index)
+        intent_files = None
 
         def intent():
+            nonlocal intent_files
+            require(self._delivery_files(index) == original)
             self._append('intent', self.position)
-            require(self.identities == self._identities())
+            intent_files = self._intent_files(index)
 
-        return self.box.reserve(index, captures=self.captures, before_claim=intent)
+        def confirm():
+            require(self._delivery_files(index) == original)
+            require(self._intent_files(index) == intent_files)
+
+        events = self.box.reserve(index, captures=self.captures, before_claim=intent, confirm=confirm)
+        self.reservation = original, intent_files, revision(self.box.folder/f'{index}.claim')
+        self.confirm_reservation(index)
+        return events
 
     def record(self, index, tag):
-        require(self.identities == self._identities())
-        require(self.pending and self.position[0] == index)
+        self.confirm_reservation(index)
         path = self.box.record(index, tag)
+        # Check the same files after publishing the tag, before signing it.
+        # An interrupted publication stays pending for offline review.
+        self.provisional_tag = path, tag, revision(path)
         self._append('receipt', self.box.position)
+        self.provisional_tag = self.reservation = None
         return path

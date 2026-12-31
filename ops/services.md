@@ -557,6 +557,14 @@ Offline review of a legacy digest-only journal reports zero verified capture sig
 
 The lab operator controls all keys and directories. Loss of every copy, coordinated rollback, power failure and independent custody remain untested. A sender still needs current API authorization. These signatures attest to local observations only. Keep all artifacts private and dispose of the lab after review.
 
+### Checking the files behind an inventory delivery
+
+The witnessed sender checks the original manifest, its local markers and the current batch across the signed intent and claim. For sealed captures this includes the capture digest and signature. The paced sender checks the intent, its separate pin and the claim again immediately before submitting the batch. A replacement with identical bytes still changes the file revision. An independent producer may continue sealing later batches.
+
+After a reply, the sender checks those files again before writing the tag. A tag on disk is provisional until the receipt is witnessed. After checking for newly completed captures, the sender checks the pending files, the tag bytes and the tag revision before signing. If any check fails, preserve the stopped stores and reconcile them against the tenant ledger. Never resend on the strength of an intent, a lone tag or a missing response. A tag without a signed receipt needs separate review and does not qualify for the no-tag recovery path.
+
+The file checks sample device, inode, size and timestamps at specific points. They cannot establish custody or exclude every change between samples. On reopen the sender still checks every signature, batch, claim and receipt. It encodes each normalized request once for both the manifest comparison and the stored envelope check. No validation result is reused across restarts.
+
 ### Audit continuity within one transaction
 
 On the first ledger check or append, the local store reads the tenant’s private audit key. The transaction reuses that material for the batch and checks the file again immediately before commit. This compares its identity, modification and change timestamps, and bytes. A new file with identical content still causes rollback. After a failure, preserve the original evidence and reconcile the tenant ledger before authorizing a retry. Do not rotate files while the service is running.

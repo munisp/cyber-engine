@@ -64,6 +64,7 @@ def deliver_capture(box, index, stamp, submit):
     box.confirm_capture(index, stamp)
     events = box.reserve(index)
     box.confirm_capture(index, stamp)
+    box.confirm_reservation(index)
     result, tag = submit(events)
     require(result == dict(accepted=len(events), dropped=0), 'batch delivery')
     box.confirm_capture(index, stamp)
