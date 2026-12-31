@@ -243,15 +243,19 @@ def authorize_restart(cfg, checkpoints):
     heads = _signed_heads(cfg, checkpoints)
     if heads is None:
         return
+    prefixes = {}
     try:
         for tenant, expected in heads.items():
             with txn(cfg, tenant, False) as db:
+                db.execute('PRAGMA query_only=ON')
                 _check_tail(db, expected)
-                if verify(db, cfg, tenant) != expected[1]:
+                if verify(db, cfg, tenant, restart_prefixes=prefixes) != expected[1]:
                     raise ValueError('replayed head differs from checkpoint')
     except Exception as exc:
         raise RestartDenied('restart evidence rejected') from exc
-    cfg['_restart_heads'] = heads
+    if {tenant: prefix[:2] for tenant, prefix in prefixes.items()} != heads:
+        raise RestartDenied('restart prefix differs from checkpoint')
+    cfg.update(_restart_heads=heads, _source_prefixes=prefixes)
 
 
 def confirm_restart(cfg, checkpoints, tenant, receipt, witness, expected):

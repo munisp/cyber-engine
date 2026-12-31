@@ -145,3 +145,46 @@ class Deadlines(TestCase):
             self.request('identity', 'assessment-grant', code=403)
         self.assertEqual(self.head(), before)
         self.assertEqual(self.request('identity', 'assessment-grant')['enrollment'], self.plan)
+
+    def test_source_withdrawal_during_receipt_rolls_back_the_whole_batch(self):
+        before = self.head()
+        write = api.audit
+        batch = dict(events=[base.ev('inventory', str(i)) for i in range(2)])
+        maintenance = dict(source='inventory', expires=now()+120)
+        for actor, op, body, field in (
+            ('inventory', 'events', batch, 'assets'),
+            ('inventory', 'events', batch, 'sources'),
+            ('admin', 'maintenance', maintenance, 'sources'),
+            ('analyst', 'source-health', None, 'sources'),
+        ):
+            def withdraw(*args):
+                tag = write(*args)
+                self.scope[field] = {}
+                return tag
+            with self.subTest(op=op, field=field), patch.dict(self.scope), patch.object(
+                    api, 'audit', side_effect=withdraw):
+                self.request(actor, op, body, 403)
+            self.assertEqual(self.head(), before)
+            with txn(self.cfg, 'harbor', False) as db:
+                for table in ('event', 'health', 'maintenance_history'):
+                    self.assertEqual(db.execute('SELECT count(*) FROM '+table).fetchone()[0], 0)
+        self.assertEqual(self.request('inventory', 'events', batch)['accepted'], 2)
+
+    def test_scope_change_during_replay_stops_before_collection(self):
+        self.enroll()
+        before = self.head()
+        for user, op, body, method, consumer in (
+            ('inventory', 'events', dict(events=[base.ev('inventory')]), 'verify_sources', 'ingest'),
+            ('identity', 'assessment-report', self.report, 'verify', 'observe'),
+        ):
+            original = getattr(api, method)
+            def remove(*args):
+                original(*args)
+                self.scope['access'].pop('harbor-'+user)
+            target = api if op == 'events' else api.scans
+            with self.subTest(op=op), patch.dict(self.scope['access']), patch.object(
+                    api, method, side_effect=remove), patch.object(target, consumer) as consume:
+                self.request(user, op, body, 403)
+                consume.assert_not_called()
+            self.assertEqual(self.head(), before)
+        self.assertTrue(self.request('identity', 'assessment-report', self.report)['accepted'])

@@ -148,6 +148,9 @@ def retention(db, cfg, t, who, x):
     return {'pruned':count,'retained_case_evidence':True}
 
 
+SOURCE_OPERATIONS = frozenset(('source-health', 'events', 'maintenance'))
+
+
 def handle(db, cfg, t, who, role, source, token, op, x, q):
     scope = cfg['tenants'][t]
     check(not db.execute('SELECT 1 FROM revoked WHERE jti=?', (token['jti'],)).fetchone(), 401)
@@ -183,11 +186,13 @@ def handle(db, cfg, t, who, role, source, token, op, x, q):
         verify(db,cfg,t)
     elif op in ('vote','policy-test'):
         verify(db,cfg,t,workflow_only=True)
-    elif op in ('source-health','events','maintenance'):
+    elif op in SOURCE_OPERATIONS:
         verify_sources(db,cfg,t)
+    if op in SOURCE_OPERATIONS or op in ('assessment-grant', 'assessment-report'):
+        # A long replay can outlast a grant or the previous issuer key's grace period.
         stamp = now()
-        check(token['exp'] > stamp, 401)
-        check(scope['access'][who]['until'] > stamp, 403)
+        check(cfg['tenants'].get(t) is scope, 403)
+        recheck_authority(scope, who, role, source, token, stamp)
     if op == 'assessment-grant':
         plan=scans.current(db)
         check(plan and plan['state']=='active' and not scans.invalid(plan,scope,now()),403)
@@ -308,6 +313,7 @@ def create(path, *, checkpoints=None):
     cfg['_version'] = kev['catalogVersion']
     check(len(cfg['_kev']) == kev['count'])
     from .checkpoints import authorize_restart
+    cfg['_source_prefixes'] = {}
     authorize_restart(cfg, checkpoints)
     if '_restart_heads' not in cfg:
         init(cfg)
@@ -319,7 +325,6 @@ def create(path, *, checkpoints=None):
             with txn(cfg,t) as db:
                 db.executescript(scans.DDL)
     cfg['_scheduler'] = {}
-    cfg['_source_prefixes'] = {}
 
     @asynccontextmanager
     async def lifespan(app):
@@ -360,6 +365,9 @@ def create(path, *, checkpoints=None):
             scope = cfg['tenants'][t]
             started = now()
             recheck_authority(scope,who,role,source,token,started)
+            # Bind source transactions to the complete tenant configuration.
+            # The actor may remain authorized while a source or asset is withdrawn.
+            source_scope = digest(scope) if op in SOURCE_OPERATIONS else None
             data = handle(db, cfg, t, who, role, source, token, op, x, params)
             ref = digest([params, x.model_dump() if x else None, data])
             tag = audit(db, cfg, t, who, op, ref)
@@ -377,6 +385,8 @@ def create(path, *, checkpoints=None):
             check(scope is not None and cfg.get('mode') == 'isolated',403)
             recheck_authority(scope,who,role,source,token,stamp)
             check(stamp >= started,409)
+            if source_scope is not None:
+                check(digest(scope) == source_scope, 403)
             if op=='assessment-grant':
                 check(data['expires'] > stamp,403)
             scans.confirm_publication(db, scope, op, x, stamp)

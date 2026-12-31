@@ -888,6 +888,8 @@ test_grant_ends_with_subject (tests.test_request_deadlines.Deadlines.test_grant_
 test_owner_withdrawal_in_place_cancels_grant_after_receipt (tests.test_request_deadlines.Deadlines.test_owner_withdrawal_in_place_cancels_grant_after_receipt) ... ok
 test_replaced_scope_cancels_provisional_grant_report_and_command (tests.test_request_deadlines.Deadlines.test_replaced_scope_cancels_provisional_grant_report_and_command) ... ok
 test_revocation_remains_available_for_expired_enrollment (tests.test_request_deadlines.Deadlines.test_revocation_remains_available_for_expired_enrollment) ... ok
+test_scope_change_during_replay_stops_before_collection (tests.test_request_deadlines.Deadlines.test_scope_change_during_replay_stops_before_collection) ... ok
+test_source_withdrawal_during_receipt_rolls_back_the_whole_batch (tests.test_request_deadlines.Deadlines.test_source_withdrawal_during_receipt_rolls_back_the_whole_batch) ... ok
 test_subject_expires_while_waiting_for_tenant_lock (tests.test_request_deadlines.Deadlines.test_subject_expires_while_waiting_for_tenant_lock) ... ok
 test_append_and_whole_chain_rollback (tests.test_resilience.Anchors.test_append_and_whole_chain_rollback) ... ok
 test_wrong_scope_signer_and_changed_payload (tests.test_resilience.Anchors.test_wrong_scope_signer_and_changed_payload) ... ok
@@ -922,14 +924,18 @@ test_incomplete_withdrawal_or_reappearing_access_rejected (tests.test_resilience
 test_metadata_origin_topic_and_error (tests.test_resilience.WithdrawalEvidence.test_metadata_origin_topic_and_error) ... ok
 test_reader_waits_for_an_up_broker_with_pinned_id_and_address (tests.test_resilience.WithdrawalEvidence.test_reader_waits_for_an_up_broker_with_pinned_id_and_address) ... ok
 test_bad_second_proof_stops_before_any_database_is_opened (tests.test_restart.GuardedRestart.test_bad_second_proof_stops_before_any_database_is_opened) ... ok
+test_first_request_checks_restart_interior_tail_and_source_projection (tests.test_restart.GuardedRestart.test_first_request_checks_restart_interior_tail_and_source_projection) ... ok
 test_full_history_is_checked_even_when_signed_tag_survives (tests.test_restart.GuardedRestart.test_full_history_is_checked_even_when_signed_tag_survives) ... ok
 test_missing_database_cannot_trigger_fresh_bootstrap (tests.test_restart.GuardedRestart.test_missing_database_cannot_trigger_fresh_bootstrap) ... ok
+test_partial_or_writable_replay_cannot_seed_restart (tests.test_restart.GuardedRestart.test_partial_or_writable_replay_cannot_seed_restart) ... ok
 test_receipt_encoding_scope_and_signature_checked_before_start (tests.test_restart.GuardedRestart.test_receipt_encoding_scope_and_signature_checked_before_start) ... ok
 test_replay_encoding_matches_original_json_across_threads (tests.test_restart.GuardedRestart.test_replay_encoding_matches_original_json_across_threads) ... ok
 test_required_set_is_exact_and_pins_cannot_be_substituted (tests.test_restart.GuardedRestart.test_required_set_is_exact_and_pins_cannot_be_substituted) ... ok
+test_restart_source_summary_matches_independent_cold_replay (tests.test_restart.GuardedRestart.test_restart_source_summary_matches_independent_cold_replay) ... ok
 test_rollback_and_divergence_block_only_changed_store_after_start (tests.test_restart.GuardedRestart.test_rollback_and_divergence_block_only_changed_store_after_start) ... ok
 test_screen_never_authorizes_or_trusts_an_intact_tail_alone (tests.test_restart.GuardedRestart.test_screen_never_authorizes_or_trusts_an_intact_tail_alone) ... ok
 test_screening_is_discarded_when_files_change (tests.test_restart.GuardedRestart.test_screening_is_discarded_when_files_change) ... ok
+test_second_store_failure_publishes_neither_restart_summary (tests.test_restart.GuardedRestart.test_second_store_failure_publishes_neither_restart_summary) ... ok
 test_stale_cli_exits_before_web_stack_import (tests.test_restart.GuardedRestart.test_stale_cli_exits_before_web_stack_import) ... ok
 test_unanchored_append_allowed_offline_but_blocks_restart (tests.test_restart.GuardedRestart.test_unanchored_append_allowed_offline_but_blocks_restart) ... ok
 test_valid_screen_installs_nothing_and_full_replay_covers_both_tenants (tests.test_restart.GuardedRestart.test_valid_screen_installs_nothing_and_full_replay_covers_both_tenants) ... ok
@@ -1161,6 +1167,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1161 tests in 349.913s
+Ran 1167 tests in 289.387s
 
 OK

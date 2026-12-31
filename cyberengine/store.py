@@ -341,6 +341,10 @@ def _audit_blocks(db, upto):
         start = last + 1
 
 
+def _source_mac(secret, tenant):
+    return hmac.new(secret, canonical(['source-prefix-v2', tenant]).encode(), 'sha256')
+
+
 def _source_checkpoint(mac, seq, prev, ref, seen):
     # Authenticate the continuation state along with the complete prefix.
     proof = mac.copy()
@@ -359,7 +363,7 @@ def verify_sources(db, cfg, tenant):
     checkpoints = cfg.get('_source_prefixes', {})
     checkpoint = checkpoints.get(tenant)
     upto = checkpoint[0] if checkpoint else 0
-    mac = hmac.new(secret, canonical(['source-prefix-v2', tenant]).encode(), 'sha256')
+    mac = _source_mac(secret, tenant)
     prev, seq, ref, seen = 'genesis', 0, None, False
     for count, encoded in _audit_blocks(db, upto):
         mac.update(encoded)
@@ -402,7 +406,11 @@ def _event_shape(body, uid, at, asset, principal):
             return (at, asset, principal), left + '"uid":"', '"' + right
 
 
-def verify(db, cfg, t, *, workflow_only=False):
+def verify(db, cfg, t, *, workflow_only=False, restart_prefixes=None):
+    """Only a complete replay in a pinned read transaction may prepare a restart."""
+    if restart_prefixes is not None and (
+            workflow_only or not db.in_transaction or not db.execute('PRAGMA query_only').fetchone()[0]):
+        raise ValueError('read-only restart replay required')
     source_ref = None
     source_seen = False
     prev = 'genesis'
@@ -426,6 +434,7 @@ def verify(db, cfg, t, *, workflow_only=False):
     registers = []
     ledger = db.execute('SELECT * FROM audit ORDER BY seq')
     ledger.row_factory = None
+    i = 0
     for i, values in enumerate(ledger, 1):
         tag = replay.check(values, i, prev)
         actor,verb,ref = values[2:5]
@@ -599,6 +608,18 @@ def verify(db, cfg, t, *, workflow_only=False):
         raise ValueError('missing unretired event')
     if db.execute('SELECT 1 FROM incident i, json_each(i.ids) j WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.uid=j.value)').fetchone():
         raise ValueError('missing evidence')
+    if restart_prefixes is not None:
+        # The independent replay above authenticated each link and projection.
+        # Read the exact same snapshot in the normal source verifier's format.
+        # The caller keeps these provisional until all tenant transactions close.
+        mac = _source_mac(_audit_key(db, cfg, t), t)
+        total = 0
+        for count, encoded in _audit_blocks(db, i):
+            mac.update(encoded)
+            total += count
+        if not total or total != i:
+            raise ValueError('incomplete restart prefix')
+        restart_prefixes[t] = _source_checkpoint(mac, total, prev, source_ref, source_seen)
     return prev
 
 # Same ceiling as the offline delivery reviewer. Includes nonce and AEAD tag.

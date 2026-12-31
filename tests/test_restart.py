@@ -20,6 +20,9 @@ class GuardedRestart(unittest.TestCase):
     setUpClass=classmethod(base.Platform.setUpClass.__func__)
     tearDownClass=classmethod(base.Platform.tearDownClass.__func__)
 
+    token = base.Platform.token
+    request = base.Platform.request
+
     def setUp(self):
         base.Platform.setUp(self)
         root=tempfile.TemporaryDirectory()
@@ -155,6 +158,65 @@ finally:
         result=subprocess.run(command,capture_output=True,timeout=10)
         self.assertEqual(result.returncode,3,result.stderr)
         self.assertTrue(result.stderr.endswith(b'Restart blocked by audit checkpoint.\n'))
+
+    def test_restart_source_summary_matches_independent_cold_replay(self):
+        from cyberengine.store import now, verify_sources
+        self.request('inventory', 'events', {'events': [base.ev('inventory')]})
+        self.request('admin', 'maintenance', dict(source='inventory', expires=now()+120))
+        with txn(self.cfg, 'harbor') as db:
+            for n in range(513):
+                audit(db, self.cfg, 'harbor', 'analyst-α', 'metrics', str(n))
+        cfg = create(self.path, checkpoints=self.seal()[::-1]).state.cfg
+        cold = dict(cfg, _source_prefixes={})
+        for t in cfg['tenants']:
+            with txn(cfg, t, False) as db:
+                self.assertEqual(verify_sources(db, cold, t), cfg['_restart_heads'][t][1])
+        self.assertEqual(cfg['_source_prefixes'], cold['_source_prefixes'])
+        self.assertTrue(cfg['_source_prefixes']['harbor'][3])
+        self.assertFalse(cfg['_source_prefixes']['summit'][3])
+        head = self.append('new tail')
+        with txn(cfg, 'harbor', False) as db:
+            self.assertEqual(verify_sources(db, cfg, 'harbor'), head)
+            self.assertEqual(verify_sources(db, dict(cold, _source_prefixes={}), 'harbor'), head)
+
+    def test_first_request_checks_restart_interior_tail_and_source_projection(self):
+        from cyberengine.store import verify_sources
+        self.append('second')
+        cfg = create(self.path, checkpoints=self.seal()).state.cfg
+        before = cfg['_source_prefixes'].copy()
+        self.append('third')
+        for change in ('UPDATE audit SET at=at+1 WHERE seq=1',
+                       'UPDATE audit SET at=at+1 WHERE seq=3',
+                       "INSERT INTO health(source,beat,delay,dropped) VALUES('inventory',1,0,0)"):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'integrity'):
+                with txn(cfg, 'harbor') as db:
+                    db.execute(change)
+                    verify_sources(db, cfg, 'harbor')
+            self.assertEqual(cfg['_source_prefixes'], before)
+        with txn(cfg, 'summit', False) as db:
+            self.assertEqual(verify_sources(db, cfg, 'summit'), before['summit'][1])
+
+    def test_second_store_failure_publishes_neither_restart_summary(self):
+        cfg = load(self.path)
+        screen_restart(cfg, self.proofs)
+        self.assertNotIn('_source_prefixes', cfg)
+        with txn(self.cfg, self.proofs[1][0]) as db:
+            db.execute('UPDATE audit SET at=at+1 WHERE seq=1')
+        with self.assertRaises(RestartDenied):
+            authorize_restart(cfg, self.proofs)
+        self.assertNotIn('_restart_heads', cfg)
+        self.assertNotIn('_source_prefixes', cfg)
+
+    def test_partial_or_writable_replay_cannot_seed_restart(self):
+        prefixes = {}
+        with txn(self.cfg, 'harbor') as db:
+            with self.assertRaisesRegex(ValueError, 'read-only'):
+                verify(db, self.cfg, 'harbor', restart_prefixes=prefixes)
+        with txn(self.cfg, 'harbor', False) as db:
+            db.execute('PRAGMA query_only=ON')
+            with self.assertRaisesRegex(ValueError, 'read-only'):
+                verify(db, self.cfg, 'harbor', workflow_only=True, restart_prefixes=prefixes)
+        self.assertEqual(prefixes, {})
 
     def test_valid_screen_installs_nothing_and_full_replay_covers_both_tenants(self):
         cfg=load(self.path)
