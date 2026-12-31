@@ -1587,6 +1587,17 @@ class PreflightTests(unittest.TestCase):
                                 (kept+[t,i,'verified_reads'], 2)])
         self.assert_evidence_rejected('stream', changes)
 
+    def test_recovery_rejects_resealed_journal_claims_for_every_reader(self):
+        for name, paths in [
+                ('stream', [['crash_recovery','supervisor','tenants',t] for t in ('harbor','summit')]),
+                ('providers', [['checks',t,'cadence','offline_replay','snapshot']
+                               for t in ('misp','opencti','wazuh','velero')])]:
+            self.assert_evidence_rejected(name,[
+                (path+['handoff',field],bad) for path in paths
+                for field,bad in [('writer_exits',[79,78]),('writer_exits',[78,79.0]),
+                                  ('incomplete_rejected',False),('confirmed_without_rewrite',1),
+                                  ('resume_authorized',True)]])
+
     def test_resealed_supervisor_recovery_requires_both_offline_histories(self):
         root = ['crash_recovery','supervisor']
         changes = [(root, {}), (root+['exit_code'], 0), (root+['original_removed'], 1)]

@@ -192,6 +192,48 @@ class GrantReview(unittest.TestCase):
                 self.assertFalse(args[0].exists())
         provider_image.retain(*args)
 
+    def test_provider_review_cli_recovers_without_reissuing_receipt(self):
+        from scripts import provider_image
+        receipt, cfg, binding, bundle, pin, image, image_pin, signer = self.snapshot_inputs()
+        expected = provider_image.retain(receipt,cfg,binding,bundle,pin,image,image_pin,signer)
+        public = receipt.with_name('image-public')
+        self.write(public, signer.public_key().public_bytes_raw())
+        folder = receipt.with_name('offline-review')
+        folder.mkdir(mode=0o700)
+
+        def run(phase, selected=expected, ok=True):
+            # The synthetic cadence advances the fixture clock. Exercise the CLI
+            # in that same clock domain. Native drills use elapsed wall time.
+            from contextlib import redirect_stderr, redirect_stdout
+            from io import StringIO
+            argv = ['provider_image',self.path,*binding,bundle,image,receipt,public,
+                    '--bundle-pin',pin,'--expected',selected,'--journal',folder,'--phase',phase]
+            out, err = StringIO(), StringIO()
+            with patch.object(sys,'argv',list(map(str,argv))), redirect_stdout(out), redirect_stderr(err):
+                if ok:
+                    provider_image.main()
+                    return json.loads(out.getvalue())
+                with self.assertRaises(SystemExit) as stopped:
+                    provider_image.main()
+            self.assertEqual(stopped.exception.code,2)
+            self.assertEqual(out.getvalue(),'')
+            self.assertTrue(err.getvalue().startswith('Review blocked.'))
+
+        self.assertEqual(run('prepare'),dict(phase='prepare',confirmed=False,resume_authorized=False))
+        run('confirm',ok=False)
+        run('record','0'*64,ok=False)
+        self.assertFalse((folder/'result.receipt').exists())
+        self.assertEqual(run('record'),dict(phase='record',confirmed=False,resume_authorized=False))
+        saved = folder/'result.receipt'
+        before = saved.stat()
+        run('record',ok=False)
+        result = run('confirm')
+        self.assertEqual(result['snapshot']['result'],'fail')
+        self.assertEqual(result['release'],'held')
+        self.assertEqual(before.st_ctime_ns,saved.stat().st_ctime_ns)
+        saved.write_bytes(b'{}')
+        run('confirm',ok=False)
+
     def test_snapshot_review_checks_seven_original_files_after_replay(self):
         from scripts import provider_image
         receipt, cfg, binding, bundle, pin, image, image_pin, signer = self.snapshot_inputs()

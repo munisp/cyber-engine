@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cyberengine.private_files import directory_ids, read_file, versions
 from cyberengine.store import (MAX_ARCHIVE, _sync_folder, _write_staged, canonical,
                                digest, key, recover, verify)
-from scripts import anchor, queue_custody
+from scripts import anchor, queue_custody, review_journal
 from scripts.provider_image import document
 
 PURPOSE = 'cyber-engine/stream-archive/v1'
@@ -61,10 +61,10 @@ def retain(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, recei
     pin = anchor.save(folder/'manifest.receipt', queue_custody.sign(signer, body))
     for directory in (folder, data, keys, trust):
         _sync_folder(directory)
-    anchor.save(keys/'anchor.pin', dict(public=signer.public_key().public_bytes_raw().hex(), pin=pin))
+    return anchor.save(keys/'anchor.pin', dict(public=signer.public_key().public_bytes_raw().hex(), pin=pin))
 
 
-def review(data, trust, tenant, cuts):
+def review(data, trust, tenant, cuts, expected):
     """Use only the selected tenant's retained files. Never open a running store."""
     from scripts.stream import recovered_reads
 
@@ -76,7 +76,7 @@ def review(data, trust, tenant, cuts):
     inputs = (marker, manifest, settings, image, keys/'audit.key', keys/'backup.key', *paths)
     before = versions(*inputs)
     trusted = document(marker, 512)
-    require(set(trusted) == {'public','pin'})
+    require(set(trusted) == {'public','pin'} and digest(trusted) == expected)
     public = bytes.fromhex(trusted['public'])
     signed = document(manifest, 4096)
     require(digest(signed) == trusted['pin'])
@@ -110,10 +110,16 @@ def main():
     parser.add_argument('data', type=Path)
     parser.add_argument('trust', type=Path)
     parser.add_argument('tenant', choices=TENANTS)
+    parser.add_argument('--anchor-pin', required=True)
+    review_journal.arguments(parser)
     args = parser.parse_args()
     try:
         require(os.geteuid() != 0)
-        result = review(args.data, args.trust, args.tenant, RESTARTS)
+        inputs = (args.data, args.trust, args.tenant, RESTARTS, args.anchor_pin)
+        if args.journal is None and args.phase is None:
+            result = review(*inputs)
+        else:
+            result = review_journal.run(args.journal, args.phase, 'stream', inputs)
     except (InvalidSignature, InvalidTag, sqlite3.Error, OSError, ValueError, KeyError,
             TypeError, IndexError, AttributeError, RuntimeError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve private evidence.\n')

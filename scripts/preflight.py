@@ -184,6 +184,11 @@ def check_release_windows(checks, pacing, capture):
         exact(group['verified_backlog'], expected)
 
 
+def expected_review_handoff():
+    return dict(writer_exits=[78,79], incomplete_rejected=True, confirmed_without_rewrite=True,
+                resume_authorized=False)
+
+
 def check_stream(report):
     stream=report.copy()
     duration=stream.pop('duration_seconds')
@@ -269,7 +274,8 @@ def check_stream(report):
     recovery['supervisor'] = dict(exit_code=75, original_removed=True, tenants={
         t:dict(tenant=t, events=10000, windows=recovery['retained_reads'][t],
                rechecked_files=8, promoted=False, resume_authorized=False,
-               independent_custody=False, rejected=['missing_anchor','peer_receipt'])
+               independent_custody=False, rejected=['missing_anchor','peer_receipt','peer_anchor'],
+               handoff=expected_review_handoff())
         for t in ('harbor','summit')})
     recovery['pre_loss_images'] = {
         t: dict(row, final_tip_matched=True, reviewer_signed=True, image_verified=True,
@@ -453,7 +459,7 @@ def provider_quality(row, verdict):
                   matched_generations=3, promoted=False, independent_custody=False,
                   snapshot=dict(rechecked_files=7,revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
                                 promoted=False,resume_authorized=False,
-                                rejected=['different_image','different_pin','peer_tenant',
+                                handoff=expected_review_handoff(), rejected=['different_image','different_pin','peer_tenant',
                                           'removed_asset','changed_acceptance']),
                   provenance=dict(matched_grants=row['bound_grants'],deliveries=1,distinct_keys=5,
                                   same_terminal_head=True,journal_required=False,independent_custody=False,

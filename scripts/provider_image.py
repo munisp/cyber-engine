@@ -13,7 +13,7 @@ from cyberengine.private_files import read_file, versions
 from cyberengine.stage import write_private
 from cyberengine.store import MAX_ARCHIVE, canonical, digest, key, load, recover, txn, verify
 from legacy.defense import unique_keys
-from scripts import anchor, queue_custody as custody, review_provider
+from scripts import anchor, queue_custody as custody, review_provider, review_journal
 from scripts.review_provider import require
 from scripts.grant_history import owner_withdrawal
 from scripts.signed_queue import private
@@ -133,11 +133,16 @@ def main():
         parser.add_argument(field, type=Path)
     parser.add_argument('--bundle-pin', required=True)
     parser.add_argument('--expected', required=True)
+    review_journal.arguments(parser)
     args = parser.parse_args()
     try:
         require(os.geteuid() != 0)
-        result = review_files(args.config, args.binding, args.bundle, args.bundle_pin,
-                              args.image, args.receipt, args.expected, args.public)
+        inputs = (args.config, args.binding, args.bundle, args.bundle_pin,
+                  args.image, args.receipt, args.expected, args.public)
+        if args.journal is None and args.phase is None:
+            result = review_files(*inputs)
+        else:
+            result = review_journal.run(args.journal, args.phase, 'provider', inputs)
     except (InvalidSignature, InvalidTag, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
             IndexError, AttributeError, RuntimeError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve the private snapshot and receipts.\n')

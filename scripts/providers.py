@@ -147,7 +147,10 @@ def replay_image(lab, binding, bundle, bundle_pin, cadence, grants, verdict):
             snapshot=dict(rechecked_files=7,revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
                           promoted=False,resume_authorized=False))
         require(canonical(reply) == canonical(expected), 'offline image replay differs')
-        return dict(**reply['snapshot'], rejected=rejected)
+        from scripts import review_journal
+        inputs = (root/'settings', binding, original, bundle_pin, image, receipt, pin, root/'public')
+        handoff = review_journal.drill(root, 'provider', inputs, reply)
+        return dict(**reply['snapshot'], rejected=rejected, handoff=handoff)
 
 
 def replay_bundle(lab, root, binding, timing, bundle, pin, expected_count, changes):

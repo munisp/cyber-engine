@@ -25,7 +25,7 @@ from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import canonical,digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
-from scripts import metric_evidence, stream_restart, stream_archive
+from scripts import metric_evidence, stream_restart, stream_archive, review_journal
 from scripts.event_spool import WitnessedOutbox, ReviewRequired, capture_windows
 
 TENANTS = ('harbor','summit')
@@ -874,9 +874,11 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,re
         head = snapshot(cfg, t, image)
         saved[t] = proof, image, sha256(read_file(image, MAX_ARCHIVE)).hexdigest(), head
     require(set(saved) == set(TENANTS) and len(proofs) == 2, 'incomplete inventory copies')
+    anchor_pins = {}
     for t in TENANTS:
         _, image, pin, head = saved[t]
-        stream_archive.retain(*destinations, t, cfg, image, pin, head, read_signer, RESTARTS, receipts[t])
+        anchor_pins[t] = stream_archive.retain(*destinations, t, cfg, image, pin, head,
+                                                read_signer, RESTARTS, receipts[t])
     read_key = read_signer.public_key()
     lab.interrupt_engine()
     recovered={}
@@ -942,7 +944,7 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,re
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
     return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,sender_history=histories,pre_loss_images=comparisons,recovered=recovered,offline_deletions_rejected=2,
-                retained_reads=retained_reads, source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
+                anchor_pins=anchor_pins, retained_reads=retained_reads, source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True),proofs
 
 
@@ -1307,6 +1309,9 @@ def supervise(original, data, trust, sender):
         result = exercise(lab, (data, trust))
     finally:
         lab.close()
+    # Transmit trusted digests separately. No pins enter the public summary.
+    pins = result['crash_recovery'].pop('anchor_pins')
+    sender.send_bytes(b''.join(bytes.fromhex(pins[t]) for t in TENANTS))
     sender.send_bytes(bytes.fromhex(save(trust/'completed.receipt', result)))
     sender.close()
     # Unwind no further Python frames. The parent checks this specific exit
@@ -1333,15 +1338,18 @@ def after_supervisor():
             require(worker.exitcode == 75, 'incomplete stream supervisor')
             worker.close()
             with receiver:
+                raw = receiver.recv_bytes(32*len(TENANTS))
+                require(len(raw) == 32*len(TENANTS), 'incomplete trust pins')
+                pins = {t:raw[i*32:i*32+32].hex() for i,t in enumerate(TENANTS)}
                 result_pin = receiver.recv_bytes(32).hex()
         require(not Path(original).exists(), 'live files survived')
         result = document(trust/'completed.receipt', 1024*1024)
         require(digest(result) == result_pin, 'changed supervisor report')
         checked = {}
         for t in TENANTS:
-            def run():
-                return subprocess.run([sys.executable, '-m', 'scripts.stream_archive', data, trust, t],
-                                      capture_output=True, timeout=60)
+            def run(expected_pin):
+                return subprocess.run([sys.executable, '-m', 'scripts.stream_archive', data, trust, t,
+                                       '--anchor-pin', expected_pin], capture_output=True, timeout=60)
 
             # Withhold the tenant anchor, then substitute a valid peer receipt.
             # Restore each original before the positive review.
@@ -1356,20 +1364,26 @@ def after_supervisor():
                     if other:
                         from cyberengine.store import _write_staged
                         _write_staged(path, read_file(other,4096))
-                    refused = run()
+                    refused = run(pins[t])
                     require(refused.returncode == 2 and not refused.stdout and
                             refused.stderr.startswith(b'Review blocked.'), 'unexpected archive refusal')
                     rejected.append(label)
                 finally:
                     saved.replace(path)
-            response = run()
+            refused = run(pins[peer])
+            require(refused.returncode == 2 and not refused.stdout and
+                    refused.stderr.startswith(b'Review blocked.'), 'wrong anchor pin accepted')
+            rejected.append('peer_anchor')
+            response = run(pins[t])
             require(response.returncode == 0, 'offline supervisor review failed')
             actual = json.loads(response.stdout, object_pairs_hook=unique_keys)
             expected = dict(tenant=t, events=SIZE*ROUNDS, windows=result['crash_recovery']['retained_reads'][t],
                             rechecked_files=6+len(RESTARTS), promoted=False,
                             resume_authorized=False, independent_custody=False)
             require(canonical(actual) == canonical(expected), 'different offline read history')
-            checked[t] = dict(actual, rejected=rejected)
+            inputs = (data, trust, t, RESTARTS, pins[t])
+            handoff = review_journal.drill(root, 'stream', inputs, actual)
+            checked[t] = dict(actual, rejected=rejected, handoff=handoff)
         result['crash_recovery']['supervisor'] = dict(exit_code=75, original_removed=True, tenants=checked)
         return result
 

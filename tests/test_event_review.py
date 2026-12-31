@@ -109,8 +109,85 @@ class CollectorReview(unittest.TestCase):
         head = snapshot(self.cfg, 'harbor', image)
         args = (data,trust,'harbor',self.cfg,image,sha256(image.read_bytes()).hexdigest(),
                 head,self.auditor,(2,),[(path,pin)])
-        stream_archive.retain(*args)
+        self.archive_pin = stream_archive.retain(*args)
         return args
+
+    def test_recovery_refuses_another_genuine_anchor_for_the_same_ledger(self):
+        from cyberengine.store import snapshot
+        from hashlib import sha256
+        from scripts import stream_archive
+        args = self.archive_fixture()
+        data, trust = args[:2]
+        other = data.parent/'other'
+        other.mkdir(mode=0o700)
+        keys = data.parent/'new-pins'
+        keys.mkdir(mode=0o700)
+        image = data.parent/'second'
+        head = snapshot(self.cfg,'harbor',image)
+        pin = stream_archive.retain(other,keys,'harbor',self.cfg,image,
+                                    sha256(image.read_bytes()).hexdigest(),head,*args[7:])
+        self.assertEqual(head,args[6])
+        self.assertNotEqual(pin,self.archive_pin)
+        with self.assertRaises(ValueError):
+            stream_archive.review(other,keys,'harbor',(2,),self.archive_pin)
+        self.assertEqual(stream_archive.review(other,keys,'harbor',(2,),pin)['events'],3)
+
+    def test_incomplete_review_never_returns_findings_or_overwrites_receipts(self):
+        from scripts import review_journal as journal
+        data, trust = self.archive_fixture()[:2]
+        inputs = (data,trust,'harbor',(2,),self.archive_pin)
+        folder = data.parent/'review'
+        folder.mkdir(mode=0o700)
+        def run(phase):
+            return journal.run(folder,phase,'stream',inputs)
+        for phase in ('record','confirm'):
+            with self.assertRaises(ValueError):
+                run(phase)
+        self.assertEqual(run('prepare'), dict(phase='prepare',confirmed=False,resume_authorized=False))
+        with self.assertRaises(journal.Incomplete):
+            run('confirm')
+        with self.assertRaises(ValueError):
+            run('prepare')
+        with self.assertRaises(ValueError):
+            journal.run(folder,'record','stream',inputs[:-1]+('0'*64,))
+        self.assertFalse((folder/'result.receipt').exists())
+        self.assertFalse(run('record')['confirmed'])
+        with self.assertRaises(ValueError):
+            run('record')
+        self.assertEqual(run('confirm')['events'],3)
+        for name in ('intent.pin','result.receipt'):
+            path = folder/name
+            original = path.read_bytes()
+            for bad in (original+b' ', b'{}'):
+                path.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    run('confirm')
+            path.write_bytes(original)
+        (folder/'intent.pin').unlink()
+        with self.assertRaises(ValueError):
+            run('confirm')
+
+    def test_changed_journal_during_replay_refuses_confirmation(self):
+        from scripts import review_journal as journal, stream_archive
+        data, trust = self.archive_fixture()[:2]
+        inputs = (data,trust,'harbor',(2,),self.archive_pin)
+        folder = data.parent/'review'
+        folder.mkdir(mode=0o700)
+        for phase in ('prepare','record'):
+            journal.run(folder,phase,'stream',inputs)
+        review = stream_archive.review
+        def replace(*args):
+            result = review(*args)
+            path = folder/'intent.pin'
+            swap = folder/'swap'
+            swap.write_bytes(path.read_bytes())
+            swap.chmod(0o600)
+            swap.replace(path)
+            return result
+        with patch.object(stream_archive, 'review', side_effect=replace) as hook:
+            with self.assertRaises(ValueError):
+                journal.run(folder,'confirm','stream',inputs)
+            hook.assert_called_once()
 
     def test_restart_archive_needs_no_original_sender_or_database(self):
         from scripts import stream_archive
@@ -121,14 +198,14 @@ class CollectorReview(unittest.TestCase):
         args[-1][0][0].unlink()
         data, trust = args[:2]
         self.request('analyst', 'metrics')  # Live ledger has moved beyond this archive.
-        result = stream_archive.review(data, trust, 'harbor', (2,))
+        result = stream_archive.review(data, trust, 'harbor', (2,), self.archive_pin)
         self.assertEqual(result, dict(tenant='harbor',events=3,rechecked_files=7,
             windows=[dict(after_batch=2,verified_reads=3)],promoted=False,
             resume_authorized=False,independent_custody=False))
         for wrong in [(data, data, 'harbor', (2,)), (data, trust, 'summit', (2,)),
                       (data, trust, 'harbor', (True,)), (data,trust,'harbor',(2,2))]:
             with self.assertRaises((OSError,ValueError)):
-                stream_archive.review(*wrong)
+                stream_archive.review(*wrong, self.archive_pin)
 
     def test_restart_archive_refuses_reencrypted_image_and_changed_receipt(self):
         from cyberengine.store import snapshot
@@ -144,7 +221,7 @@ class CollectorReview(unittest.TestCase):
             self.assertNotEqual(original,bad)
             path.write_bytes(bad)
             with self.subTest(name=name), self.assertRaises(ValueError):
-                stream_archive.review(data,trust,'harbor',(2,))
+                stream_archive.review(data,trust,'harbor',(2,),self.archive_pin)
             path.write_bytes(original)
 
     def test_restart_archive_rechecks_every_input_across_recovery(self):
@@ -163,7 +240,7 @@ class CollectorReview(unittest.TestCase):
                 return result
             with self.subTest(file=source.name), patch.object(stream_archive, 'recover', side_effect=replace) as hook:
                 with self.assertRaises(ValueError):
-                    stream_archive.review(data,trust,'harbor',(2,))
+                    stream_archive.review(data,trust,'harbor',(2,),self.archive_pin)
                 hook.assert_called_once()
 
     def test_retained_reads_replay_independently_of_the_running_sender(self):

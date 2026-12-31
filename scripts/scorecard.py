@@ -201,6 +201,8 @@ def main(target):
     owner withdrawals across the four copies. A second valid backup of the same ledger failed the original digest check.
     Each verifier rechecked seven private inputs across replay, including both tenant keys.
     Removing the assessed asset or changing pending acceptance blocked each offline review.
+    Each offline reviewer repeated verification after losing a writer before and after recording the result.
+    The incomplete journal yielded no findings. Confirmation preserved the recorded receipt.
     No restored enrollment resumed. The snapshot review counts the same four observations.</p>
     <p>Fresh processes reopened the encrypted MISP export {providers['checks']['misp']['provider']['recovery']['export_opens']} times.
     The lab discarded one response after its headers and restarted the local importer.
@@ -389,7 +391,9 @@ compared the three signed read references with the quarantined ledger.
 The supervisor then exited and the lab removed the original working directory.
 Two fresh processes repeated the comparison using the encrypted pre-interruption
 copies. Withholding a trust record or substituting a peer receipt blocked review.
-One lab operator held both sets of files. Independent custody remains pending.</p>
+An independently supplied digest selected each tenant anchor. The journal check stopped
+a writer at each of two points and confirmed the result without rewriting it.
+One lab operator controlled all inputs. Independent custody remains pending.</p>
 <table><thead><tr><th>After batch</th><th>Tenant</th><th>Audit (ms)</th>
 <th>Metrics before (ms)</th><th>Mixed rejection (ms)</th><th>Metrics after (ms)</th>
 <th>Recovered reads</th></tr></thead><tbody>"""

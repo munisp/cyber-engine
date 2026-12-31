@@ -747,20 +747,25 @@ with that tenant's synthetic audit and backup keys. A partial copy without
 this record cannot be reviewed. Never re-create a missing pin from a copy.
 
 After the remaining live checks and API shutdown the worker persists its
-summary, sends only its digest to the parent and exits with code 75 without
+summary, sends its digest and the two original anchor digests to the parent
+over a separate pipe and exits with code 75 without
 running Python finalizers. The harness removes the original working directory.
 Separate offline processes then run the equivalent of
 
 ```sh
-python -m scripts.stream_archive "$COPIES" "$TRUST" harbor
-python -m scripts.stream_archive "$COPIES" "$TRUST" summit
+python -m scripts.stream_archive "$COPIES" "$TRUST" harbor --anchor-pin "$HARBOR_PIN"
+python -m scripts.stream_archive "$COPIES" "$TRUST" summit --anchor-pin "$SUMMIT_PIN"
 ```
 
+The required anchor pin is the original digest returned by
+`stream_archive.retain`. Keep it outside both trees. If that digest is lost,
+stop review. Never calculate a substitute from the archive being reviewed.
+Even another valid backup of the same ledger has a different anchor.
 The reviewer needs no live ledger, supervisor memory, summary or Ed25519
 signing key. It rechecks eight files per tenant across quarantine recovery.
-The harness withholds the tenant anchor and substitutes a valid peer receipt
-in separate refusal trials before checking each intact archive. The same
-12 reads are verified twice. The reviewer authorizes no resumption.
+The harness separately withholds the tenant anchor, substitutes a valid peer
+receipt and supplies the peer's anchor digest. It then checks each intact
+archive. All replays cover the same 12 reads. The reviewer authorizes no resumption.
 Keep both directories private and quiescent. One lab operator controls
 both. This exercises process loss after a completed handoff. Host loss,
 independent custody, and interruption during publication remain unproven.
@@ -769,6 +774,36 @@ Audit replay starts a fresh HMAC context for each tenant and verification.
 Every link copies the tenant prefix and authenticates the complete row.
 Only JSON quoting of consecutive identical actor and verb strings is reused.
 The writer still signs the canonical tuple independently.
+
+#### Recovering an interrupted offline review
+
+Both `scripts.provider_image` and `scripts.stream_archive` support a private
+review journal. Use the same pinned inputs and one new, empty, owner-only
+directory for each review. Keep that directory separate from the inputs.
+Omitting both options runs a direct read-only review. To record a review,
+append the following options to the corresponding command in this guide
+in order. Run one writer at a time with the source files quiescent.
+
+| Options | Evidence after a successful command |
+| --- | --- |
+| `--journal "$REVIEW" --phase prepare` | The verified request and result digests are bound in `intent.pin`. No findings are confirmed. |
+| `--journal "$REVIEW" --phase record` | A fresh review matched the intent and wrote `result.receipt` exclusively. Confirmation remains pending. |
+| `--journal "$REVIEW" --phase confirm` | Another full review matched both files byte for byte. The command returns the findings without rewriting either file. |
+
+After loss of an acknowledgement, retain both files and try confirmation.
+If only the original intent survives and the result is known never to have
+been published, run the record step before confirmation. A missing result
+alone cannot distinguish an interrupted write from later deletion. Preserve
+ambiguous, altered or partial state for investigation. Never repair an intent
+or reissue a missing trust pin from the files under review.
+
+In the drills the first writer exits with code 78 after persisting the intent.
+Confirmation must withhold findings. A fresh writer exits with code 79 after
+persisting the result. The harness confirms it against the same independently
+pinned inputs and checks that neither journal file changed during confirmation.
+These are controlled process exits at completed write boundaries. They do not
+test power loss during a write. Local journal files are consistency checks.
+They provide no independent timestamp, approval or authority to resume delivery.
 
 #### Live receipt checks on 29 December 2026
 
