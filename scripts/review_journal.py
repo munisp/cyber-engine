@@ -6,7 +6,6 @@ import tempfile
 
 from cyberengine.private_files import directory_ids, read_file, versions
 from cyberengine.store import canonical, digest
-from scripts.anchor import save
 
 STATES = {'prepare': (), 'record': ('intent.pin',), 'confirm': ('intent.pin','result.receipt')}
 
@@ -46,7 +45,46 @@ def _source(profile, inputs):
     return review, paths, digest([profile,tenant,cuts,expected])
 
 
+def _publish(folder, name, document, unchanged, observe):
+    """Keep incomplete bytes unnamed. An existing receipt always wins."""
+    data = canonical(document).encode()
+    midpoint = len(data) // 2
+    require(0 < midpoint and hasattr(os, 'O_TMPFILE'))
+    parent = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        def check_parent():
+            unchanged()
+            meta = os.fstat(parent)
+            require(directory_ids((folder,))[0] == (meta.st_dev, meta.st_ino))
+
+        check_parent()
+        fd = os.open('.', os.O_TMPFILE | os.O_WRONLY, 0o600, dir_fd=parent)
+        try:
+            require(os.write(fd, data[:midpoint]) == midpoint)
+            observe('partial')
+            require(os.write(fd, data[midpoint:]) == len(data) - midpoint)
+            os.fsync(fd)
+            observe('synced')
+            check_parent()
+            # Linux linkat follows only our open anonymous descriptor. Never replace.
+            os.link(f'/proc/self/fd/{fd}', name, dst_dir_fd=parent, follow_symlinks=True)
+            observe('linked')
+            os.fsync(parent)
+            meta = os.fstat(parent)
+            require(directory_ids((folder,))[0] == (meta.st_dev, meta.st_ino))
+            require(os.path.samestat(os.fstat(fd), (folder/name).lstat()))
+            require(read_file(folder/name, len(data)) == data)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
+
+
 def run(directory, phase, profile, inputs):
+    return _run(directory, phase, profile, inputs, lambda point: None)
+
+
+def _run(directory, phase, profile, inputs, observe):
     """Each phase performs a fresh, pinned review. Only confirmation returns findings."""
     require(phase in STATES and directory is not None)
     reader, sources, request = _source(profile, inputs)
@@ -77,36 +115,53 @@ def run(directory, phase, profile, inputs):
     unchanged()
     if phase == 'confirm':
         return result
-    if phase == 'prepare':
-        save(directory/'intent.pin', intent)
-    else:
-        save(directory/'result.receipt', receipt)
+    name, document = ('intent.pin', intent) if phase == 'prepare' else ('result.receipt', receipt)
+    _publish(directory, name, document, unchanged, observe)
     return dict(phase=phase, confirmed=False, resume_authorized=False)
 
 
-def _stop_after_write(directory, phase, profile, inputs, code):
-    run(directory,phase,profile,inputs)
-    os._exit(code)
+def _interrupt(directory, phase, profile, inputs, stop, code):
+    def observe(point):
+        if point == stop:
+            os._exit(code)
+    _run(directory, phase, profile, inputs, observe)
+    observe('published')
+
+
+def _writer(peer, folder, phase, profile, inputs, point, code):
+    worker = peer.Process(target=_interrupt, args=(folder, phase, profile, inputs, point, code))
+    worker.start()
+    try:
+        worker.join(90)
+        require(worker.exitcode == code)
+        return worker.exitcode
+    finally:
+        if worker.is_alive():
+            worker.kill()
+            worker.join()
+        worker.close()
 
 
 def drill(root, profile, inputs, expected):
-    """End a disposable writer before acknowledgement at each durable boundary."""
-    exits = []
+    """Stop writers during both publications and before acknowledgement."""
+    exits, interrupted = [], {}
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
         peer = get_context('spawn')
-        for phase, code in [('prepare',78), ('record',79)]:
-            worker = peer.Process(target=_stop_after_write, args=(folder,phase,profile,inputs,code))
-            worker.start()
-            try:
-                worker.join(90)
-                require(worker.exitcode == code)
-                exits.append(worker.exitcode)
-            finally:
-                if worker.is_alive():
-                    worker.kill()
-                    worker.join()
-                worker.close()
+        for phase, code in [('prepare', 78), ('record', 79)]:
+            interrupted[phase] = {}
+            paths = tuple(folder / name for name in STATES[phase])
+            before = versions(*paths)
+            for point, status in [('partial', code + 2), ('synced', code + 4)]:
+                interrupted[phase][point] = _writer(peer, folder, phase, profile, inputs, point, status)
+                require(set(folder.iterdir()) == set(paths) and versions(*paths) == before)
+                try:
+                    run(folder, 'confirm', profile, inputs)
+                except ValueError:
+                    pass
+                else:
+                    raise RuntimeError('unpublished review confirmed')
+            exits.append(_writer(peer, folder, phase, profile, inputs, 'published', code))
             if phase == 'prepare':
                 require({p.name for p in folder.iterdir()} == {'intent.pin'})
                 try:
@@ -121,5 +176,5 @@ def drill(root, profile, inputs, expected):
         before = versions(*paths)
         actual = run(folder,'confirm',profile,inputs)
         require(canonical(actual) == canonical(expected) and before == versions(*paths))
-        return dict(writer_exits=exits, incomplete_rejected=True, confirmed_without_rewrite=True,
-                    resume_authorized=False)
+        return dict(writer_exits=exits, unpublished_exits=interrupted,
+                    incomplete_rejected=True, confirmed_without_rewrite=True, resume_authorized=False)

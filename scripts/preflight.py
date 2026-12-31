@@ -186,6 +186,7 @@ def check_release_windows(checks, pacing, capture):
 
 def expected_review_handoff():
     return dict(writer_exits=[78,79], incomplete_rejected=True, confirmed_without_rewrite=True,
+                unpublished_exits=dict(prepare=dict(partial=80, synced=82), record=dict(partial=81, synced=83)),
                 resume_authorized=False)
 
 

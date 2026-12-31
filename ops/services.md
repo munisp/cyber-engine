@@ -797,13 +797,31 @@ alone cannot distinguish an interrupted write from later deletion. Preserve
 ambiguous, altered or partial state for investigation. Never repair an intent
 or reissue a missing trust pin from the files under review.
 
-In the drills the first writer exits with code 78 after persisting the intent.
-Confirmation must withhold findings. A fresh writer exits with code 79 after
-persisting the result. The harness confirms it against the same independently
-pinned inputs and checks that neither journal file changed during confirmation.
-These are controlled process exits at completed write boundaries. They do not
-test power loss during a write. Local journal files are consistency checks.
-They provide no independent timestamp, approval or authority to resume delivery.
+Journal publication requires Linux, a private filesystem supporting
+`O_TMPFILE`, hard links and directory sync, and access to the process's
+own `/proc/self/fd` descriptors. Unsupported storage blocks publication.
+Direct read-only reviews still work without those facilities.
+
+The writer stages each document in an unnamed file inside the journal
+directory. It syncs the file, rechecks the input revisions, existing journal
+files and directory identity, then links the open file under its final name.
+It syncs the directory before responding. A competing publication cannot
+replace a receipt. Keep one writer per journal. After an uncertain outcome,
+inspect retained state as described above.
+
+Each disposable reviewer exercises the following process exits.
+
+| Interruption | Prepare exit | Record exit | Required observation |
+| --- | --- | --- | --- |
+| Half the encoded bytes written | 80 | 81 | No new directory entry and confirmation blocked |
+| File synced before link | 82 | 83 | Same prior files and confirmation blocked |
+| Directory synced before acknowledgement | 78 | 79 | Intent alone withholds findings, completed pair confirms without rewriting |
+
+The harness only retries the pre-link trials because it controls the exact
+exit point. The six exits per review test process loss. Machine power loss,
+storage failure and rollback of every copy remain unverified. Local
+journal files provide no independent timestamp, approval or authority to
+resume delivery.
 
 #### Live receipt checks on 29 December 2026
 

@@ -132,6 +132,109 @@ class CollectorReview(unittest.TestCase):
             stream_archive.review(other,keys,'harbor',(2,),self.archive_pin)
         self.assertEqual(stream_archive.review(other,keys,'harbor',(2,),pin)['events'],3)
 
+    def test_private_journal_interruptions_leave_only_completed_phases(self):
+        from scripts import review_journal as journal, stream_archive
+        data, trust = self.archive_fixture()[:2]
+        inputs = (data, trust, 'harbor', (2,), self.archive_pin)
+        expected = stream_archive.review(*inputs)
+        proof = journal.drill(data.parent, 'stream', inputs, expected)
+        self.assertEqual(proof['unpublished_exits'], {
+            'prepare': {'partial': 80, 'synced': 82},
+            'record': {'partial': 81, 'synced': 83}})
+        self.assertEqual(proof['writer_exits'], [78, 79])
+        self.assertIs(proof['resume_authorized'], False)
+
+    def test_journal_rechecks_sources_at_publication(self):
+        from scripts import review_journal as journal
+        data, trust = self.archive_fixture()[:2]
+        inputs = (data, trust, 'harbor', (2,), self.archive_pin)
+        folder = data.parent/'review'
+        folder.mkdir(mode=0o700)
+        journal.run(folder, 'prepare', 'stream', inputs)
+        intent = folder/'intent.pin'
+        original = intent.stat()
+        source = trust/'harbor'/'anchor.pin'
+        seen = []
+
+        def change(point):
+            seen.append(point)
+            self.assertEqual(list(folder.iterdir()), [intent])
+            if point == 'synced':
+                replacement = source.with_suffix('.next')
+                replacement.write_bytes(source.read_bytes())
+                replacement.chmod(0o600)
+                replacement.replace(source)
+
+        with self.assertRaises(ValueError):
+            journal._run(folder, 'record', 'stream', inputs, change)
+        self.assertEqual(seen, ['partial', 'synced'])
+        self.assertEqual(list(folder.iterdir()), [intent])
+        self.assertEqual(original.st_ctime_ns, intent.stat().st_ctime_ns)
+        with self.assertRaises(journal.Incomplete):
+            journal.run(folder, 'confirm', 'stream', inputs)
+
+    def test_loss_between_link_and_directory_sync_requires_read_only_confirmation(self):
+        from multiprocessing import get_context
+        from scripts import review_journal as journal
+        data, trust = self.archive_fixture()[:2]
+        inputs = (data, trust, 'harbor', (2,), self.archive_pin)
+        folder = data.parent/'review'
+        folder.mkdir(mode=0o700)
+        journal.run(folder, 'prepare', 'stream', inputs)
+        peer = get_context('spawn')
+        self.assertEqual(journal._writer(peer, folder, 'record', 'stream', inputs, 'linked', 84), 84)
+        receipt = folder/'result.receipt'
+        before = receipt.stat()
+        with self.assertRaises(ValueError):
+            journal.run(folder, 'record', 'stream', inputs)
+        replay = journal.run(folder, 'confirm', 'stream', inputs)
+        self.assertEqual(replay['events'], 3)
+        self.assertIs(replay['resume_authorized'], False)
+        self.assertEqual(before.st_ctime_ns, receipt.stat().st_ctime_ns)
+
+    def test_journal_directory_change_prevents_acknowledgement(self):
+        from scripts import review_journal as journal
+        directory = self.root/'new'
+        directory.mkdir(mode=0o700)
+        old = self.root/'old'
+
+        def changed(point):
+            if point == 'linked':
+                directory.rename(old)
+                directory.mkdir(mode=0o700)
+        with self.assertRaises(ValueError):
+            journal._publish(directory, 'intent.pin', {'n': 1}, lambda: None, changed)
+        self.assertEqual(list(directory.iterdir()), [])
+        self.assertEqual((old/'intent.pin').read_text(), canonical({'n': 1}))
+
+    def test_simultaneous_publications_keep_one_original(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from scripts import review_journal as journal
+        folder = self.root/'race'
+        folder.mkdir(mode=0o700)
+        barrier = Barrier(2, timeout=10)
+
+        def attempt(index):
+            def observe(point):
+                if point == 'synced':
+                    barrier.wait()
+            try:
+                journal._publish(folder, 'intent.pin', {'writer': index}, lambda: None, observe)
+                return index
+            except FileExistsError:
+                return None
+
+        with ThreadPoolExecutor(2) as pool:
+            outcomes = list(pool.map(attempt, (1, 2)))
+        self.assertEqual(outcomes.count(None), 1)
+        winner = next(x for x in outcomes if x is not None)
+        path = folder/'intent.pin'
+        self.assertEqual(list(folder.iterdir()), [path])
+        self.assertEqual(path.read_bytes(), canonical({'writer': winner}).encode())
+        self.assertEqual(path.stat().st_nlink, 1)
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+
     def test_incomplete_review_never_returns_findings_or_overwrites_receipts(self):
         from scripts import review_journal as journal
         data, trust = self.archive_fixture()[:2]

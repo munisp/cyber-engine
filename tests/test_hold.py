@@ -1595,6 +1595,8 @@ class PreflightTests(unittest.TestCase):
             self.assert_evidence_rejected(name,[
                 (path+['handoff',field],bad) for path in paths
                 for field,bad in [('writer_exits',[79,78]),('writer_exits',[78,79.0]),
+                                  ('unpublished_exits',{}),('unpublished_exits',dict(prepare=dict(partial=80,synced=82),
+                                      record=dict(partial=81,synced=83.0))),
                                   ('incomplete_rejected',False),('confirmed_without_rewrite',1),
                                   ('resume_authorized',True)]])
 

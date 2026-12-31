@@ -218,6 +218,9 @@ test_inventory_snapshot_needs_no_original_database_and_preserves_hold (tests.tes
 test_inventory_snapshot_rejects_rehashed_corruption_and_missing_sender_proof (tests.test_event_review.CollectorReview.test_inventory_snapshot_rejects_rehashed_corruption_and_missing_sender_proof) ... ok
 test_inventory_snapshot_rejects_unbound_inputs_even_with_a_matching_live_store (tests.test_event_review.CollectorReview.test_inventory_snapshot_rejects_unbound_inputs_even_with_a_matching_live_store) ... ok
 test_inventory_snapshot_requires_original_reviewer_even_with_new_custodian_signature (tests.test_event_review.CollectorReview.test_inventory_snapshot_requires_original_reviewer_even_with_new_custodian_signature) ... ok
+test_journal_directory_change_prevents_acknowledgement (tests.test_event_review.CollectorReview.test_journal_directory_change_prevents_acknowledgement) ... ok
+test_journal_rechecks_sources_at_publication (tests.test_event_review.CollectorReview.test_journal_rechecks_sources_at_publication) ... ok
+test_loss_between_link_and_directory_sync_requires_read_only_confirmation (tests.test_event_review.CollectorReview.test_loss_between_link_and_directory_sync_requires_read_only_confirmation) ... ok
 test_lost_last_reply_never_issues_a_receipt_or_permission (tests.test_event_review.CollectorReview.test_lost_last_reply_never_issues_a_receipt_or_permission) ... ok
 test_malformed_confirmation_requests_leave_sender_history_unchanged (tests.test_event_review.CollectorReview.test_malformed_confirmation_requests_leave_sender_history_unchanged) ... ok
 test_newer_valid_ledger_requires_another_checkpoint (tests.test_event_review.CollectorReview.test_newer_valid_ledger_requires_another_checkpoint) ... ok
@@ -230,6 +233,7 @@ test_partial_intent_rechecks_claim_after_ledger_comparison (tests.test_event_rev
 test_partial_intent_requires_exact_tip_and_no_later_commit (tests.test_event_review.CollectorReview.test_partial_intent_requires_exact_tip_and_no_later_commit) ... ok
 test_peer_or_unpinned_checkpoint_cannot_resume_sender (tests.test_event_review.CollectorReview.test_peer_or_unpinned_checkpoint_cannot_resume_sender) ... ok
 test_planned_tail_without_commit_stays_under_review (tests.test_event_review.CollectorReview.test_planned_tail_without_commit_stays_under_review) ... ok
+test_private_journal_interruptions_leave_only_completed_phases (tests.test_event_review.CollectorReview.test_private_journal_interruptions_leave_only_completed_phases) ... ok
 test_private_receipts_are_exclusive_and_bounded (tests.test_event_review.CollectorReview.test_private_receipts_are_exclusive_and_bounded) ... ok
 test_public_witness_review_matches_acknowledged_and_unresolved_batches (tests.test_event_review.CollectorReview.test_public_witness_review_matches_acknowledged_and_unresolved_batches) ... ok
 test_read_only_replay_checks_every_signed_capture_count_and_legacy_absence (tests.test_event_review.CollectorReview.test_read_only_replay_checks_every_signed_capture_count_and_legacy_absence) ... ok
@@ -250,6 +254,7 @@ test_review_rebuilds_in_audit_order_and_needs_tags (tests.test_event_review.Coll
 test_review_separates_retired_batches_from_stored_payloads (tests.test_event_review.CollectorReview.test_review_separates_retired_batches_from_stored_payloads) ... ok
 test_sender_and_checkpoint_must_share_every_receipt (tests.test_event_review.CollectorReview.test_sender_and_checkpoint_must_share_every_receipt) ... ok
 test_signed_but_unmatched_restart_proofs_fail_recovery (tests.test_event_review.CollectorReview.test_signed_but_unmatched_restart_proofs_fail_recovery) ... ok
+test_simultaneous_publications_keep_one_original (tests.test_event_review.CollectorReview.test_simultaneous_publications_keep_one_original) ... ok
 test_stale_head_and_change_between_reads_block_review (tests.test_event_review.CollectorReview.test_stale_head_and_change_between_reads_block_review) ... ok
 test_stopped_export_cannot_hide_commits_or_a_later_intent (tests.test_event_review.CollectorReview.test_stopped_export_cannot_hide_commits_or_a_later_intent) ... ok
 test_stopped_export_preserves_files_and_reports_only_proven_counts (tests.test_event_review.CollectorReview.test_stopped_export_preserves_files_and_reports_only_proven_counts) ... ok
@@ -1150,6 +1155,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1150 tests in 278.346s
+Ran 1155 tests in 359.966s
 
 OK
