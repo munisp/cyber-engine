@@ -7,7 +7,7 @@ from uuid import UUID
 
 import httpx
 
-from scripts.restore_audit import Audit, capture, reconcile
+from scripts.restore_audit import Audit, capture, guarded, reconcile
 
 
 class RestoreAuditTests(unittest.TestCase):
@@ -24,12 +24,19 @@ class RestoreAuditTests(unittest.TestCase):
         self.boot()
         self.pair('default')
         self.pair('control')
-        for _ in range(9):
+        for _ in range(3):
+            self.prefix('control')
+        for _ in range(2):
+            self.prefix('control')
+            self.event('control')
             self.event('control',cli=True)
+        self.prefix('control')
+        self.prefix('control')
         self.audit.record('control','partial',[
             self.event('control','backups',403),self.event('control'),
             self.event('control','backups',403)])
         self.withdraw('control')
+        self.event('control',code=403)
         self.boot()
         self.withdraw('control')
         self.pair('default')
@@ -40,13 +47,21 @@ class RestoreAuditTests(unittest.TestCase):
         self.withdraw('default')
         self.boots = self.audit.boots
 
+    def close_boot(self):
+        path = self.audit.boots[-1][0]
+        path.write_text(''.join(json.dumps(row)+'\n' for row in self.files[-1]))
+        self.audit.close_boot()
+
     def boot(self):
+        if self.files:
+            self.close_boot()
         self.audit.flags()
         self.files.append([])
 
-    def event(self,ns,resource='restores',code=200,*,cli=False,other=False,peer=False):
+    def event(self,ns,resource='restores',code=200,*,cli=False,other=False,peer=False,listing=False):
         self.serial+=1
         uid = str(UUID(int=self.serial))
+        source = ns
         actor = 'reader' if ns=='default' else 'peer'
         if peer:
             ns = 'control' if ns=='default' else 'default'
@@ -61,6 +76,16 @@ class RestoreAuditTests(unittest.TestCase):
             requestURI=f'/apis/velero.io/v1/namespaces/{ns}/{resource}/{name}',
             requestReceivedTimestamp='2026-01-01T12:00:00Z',stageTimestamp='2026-01-01T12:00:01Z',
             responseStatus=dict(code=code)))
+        row = self.files[-1][-1]
+        if listing:
+            row['verb'] = 'list'
+            del row['objectRef']['name']
+            row['requestURI'] = row['requestURI'].rsplit('/',1)[0]
+        if cli:
+            self.audit.cli(source)
+        else:
+            request = httpx.Request('GET','https://127.0.0.1'+row['requestURI'])
+            self.audit.http(source,httpx.Response(code,request=request,headers={'Audit-ID':uid}))
         return uid
 
     def withdraw(self,ns):
@@ -72,23 +97,26 @@ class RestoreAuditTests(unittest.TestCase):
         return [first,self.event(ns,'backups')]
 
     def pair(self,ns):
+        self.event(ns)
         tags = []
         for resource in ('restores','backups'):
             tags.append(self.event(ns,resource,403,other=True))
             tags.append(self.event(ns,resource,403,peer=True))
+            tags.append(self.event(ns,resource,403,listing=True))
         tags.extend(self.prefix(ns))
         tags.extend([self.event(ns),self.event(ns,'backups')])
         self.audit.record(ns,'pair',tags)
 
     def save(self):
-        for (path,_),rows in zip(self.boots,self.files,strict=True):
+        for (path,_,_),rows in zip(self.boots,self.files,strict=True):
             path.write_text(''.join(json.dumps(row)+'\n' for row in rows))
 
     def test_summary_separates_completed_reads_from_interrupted_read(self):
         self.save()
         self.assertEqual(reconcile(self.boots),dict(
             level='Metadata',boots=4,cli_reads=16,matched_pairs=6,bracketed_cli_reads=6,
-            metadata_reads=24,scope_denials=24,partial_denials=2,retained_restore=1,
+            metadata_reads=24,scope_denials=24,list_denials=12,http_receipts=96,
+            ready_reads=6,control_reads=26,retry_responses=0,partial_denials=2,retained_restore=1,
             withdrawal_denials=8,interrupted_prefixes=1,prefix_reads=3))
 
     def test_receipt_must_be_unique_on_wire(self):
@@ -98,7 +126,7 @@ class RestoreAuditTests(unittest.TestCase):
                 capture(response,[])
 
     def test_denials_cannot_be_replaced_by_another_actor_or_positive(self):
-        for row in [self.files[0][1],self.files[1][-5],self.files[3][-1]]:
+        for row in [self.files[0][1],self.files[1][-6],self.files[3][-1]]:
             for patch in [dict(responseStatus=dict(code=200)),dict(user=dict(username='initializer')),
                           dict(responseStatus=dict(code=403.0))]:
                 with self.subTest(patch=patch):
@@ -111,26 +139,26 @@ class RestoreAuditTests(unittest.TestCase):
 
     def test_cli_identity_and_request_must_match_the_surrounding_backup_reads(self):
         rows = self.files[0]
-        original = rows[5]
+        original = rows[8]
         for patch in [dict(userAgent='python-httpx/0.28.1'),dict(user=dict(username='peer')),
                       dict(requestURI=original['requestURI']+'?watch=true'),dict(verb='list'),
                       dict(objectRef=original['objectRef']|dict(subresource='status')),
                       dict(level='Request'),dict(stage='RequestReceived'),dict(responseObject={}),
                       dict(impersonatedUser={}),dict(requestObject={})]:
             with self.subTest(fields=list(patch)):
-                rows[5] = original|patch
+                rows[8] = original|patch
                 self.save()
                 with self.assertRaises((ValueError,RuntimeError)):
                     reconcile(self.boots)
 
     def test_swapped_http_ids_and_cross_boot_reuse_rejected(self):
         rows = self.files[0]
-        a,b = rows[4],rows[6]
+        a,b = rows[7],rows[9]
         a['auditID'],b['auditID'] = b['auditID'],a['auditID']
         self.save()
         with self.assertRaisesRegex(RuntimeError,'ID mismatch'):
             reconcile(self.boots)
-        self.files[1][5]['auditID'] = rows[5]['auditID']
+        self.files[1][8]['auditID'] = rows[8]['auditID']
         a['auditID'],b['auditID'] = b['auditID'],a['auditID']
         self.save()
         with self.assertRaises(ValueError):
@@ -157,6 +185,7 @@ class RestoreAuditTests(unittest.TestCase):
         for boot,position in [(1,len(self.files[1])),(2,0),(3,0)]:
             self.event('control')
             extra = self.files[3].pop()
+            self.boots[3][2].pop()
             self.files[boot].insert(position,extra)
             self.save()
             with self.assertRaisesRegex(RuntimeError,'access'):
@@ -170,4 +199,131 @@ class RestoreAuditTests(unittest.TestCase):
         del self.files[0][:4]
         self.save()
         with self.assertRaises(RuntimeError):
+            reconcile(self.boots)
+
+    def test_collections_require_exact_denials_even_with_a_corresponding_client_entry(self):
+        for position in (3,6):
+            row = self.files[0][position]
+            uid,actor,path,code = self.boots[0][2][position]
+            for status,uri in [(200,path),(403,path+'?limit=1')]:
+                with self.subTest(position=position,status=status):
+                    row.update(responseStatus=dict(code=status),requestURI=uri)
+                    self.boots[0][2][position] = (uid,actor,uri,status)
+                    self.save()
+                    with self.assertRaises(ValueError):
+                        reconcile(self.boots)
+            row.update(responseStatus=dict(code=code),requestURI=path)
+            self.boots[0][2][position] = (uid,actor,path,code)
+            row['objectRef']['name']=''
+            self.save()
+            with self.assertRaises(ValueError):
+                reconcile(self.boots)
+            del row['objectRef']['name']
+
+    def test_extra_correlated_list_denial_outside_read_window_rejected(self):
+        self.event('default',code=403,listing=True)
+        self.save()
+        with self.assertRaisesRegex(RuntimeError,'list count'):
+            reconcile(self.boots)
+
+    def test_readiness_and_control_traffic_cannot_disappear_or_move(self):
+        self.event('default',code=403)
+        rows,trace = self.files[3],self.boots[3][2]
+        rows.insert(2,rows.pop())
+        trace.insert(2,trace.pop())
+        self.save()
+        summary = reconcile(self.boots)
+        self.assertEqual(summary['http_receipts'],97)
+        self.assertEqual(summary['retry_responses'],1)
+        observed = trace.pop(2)
+        with self.assertRaisesRegex(RuntimeError,'trace'):
+            reconcile(self.boots)
+        trace.insert(2,observed)
+        rows.insert(3,rows.pop(2))
+        self.save()
+        with self.assertRaisesRegex(RuntimeError,'trace'):
+            reconcile(self.boots)
+        rows.pop(3)
+        self.save()
+        with self.assertRaisesRegex(RuntimeError,'trace'):
+            reconcile(self.boots)
+
+    def test_control_cli_calls_are_matched_in_order_with_http_receipts(self):
+        rows = self.files[1]
+        rows[24],rows[25] = rows[25],rows[24]
+        self.save()
+        with self.assertRaisesRegex(RuntimeError,'trace'):
+            reconcile(self.boots)
+
+    def test_grant_loss_blocks_read_or_discards_response(self):
+        calls = []
+        def read():
+            calls.append('read')
+            return 'result'
+        def lost():
+            raise httpx.ConnectError('unavailable')
+        with self.assertRaisesRegex(RuntimeError,'grant unavailable'):
+            guarded(lost,read)
+        for invalid in (None,False,{},dict(tenant='summit')):
+            with self.assertRaisesRegex(RuntimeError,'invalid Velero grant'):
+                guarded(lambda:invalid,read)
+        self.assertEqual(calls,[])
+        grants = iter([{'tenant':'harbor','expires':1},{'tenant':'harbor','expires':2}])
+        with self.assertRaisesRegex(RuntimeError,'changed Velero grant'):
+            guarded(lambda:next(grants),read)
+        self.assertEqual(calls,['read'])
+        self.assertEqual(guarded(lambda:{'tenant':'harbor'},read),'result')
+
+    def replace_copy(self,path):
+        copy = self.root/'copy'
+        copy.write_bytes(path.read_bytes())
+        copy.chmod(0o600)
+        copy.replace(path)
+
+    def test_closed_files_and_policy_are_pinned_through_review(self):
+        with self.assertRaisesRegex(RuntimeError,'open Velero audit'):
+            self.audit.finish()
+        self.close_boot()
+        summary = self.audit.finish()
+        self.assertEqual(summary['closed_files'],4)
+        self.assertIs(summary['policy_rechecked'],True)
+        self.replace_copy(self.boots[0][0])
+        with self.assertRaisesRegex(RuntimeError,'closed audit changed'):
+            self.audit.finish()
+
+    def test_replaced_policy_stops_review(self):
+        self.close_boot()
+        self.replace_copy(self.audit.policy)
+        with self.assertRaisesRegex(RuntimeError,'policy'):
+            self.audit.finish()
+
+    def test_replacement_while_server_active_is_refused_on_close(self):
+        self.replace_copy(self.boots[-1][0])
+        with self.assertRaisesRegex(RuntimeError,'replaced'):
+            self.close_boot()
+
+    def test_earlier_boot_change_stops_next_start(self):
+        with TemporaryDirectory() as directory:
+            audit = Audit(Path(directory))
+            audit.flags()
+            path = audit.boots[0][0]
+            path.write_bytes(b'first')
+            audit.close_boot()
+            path.write_bytes(b'other')
+            with self.assertRaisesRegex(RuntimeError,'closed audit changed'):
+                audit.flags()
+            self.assertEqual(len(audit.boots),1)
+
+    def test_matching_client_and_server_cannot_omit_revision_control(self):
+        self.files[1].pop(24)
+        self.boots[1][2].pop(24)
+        self.save()
+        with self.assertRaisesRegex(RuntimeError,'revision controls'):
+            reconcile(self.boots)
+
+    def test_outer_confirmation_is_required_after_nested_withdrawal(self):
+        self.files[1].pop()
+        self.boots[1][2].pop()
+        self.save()
+        with self.assertRaisesRegex(RuntimeError,'final window'):
             reconcile(self.boots)

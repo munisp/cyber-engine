@@ -498,12 +498,22 @@ class PreflightTests(unittest.TestCase):
 
     def test_velero_requires_complete_metadata_audit(self):
         path=['checks','velero','provider','audit']
-        self.assert_evidence_rejected('providers',[(path,None),(path+['level'],'RequestResponse')]+[
+        self.assert_evidence_rejected('providers',[(path,None),(path+['level'],'RequestResponse'),
+            (path+['policy_rechecked'],False),(path+['policy_rechecked'],1)]+[
             (path+[key],bad) for key,n in [
-                ('boots',4),('matched_pairs',6),('cli_reads',16),('bracketed_cli_reads',6),
-                ('scope_denials',24),('withdrawal_denials',8),('metadata_reads',24),
+                ('boots',4),('closed_files',4),('ready_reads',6),('control_reads',26),('matched_pairs',6),('cli_reads',16),('bracketed_cli_reads',6),
+                ('scope_denials',24),('list_denials',12),('withdrawal_denials',8),('metadata_reads',24),
                 ('partial_denials',2),('retained_restore',1),('prefix_reads',3),('interrupted_prefixes',1)]
             for bad in (n-1,n+1,float(n),True,None)])
+
+    def test_velero_requires_http_receipts_and_corresponding_grants(self):
+        path=['checks','velero','provider','audit','http_receipts']
+        audit=json.loads(self.data['evidence/providers.json'])['checks']['velero']['provider']['audit']
+        n=audit['http_receipts']
+        retry=path[:-1]+['retry_responses']
+        self.assert_evidence_rejected('providers',
+            [(path,v) for v in (n-1,n+1,float(n),True,None,3300)]+
+            [(retry,v) for v in (-1,audit['retry_responses']+1,0.0,False,None)])
 
     def test_velero_requires_both_server_exits_and_discarded_cli_result(self):
         path=['checks','velero','provider','interruption']
@@ -556,10 +566,11 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['velero']
-        row['bound_grants']=244
-        row['cadence']['offline_replay']['provenance']['matched_grants']=244
+        short=245+2*(row['provider']['audit']['http_receipts']+16)
+        row['bound_grants']=short
+        row['cadence']['offline_replay']['provenance']['matched_grants']=short
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
-            item['grant_history']['matched_grants']=244
+            item['grant_history']['matched_grants']=short
         self.data[path]=json.dumps(report).encode()
         self.seal()
         with self.assertRaises(ValueError):

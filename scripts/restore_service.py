@@ -238,7 +238,8 @@ def observe(lab,home,authorized):
                    metadata=dict(name='control'))).raise_for_status()
         restore = dict(apiVersion='velero.io/v1',kind='Restore',metadata=dict(name='review'),
                        spec=dict(backupName=BACKUP))
-        readers={'default':reader,'control':peer_reader}
+        readers={ns:restore_audit.Reader(connection,ns,audit,authorized)
+                 for ns,connection in [('default',reader),('control',peer_reader)]}
         pins={}
         configs={}
         for namespace,who in (('default','reader'),('control','peer')):
@@ -332,8 +333,10 @@ def observe(lab,home,authorized):
 
         def read(namespace):
             check_receipt(namespace)
-            raw=lab.run([lab.inputs.check('velero',velero),'restore','get','review','--namespace',namespace,
-                         '--kubeconfig',configs[namespace],'-o','json'])
+            command=[lab.inputs.check('velero',velero),'restore','get','review','--namespace',namespace,
+                     '--kubeconfig',configs[namespace],'-o','json']
+            raw=restore_audit.guarded(authorized,lambda:lab.run(command))
+            audit.cli(namespace)
             check_receipt(namespace)
             recovery['cli_reads_checked']+=1
             return cli_record(raw)
@@ -357,8 +360,7 @@ def observe(lab,home,authorized):
                 require(owner.get(denied).is_success,'missing restore fixture')
                 response=client.get(denied)
                 require(response.status_code==403,'missing restore exclusion '+kind)
-                if kind!='list':
-                    restore_audit.capture(response,tags)
+                restore_audit.capture(response,tags)
                 counts[kind+'_denials']+=1
             base_path=backups.format(namespace)
             for kind,denied in [('name',base_path+'/other'),('namespace',backups.format(other)+'/'+BACKUP),
@@ -367,8 +369,7 @@ def observe(lab,home,authorized):
                 require(owner.get(denied).is_success,'missing backup fixture')
                 response=client.get(denied,headers={'Accept':METADATA})
                 require(response.status_code==403,'missing backup exclusion '+kind)
-                if kind!='list':
-                    restore_audit.capture(response,tags)
+                restore_audit.capture(response,tags)
                 lineage[kind+'_denials']+=1
             observations=[]
             def backup_metadata(ns):
@@ -399,6 +400,7 @@ def observe(lab,home,authorized):
                 lab.stop('kubernetes')
                 lab.stop('etcd')
             require('kubernetes' not in lab.jobs and 'etcd' not in lab.jobs,'plane still running')
+            audit.close_boot()
             boot()
             lab.ready('kubernetes',lambda:owner.get('/readyz').is_success)
             counts['restarts']+=1
@@ -553,7 +555,7 @@ def observe(lab,home,authorized):
 
             def denied():
                 authorized()
-                response=peer_reader.get(resource,headers={'Accept':METADATA})
+                response=readers[namespace].get(resource,headers={'Accept':METADATA})
                 if response.status_code==403:
                     restore_audit.capture(response,tags)
                     return True
@@ -654,7 +656,8 @@ def observe(lab,home,authorized):
         require(failure_reads==[0,1] and 'status' not in result,'control isolation')
         lab.stop('kubernetes')
         lab.stop('etcd')
-        summary=restore_audit.reconcile(audit.boots)
+        audit.close_boot()
+        summary=audit.finish()
         authorized()
         return result,dict(audit=summary,failure_control=dict(phase='Failed',result=expected_failure[0],
                            before_restart=failure_reads.count(0),after_restart=failure_reads.count(1)),

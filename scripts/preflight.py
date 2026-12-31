@@ -725,7 +725,18 @@ def check_providers(report):
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
                            'workloads','isolation','backup','receipts','failure_control','interruption','audit'})
+    # 73 HTTP receipts in the scheduled windows, six readiness responses,
+    # 17 further control responses and nine control CLI reads.
+    require(type(restore['audit']) is dict)
+    http = restore['audit'].get('http_receipts')
+    retries = restore['audit'].get('retry_responses')
+    require(type(retries) is int and retries>=0 and type(http) is int and http==96+retries)
+    # Each response and CLI result adds two grant checks. The interrupted
+    # closing GET adds only its opening check to the prior 245-check minimum.
+    require(checks['velero']['bound_grants']>=245+2*(http+16)+1)
     exact(restore['audit'],dict(level='Metadata',boots=4,matched_pairs=6,cli_reads=16,
+                               http_receipts=http,list_denials=12,closed_files=4,policy_rechecked=True,
+                               ready_reads=6,control_reads=26,retry_responses=retries,
                                bracketed_cli_reads=6,metadata_reads=24,withdrawal_denials=8,
                                scope_denials=24,partial_denials=2,retained_restore=1,
                                prefix_reads=3,interrupted_prefixes=1))
