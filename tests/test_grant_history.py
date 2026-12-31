@@ -151,6 +151,30 @@ class GrantReview(unittest.TestCase):
         swap.chmod(0o600)
         swap.replace(path)
 
+    def test_snapshot_refuses_ineligible_policy_before_pair_publication(self):
+        from scripts import provider_image
+        args = self.snapshot_inputs()
+        scope = self.cfg['tenants']['harbor']
+        for change in [dict(acceptance='unverified'), dict(region='unknown'), dict(assets={})]:
+            config = dict(self.cfg, tenants={'harbor': scope | change})
+            with self.subTest(policy=change), self.assertRaises(ValueError):
+                provider_image.retain(args[0], config, *args[2:])
+            self.assertFalse(args[0].exists())
+        provider_image.retain(*args)
+
+    def test_recovery_with_unresolved_work_never_issues_pair(self):
+        from scripts import provider_image
+        from cyberengine.store import recover
+        args = self.snapshot_inputs()
+        for count in (1, False, 0.0):
+            def incomplete(*inputs):
+                return recover(*inputs) | dict(pending_reconciliation=count)
+            with patch.object(provider_image, 'recover', side_effect=incomplete) as hook:
+                with self.subTest(count=count), self.assertRaises(ValueError):
+                    provider_image.retain(*args)
+                hook.assert_called_once()
+            self.assertFalse(args[0].exists())
+
     def test_snapshot_publication_requires_uninterrupted_files(self):
         from scripts import provider_image
         args = self.snapshot_inputs()

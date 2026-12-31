@@ -266,6 +266,11 @@ def check_stream(report):
     recovery['retained_reads'] = {
         tenant:[dict(after_batch=n, verified_reads=3) for n in (66,133)]
         for tenant in ('harbor','summit')}
+    recovery['supervisor'] = dict(exit_code=75, original_removed=True, tenants={
+        t:dict(tenant=t, events=10000, windows=recovery['retained_reads'][t],
+               rechecked_files=8, promoted=False, resume_authorized=False,
+               independent_custody=False, rejected=['missing_anchor','peer_receipt'])
+        for t in ('harbor','summit')})
     recovery['pre_loss_images'] = {
         t: dict(row, final_tip_matched=True, reviewer_signed=True, image_verified=True,
                 pending_operations=0, promoted=False) for t, row in histories.items()}
@@ -448,7 +453,8 @@ def provider_quality(row, verdict):
                   matched_generations=3, promoted=False, independent_custody=False,
                   snapshot=dict(rechecked_files=7,revoked_plans=2,result=verdict,pending_operations=0,distinct_keys=6,
                                 promoted=False,resume_authorized=False,
-                                rejected=['different_image','different_pin','peer_tenant']),
+                                rejected=['different_image','different_pin','peer_tenant',
+                                          'removed_asset','changed_acceptance']),
                   provenance=dict(matched_grants=row['bound_grants'],deliveries=1,distinct_keys=5,
                                   same_terminal_head=True,journal_required=False,independent_custody=False,
                                   rejected=['missing_grants','swapped_status','grant_as_delivery','resigned_order']),

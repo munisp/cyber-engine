@@ -200,6 +200,7 @@ def main(target):
     The offline reviewer matched {sum(row['cadence']['offline_replay']['snapshot']['revoked_plans'] for row in providers['checks'].values())}
     owner withdrawals across the four copies. A second valid backup of the same ledger failed the original digest check.
     Each verifier rechecked seven private inputs across replay, including both tenant keys.
+    Removing the assessed asset or changing pending acceptance blocked each offline review.
     No restored enrollment resumed. The snapshot review counts the same four observations.</p>
     <p>Fresh processes reopened the encrypted MISP export {providers['checks']['misp']['provider']['recovery']['export_opens']} times.
     The lab discarded one response after its headers and restarted the local importer.
@@ -385,7 +386,10 @@ Import durations can overlap. Successful starts still verify both complete ledge
 <p>Each row covers one serial live check. Times include request and local validation work.
 The rejected batch generated no receipt. After the API interruption the supervisor
 compared the three signed read references with the quarantined ledger.
-The lab held the signing key and pins. Independent custody remains pending.</p>
+The supervisor then exited and the lab removed the original working directory.
+Two fresh processes repeated the comparison using the encrypted pre-interruption
+copies. Withholding a trust record or substituting a peer receipt blocked review.
+One lab operator held both sets of files. Independent custody remains pending.</p>
 <table><thead><tr><th>After batch</th><th>Tenant</th><th>Audit (ms)</th>
 <th>Metrics before (ms)</th><th>Mixed rejection (ms)</th><th>Metrics after (ms)</th>
 <th>Recovered reads</th></tr></thead><tbody>"""

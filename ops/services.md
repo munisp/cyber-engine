@@ -235,6 +235,12 @@ the recovered ledger and the signed bundle before publishing the private
 pairing receipt once. Retain its returned digest and the trusted raw public
 key separately. Do not regenerate a trusted digest from an unverified copy.
 
+The isolated policy must still name the assessed asset and retain pending
+acceptance in the loopback region. A recovered operation awaiting approval
+reconciliation or an uncertain outcome blocks publication and review.
+Each native drill separately removes the asset and changes the acceptance
+field on private policy copies. Both trials must stop without a report.
+
 The reviewer needs the original isolated policy and tenant audit and backup
 keys. It needs no original database, queue, issuer, provider or relay token.
 For the Wazuh fixture run the following in the isolated environment.
@@ -731,9 +737,33 @@ both cuts by counting inventory acknowledgements, then reconstructs the
 signed statements from the ordered reads. A missing or extra read, changed
 response digest, misplaced actor, wrong tenant, pin or signature stops the
 drill. The scorecard reports counts and elapsed times. Keep receipts, keys,
-request contents and ledger images private. The lab supervisor survives
-the API interruption. Its pins are local and do not establish independent
-custody or recovery after loss of that supervisor.
+request contents and ledger images private. The supervisor remains available during the API interruption.
+
+Before that interruption, the supervisor saves a separate encrypted copy
+and two read receipts per tenant. A signed manifest binds the tenant, scope,
+ledger head, ciphertext digest and ordered receipt digests. The final trust
+record pins the manifest and verification key in a different private directory
+with that tenant's synthetic audit and backup keys. A partial copy without
+this record cannot be reviewed. Never re-create a missing pin from a copy.
+
+After the remaining live checks and API shutdown the worker persists its
+summary, sends only its digest to the parent and exits with code 75 without
+running Python finalizers. The harness removes the original working directory.
+Separate offline processes then run the equivalent of
+
+```sh
+python -m scripts.stream_archive "$COPIES" "$TRUST" harbor
+python -m scripts.stream_archive "$COPIES" "$TRUST" summit
+```
+
+The reviewer needs no live ledger, supervisor memory, summary or Ed25519
+signing key. It rechecks eight files per tenant across quarantine recovery.
+The harness withholds the tenant anchor and substitutes a valid peer receipt
+in separate refusal trials before checking each intact archive. The same
+12 reads are verified twice. The reviewer authorizes no resumption.
+Keep both directories private and quiescent. One lab operator controls
+both. This exercises process loss after a completed handoff. Host loss,
+independent custody, and interruption during publication remain unproven.
 
 Audit replay starts a fresh HMAC context for each tenant and verification.
 Every link copies the tenant prefix and authenticates the complete row.

@@ -92,6 +92,80 @@ class CollectorReview(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verify_restart_reads(self.cfg, 'summit', point, reads)
 
+    def archive_fixture(self):
+        from hashlib import sha256
+        from cyberengine.store import snapshot
+        from scripts import stream_archive
+        from scripts.stream import retain_reads
+        point, reads = self.live_reads()
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        root = Path(work.name)
+        data, trust = root/'data', root/'trust'
+        for folder in (data,trust):
+            folder.mkdir(mode=0o700)
+        path, image = root/'read.receipt', root/'encrypted'
+        pin = retain_reads(path, self.auditor, 'harbor', 2, point, reads)
+        head = snapshot(self.cfg, 'harbor', image)
+        args = (data,trust,'harbor',self.cfg,image,sha256(image.read_bytes()).hexdigest(),
+                head,self.auditor,(2,),[(path,pin)])
+        stream_archive.retain(*args)
+        return args
+
+    def test_restart_archive_needs_no_original_sender_or_database(self):
+        from scripts import stream_archive
+        args = self.archive_fixture()
+        with self.assertRaises(FileExistsError):
+            stream_archive.retain(*args)
+        args[4].unlink()
+        args[-1][0][0].unlink()
+        data, trust = args[:2]
+        self.request('analyst', 'metrics')  # Live ledger has moved beyond this archive.
+        result = stream_archive.review(data, trust, 'harbor', (2,))
+        self.assertEqual(result, dict(tenant='harbor',events=3,rechecked_files=7,
+            windows=[dict(after_batch=2,verified_reads=3)],promoted=False,
+            resume_authorized=False,independent_custody=False))
+        for wrong in [(data, data, 'harbor', (2,)), (data, trust, 'summit', (2,)),
+                      (data, trust, 'harbor', (True,)), (data,trust,'harbor',(2,2))]:
+            with self.assertRaises((OSError,ValueError)):
+                stream_archive.review(*wrong)
+
+    def test_restart_archive_refuses_reencrypted_image_and_changed_receipt(self):
+        from cyberengine.store import snapshot
+        from scripts import stream_archive
+        args = self.archive_fixture()
+        data, trust = args[:2]
+        new = data/'second'
+        self.assertEqual(snapshot(self.cfg, 'harbor', new),args[6])
+        for name, bad in [('ledger.backup',new.read_bytes()), ('2.receipt',b'{}'),
+                          ('scope.receipt',b'{}'), ('manifest.receipt',b'{}')]:
+            path = data/'harbor'/name
+            original = path.read_bytes()
+            self.assertNotEqual(original,bad)
+            path.write_bytes(bad)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                stream_archive.review(data,trust,'harbor',(2,))
+            path.write_bytes(original)
+
+    def test_restart_archive_rechecks_every_input_across_recovery(self):
+        from scripts import stream_archive
+        data, trust = self.archive_fixture()[:2]
+        recover = stream_archive.recover
+        files = list((data/'harbor').iterdir()) + list((trust/'harbor').iterdir())
+        self.assertEqual(len(files), 7)
+        for source in files:
+            def replace(*args):
+                result = recover(*args)
+                swap = source.with_suffix('.swap')
+                swap.write_bytes(source.read_bytes())
+                swap.chmod(0o600)
+                swap.replace(source)
+                return result
+            with self.subTest(file=source.name), patch.object(stream_archive, 'recover', side_effect=replace) as hook:
+                with self.assertRaises(ValueError):
+                    stream_archive.review(data,trust,'harbor',(2,))
+                hook.assert_called_once()
+
     def test_retained_reads_replay_independently_of_the_running_sender(self):
         from scripts.stream import recovered_reads, retain_reads
         point, reads = self.live_reads()

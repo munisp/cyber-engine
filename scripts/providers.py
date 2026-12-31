@@ -114,14 +114,26 @@ def replay_image(lab, binding, bundle, bundle_pin, cadence, grants, verdict):
         require(snapshot(cfg, 'harbor', other) == head and
                 sha256(read_file(other, MAX_ARCHIVE)).hexdigest() != image_pin, 'distinct backup required')
 
-        def run(source=image, expected=pin, scope=binding):
-            return subprocess.run([sys.executable, '-m', 'scripts.provider_image', root/'settings',
+        # Keep the original pair and image intact. Change only the recovery policy.
+        for name in ('removed_asset', 'changed_acceptance'):
+            altered = json.loads(canonical(settings))
+            policy = altered['tenants']['harbor']
+            if name == 'removed_asset':
+                del policy['assets'][binding[3]]
+            else:
+                policy['acceptance'] = 'unverified'
+            write_private(root/name, canonical(altered).encode())
+
+        def run(source=image, expected=pin, scope=binding, config='settings'):
+            return subprocess.run([sys.executable, '-m', 'scripts.provider_image', root/config,
                 *scope, original, source, receipt, root/'public', '--bundle-pin', bundle_pin,
                 '--expected', expected], capture_output=True, env=lab.env, timeout=40)
 
         rejected = []
         for label, options in [('different_image',dict(source=other)), ('different_pin',dict(expected='0'*64)),
-                               ('peer_tenant',dict(scope=['summit',*binding[1:]]))]:
+                               ('peer_tenant',dict(scope=['summit',*binding[1:]])),
+                               ('removed_asset',dict(config='removed_asset')),
+                               ('changed_acceptance',dict(config='changed_acceptance'))]:
             blocked = run(**options)
             require(blocked.returncode == 2 and not blocked.stdout and
                     blocked.stderr.startswith(b'Review blocked.'), 'unexpected image refusal')

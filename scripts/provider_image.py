@@ -32,6 +32,9 @@ def document(path, limit):
 def statement(cfg, binding, packet, pin, image):
     tenant, _, _, _ = binding
     require(tenant == 'harbor' and cfg.get('mode') == 'isolated')
+    scope = cfg['tenants'][tenant]
+    require(scope.get('acceptance') == 'pending' and scope.get('region') == 'loopback-only'
+            and binding[3] in scope['assets'])
     require(digest(packet) == pin and packet['scope'] == digest(binding))
     return dict(purpose=PURPOSE, binding=digest(binding), policy=anchor.binding(cfg, tenant),
                 bundle=pin, image=sha256(image).hexdigest(),
@@ -70,7 +73,8 @@ def inspect(cfg, binding, packet, raw, statement_body, public):
                         _root=root)
         head = statement_body['head']
         status = recover(isolated, tenant, sealed, head, root/'quarantine')
-        require(status['policy_matches'])
+        require(status['policy_matches'] is True and type(status['pending_reconciliation']) is int
+                and status['pending_reconciliation'] == 0)
         (root/'quarantine'/'recovered.db').rename(target/'state.db')
         result = review_provider.reconcile(isolated, binding, packet, statement_body['bundle'])
         return dict(**result, snapshot=dict(**withdrawals(isolated, binding, head),

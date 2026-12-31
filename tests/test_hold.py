@@ -1260,6 +1260,7 @@ class PreflightTests(unittest.TestCase):
             for name in ('misp','opencti','velero','wazuh')
             for field,bad in [('rechecked_files',6),('rechecked_files',7.0),('revoked_plans',1),('result','pass' if name != 'opencti' else 'unknown'),
                               ('pending_operations',False),('distinct_keys',5),('promoted',True),
+                              ('rejected',['different_image','different_pin','peer_tenant']),
                               ('resume_authorized',True),('rejected',[])]])
 
     def test_resealed_provider_cadence_requires_quarantined_review(self):
@@ -1584,6 +1585,17 @@ class PreflightTests(unittest.TestCase):
                                 (kept+[t,i,'after_batch'], (133,66)[i]),
                                 (kept+[t,i,'verified_reads'], 3.0),
                                 (kept+[t,i,'verified_reads'], 2)])
+        self.assert_evidence_rejected('stream', changes)
+
+    def test_resealed_supervisor_recovery_requires_both_offline_histories(self):
+        root = ['crash_recovery','supervisor']
+        changes = [(root, {}), (root+['exit_code'], 0), (root+['original_removed'], 1)]
+        for tenant in ('harbor','summit'):
+            path = root+['tenants',tenant]
+            changes.extend([(path+['tenant'], 'unbound'), (path+['events'], 9999),
+                            (path+['rechecked_files'], 8.0), (path+['independent_custody'], True),
+                            (path+['windows',1,'verified_reads'], 2), (path+['promoted'], True),
+                            (path+['resume_authorized'], True), (path+['rejected'], ['missing_anchor'])])
         self.assert_evidence_rejected('stream', changes)
 
     def paced(self, samples, pauses=(25,27)):

@@ -25,7 +25,7 @@ from legacy.defense import unique_keys
 from cyberengine.stage import issue
 from cyberengine.store import canonical,digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
-from scripts import metric_evidence, stream_restart
+from scripts import metric_evidence, stream_restart, stream_archive
 from scripts.event_spool import WitnessedOutbox, ReviewRequired, capture_windows
 
 TENANTS = ('harbor','summit')
@@ -858,7 +858,7 @@ def check_saved_image(lab, tenant, sender, witness, final_tip, proof, image, pin
         return json.loads(result.stdout, object_pairs_hook=unique_keys)
 
 
-def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_key,receipts):
+def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,receipts,destinations):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
@@ -874,6 +874,10 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_key,recei
         head = snapshot(cfg, t, image)
         saved[t] = proof, image, sha256(read_file(image, MAX_ARCHIVE)).hexdigest(), head
     require(set(saved) == set(TENANTS) and len(proofs) == 2, 'incomplete inventory copies')
+    for t in TENANTS:
+        _, image, pin, head = saved[t]
+        stream_archive.retain(*destinations, t, cfg, image, pin, head, read_signer, RESTARTS, receipts[t])
+    read_key = read_signer.public_key()
     lab.interrupt_engine()
     recovered={}
     comparisons={}
@@ -1047,7 +1051,7 @@ def loaded_metrics(lab,tokens,previous):
                 concurrency=8,max_ms=round(max(r[3] for r in reads),2))
 
 
-def exercise(lab):
+def exercise(lab, archive):
     lab.engine()
     tokens = {(tenant,role): issue(lab.path,tenant,role) for tenant in TENANTS
               for role in ('inventory','analyst','custodian','owner','identity')}
@@ -1273,7 +1277,7 @@ def exercise(lab):
     witnesses = {t:key.public_key() for t,key in keys.items()}
     final_tips = {t:boxes[t].tip for t in TENANTS}
     recovery,proofs = crash_recovery(lab,call,senders,previous,witnesses,final_tips,
-                                   read_signer.public_key(),receipts)
+                                   read_signer,receipts,archive)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)
@@ -1296,15 +1300,84 @@ def exercise(lab):
         restart_ledger_checks=resumed_ledgers,rejected_mixed_batches=rejected,tenant_denials=2,verified_ledgers=2)
 
 
+def supervise(original, data, trust, sender):
+    """Keep the active API, senders and read signing key inside this worker."""
+    lab = Lab(original)
+    try:
+        result = exercise(lab, (data, trust))
+    finally:
+        lab.close()
+    sender.send_bytes(bytes.fromhex(save(trust/'completed.receipt', result)))
+    sender.close()
+    # Unwind no further Python frames. The parent checks this specific exit
+    # and removes the entire working directory before starting either reviewer.
+    os._exit(75)
+
+
+def after_supervisor():
+    from multiprocessing import get_context
+    from scripts.provider_image import document
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        data, trust = root/'copies', root/'pins'
+        for folder in (data, trust):
+            folder.mkdir(mode=0o700)
+        with tempfile.TemporaryDirectory(dir=root) as original:
+            context = get_context('spawn')
+            receiver, sender = context.Pipe(duplex=False)
+            worker = context.Process(target=supervise, args=(Path(original),data,trust,sender))
+            worker.start()
+            sender.close()
+            worker.join()
+            require(worker.exitcode == 75, 'incomplete stream supervisor')
+            worker.close()
+            with receiver:
+                result_pin = receiver.recv_bytes(32).hex()
+        require(not Path(original).exists(), 'live files survived')
+        result = document(trust/'completed.receipt', 1024*1024)
+        require(digest(result) == result_pin, 'changed supervisor report')
+        checked = {}
+        for t in TENANTS:
+            def run():
+                return subprocess.run([sys.executable, '-m', 'scripts.stream_archive', data, trust, t],
+                                      capture_output=True, timeout=60)
+
+            # Withhold the tenant anchor, then substitute a valid peer receipt.
+            # Restore each original before the positive review.
+            peer = next(other for other in TENANTS if other != t)
+            name = f'{RESTARTS[0]}.receipt'
+            rejected = []
+            for label, path, other in [('missing_anchor', trust/t/'anchor.pin', None),
+                                      ('peer_receipt', data/t/name, data/peer/name)]:
+                saved = root/'withheld'
+                path.rename(saved)
+                try:
+                    if other:
+                        from cyberengine.store import _write_staged
+                        _write_staged(path, read_file(other,4096))
+                    refused = run()
+                    require(refused.returncode == 2 and not refused.stdout and
+                            refused.stderr.startswith(b'Review blocked.'), 'unexpected archive refusal')
+                    rejected.append(label)
+                finally:
+                    saved.replace(path)
+            response = run()
+            require(response.returncode == 0, 'offline supervisor review failed')
+            actual = json.loads(response.stdout, object_pairs_hook=unique_keys)
+            expected = dict(tenant=t, events=SIZE*ROUNDS, windows=result['crash_recovery']['retained_reads'][t],
+                            rechecked_files=6+len(RESTARTS), promoted=False,
+                            resume_authorized=False, independent_custody=False)
+            require(canonical(actual) == canonical(expected), 'different offline read history')
+            checked[t] = dict(actual, rejected=rejected)
+        result['crash_recovery']['supervisor'] = dict(exit_code=75, original_removed=True, tenants=checked)
+        return result
+
+
 if __name__=='__main__':
     os.umask(0o077)
     os.environ.setdefault('SVC',str(Path.cwd()))
-    with tempfile.TemporaryDirectory() as d:
-        lab = Lab(Path(d))
-        try:
-            result = exercise(lab)
-        finally:
-            lab.close()
+    result = after_supervisor()
     for name, partial in [('interrupted_senders', False), ('partial_senders', True)]:
         with tempfile.TemporaryDirectory() as d:
             lab = Lab(Path(d))
