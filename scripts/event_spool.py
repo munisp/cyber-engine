@@ -54,6 +54,11 @@ def require(condition):
 def entries(cfg, tenant, sender):
     path, public, pin = sender
     packet = json.loads(read_file(path, 131072), object_pairs_hook=unique_keys)
+    return verified_entries(cfg, tenant, packet, public, pin)
+
+
+def verified_entries(cfg, tenant, packet, public, pin):
+    """Validate the same frozen plan at capture and in an offline archive."""
     require(digest(packet) == pin and set(packet) == {'body', 'signature'})
     body = packet['body']
     public.verify(bytes.fromhex(packet['signature']), canonical(body).encode())

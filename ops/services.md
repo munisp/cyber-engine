@@ -1078,6 +1078,17 @@ record pins the manifest and verification key in a different private directory
 with that tenant's synthetic audit and backup keys. A partial copy without
 this record cannot be reviewed. Never re-create a missing pin from a copy.
 
+Version 2 embeds the original producer-signed inventory plan, producer public
+key, plan digest and ordered delivery tags in the private signed manifest.
+The producer and archive reviewer must use different keys. The original
+anchor digest commits to the entire package. The reviewer opens a read-only
+snapshot of the recovered copy and reconstructs every batch in ingestion
+order. It checks every response tag and the complete ledger head, including
+reads or hold changes after the final batch. A retired body blocks this full
+reconstruction. An older version 1 archive can still confirm restart reads
+under its own original pin. It returns no rebuilt counts and cannot satisfy
+the current staging check. A missing sender record in version 2 blocks review.
+
 After the remaining live checks and API shutdown the worker persists its
 summary, sends its digest and the two original anchor digests to the parent
 over a separate pipe and exits with code 75 without
@@ -1096,7 +1107,7 @@ Even another valid backup of the same ledger has a different anchor.
 The reviewer needs no live ledger, supervisor memory, summary or Ed25519
 signing key. It rechecks eight files per tenant across quarantine recovery.
 The harness separately withholds the tenant anchor, substitutes a valid peer
-receipt and supplies the peer's anchor digest. It then checks each intact
+receipt and manifest in separate trials and supplies the peer's anchor digest. It then checks each intact
 archive. All replays cover the same 12 reads. The reviewer authorizes no resumption.
 Keep both directories private and quiescent. One lab operator controls
 both. This exercises process loss after a completed handoff. Host loss,

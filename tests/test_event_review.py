@@ -277,8 +277,14 @@ class CollectorReview(unittest.TestCase):
         path, image = root/'read.receipt', root/'encrypted'
         pin = retain_reads(path, self.auditor, 'harbor', 2, point, reads)
         head = snapshot(self.cfg, 'harbor', image)
+        from scripts.anchor import save
+        plan = root/'producer'
+        sender = (plan, self.sender.public_key(), save(plan, self.packet))
+        paths = [root/f'{n}.tag' for n in range(len(self.tags))]
+        for target, tag in zip(paths, self.tags, strict=True):
+            record_tag(target, tag)
         args = (data,trust,'harbor',self.cfg,image,sha256(image.read_bytes()).hexdigest(),
-                head,self.auditor,(2,),[(path,pin)])
+                head,self.auditor,(2,),sender,paths,[(path,pin)])
         self.archive_pin = stream_archive.retain(*args)
         return args
 
@@ -677,16 +683,123 @@ class CollectorReview(unittest.TestCase):
             stream_archive.retain(*args)
         args[4].unlink()
         args[-1][0][0].unlink()
+        args[-3][0].unlink()
+        for path in args[-2]:
+            path.unlink()
         data, trust = args[:2]
         self.request('analyst', 'metrics')  # Live ledger has moved beyond this archive.
         result = stream_archive.review(data, trust, 'harbor', (2,), self.archive_pin)
-        self.assertEqual(result, dict(tenant='harbor',events=3,rechecked_files=7,
+        self.assertEqual(result, dict(tenant='harbor',events=3,rechecked_files=7,rebuilt=dict(batches=2,events=3,receipts=2),
             windows=[dict(after_batch=2,verified_reads=3)],promoted=False,
             resume_authorized=False,independent_custody=False))
         for wrong in [(data, data, 'harbor', (2,)), (data, trust, 'summit', (2,)),
                       (data, trust, 'harbor', (True,)), (data,trust,'harbor',(2,2))]:
             with self.assertRaises((OSError,ValueError)):
                 stream_archive.review(*wrong, self.archive_pin)
+
+    def archived_variant(self, data, trust, update):
+        """Pin a genuine new reviewer signature so inner provenance checks run."""
+        from scripts.queue_custody import sign
+        target = data/'harbor'/'manifest.receipt'
+        body = json.loads(target.read_bytes())['body']
+        update(body)
+        signed = sign(self.auditor, body)
+        target.write_text(canonical(signed))
+        anchor = dict(public=self.auditor.public_key().public_bytes_raw().hex(), pin=digest(signed))
+        (trust/'harbor'/'anchor.pin').write_text(canonical(anchor))
+        return digest(anchor)
+
+    def test_offline_inventory_requires_pinned_full_head_and_read_only_snapshot(self):
+        from cyberengine.store import verify_archived_inventory
+        self.live_reads()
+        head = seal(self.cfg, 'harbor', self.auditor)['body']['head']
+        with txn(self.cfg, 'harbor', False) as db:
+            def replay(pin):
+                return verify_archived_inventory(db, self.cfg, 'harbor', pin,
+                                                 self.packet['body']['entries'], self.tags)
+            with self.assertRaisesRegex(ValueError, 'read-only'):
+                replay(head)
+            db.execute('PRAGMA query_only=ON')
+            with self.assertRaisesRegex(ValueError, 'head mismatch'):
+                replay(self.tags[-1])
+            self.assertEqual(replay(head), dict(events=3, batches=2, receipts=2))
+
+    def test_legacy_read_archive_cannot_claim_inventory_rebuild(self):
+        from scripts import stream_archive
+        data, trust = self.archive_fixture()[:2]
+        def legacy(body):
+            del body['inventory']
+            body['purpose'] = stream_archive.LEGACY
+        pin = self.archived_variant(data, trust, legacy)
+        with self.assertRaises(ValueError):
+            stream_archive.review(data, trust, 'harbor', (2,), self.archive_pin)
+        result = stream_archive.review(data, trust, 'harbor', (2,), pin)
+        self.assertNotIn('rebuilt', result)
+        self.assertFalse(result['resume_authorized'])
+
+    def test_reviewer_signature_cannot_replace_original_producer(self):
+        from scripts import stream_archive
+        data, trust = self.archive_fixture()[:2]
+        def changed(body):
+            packet = body['inventory']['packet']
+            packet['body']['entries'][0][0] = 1
+            body['inventory']['pin'] = digest(packet)
+        pin = self.archived_variant(data, trust, changed)
+        with self.assertRaises(InvalidSignature):
+            stream_archive.review(data, trust, 'harbor', (2,), pin)
+
+    def test_new_valid_plan_must_still_match_recovered_events(self):
+        from scripts import stream_archive
+        data, trust = self.archive_fixture()[:2]
+        def changed(body):
+            packet = self.sign(list(reversed(self.batches)))
+            body['inventory'].update(packet=packet, pin=digest(packet))
+        pin = self.archived_variant(data, trust, changed)
+        with self.assertRaises(ValueError):
+            stream_archive.review(data, trust, 'harbor', (2,), pin)
+
+    def test_signed_archive_rejects_missing_swapped_and_repeated_tags(self):
+        from scripts import stream_archive
+        data, trust = self.archive_fixture()[:2]
+        for tags in (self.tags[:1], self.tags[::-1], self.tags[:1]*2):
+            pin = self.archived_variant(data, trust, lambda b: b['inventory'].update(tags=tags))
+            with self.assertRaises(ValueError):
+                stream_archive.review(data, trust, 'harbor', (2,), pin)
+
+    def test_archive_producer_and_reviewer_cannot_share_the_key(self):
+        from scripts import stream_archive
+        data, trust = self.archive_fixture()[:2]
+        def same(body):
+            packet = manifest(self.cfg, 'harbor', 'inventory', self.batches, self.auditor)
+            body['inventory'].update(packet=packet, pin=digest(packet),
+                                     producer=self.auditor.public_key().public_bytes_raw().hex())
+        pin = self.archived_variant(data, trust, same)
+        with self.assertRaises(ValueError):
+            stream_archive.review(data, trust, 'harbor', (2,), pin)
+
+    def test_archive_replacement_during_copy_prevents_anchor_publication(self):
+        from scripts import stream_archive
+        args = self.archive_fixture()
+        root = args[0].parent
+        data, trust = root/'second-data', root/'second-trust'
+        for folder in (data, trust):
+            folder.mkdir(mode=0o700)
+        original = stream_archive.read_file
+        def replace(path, limit):
+            raw = original(path, limit)
+            if path == args[4]:
+                tag = args[-2][0]
+                tag.unlink()
+                record_tag(tag, self.tags[0])
+            return raw
+        with patch.object(stream_archive, 'read_file', side_effect=replace), self.assertRaises(ValueError):
+            stream_archive.retain(data, trust, *args[2:])
+        self.assertFalse((trust/'harbor'/'anchor.pin').exists())
+
+    def test_private_archive_rejected_even_under_json_name(self):
+        from scripts import stream_archive
+        with self.assertRaises(ValueError):
+            check_source('evidence/copy.json', canonical(dict(purpose=stream_archive.PURPOSE)).encode())
 
     def test_restart_archive_refuses_reencrypted_image_and_changed_receipt(self):
         from cyberengine.store import snapshot

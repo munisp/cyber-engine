@@ -13,11 +13,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from cyberengine.private_files import directory_ids, read_file, versions
 from cyberengine.store import (MAX_ARCHIVE, _sync_folder, _write_staged, canonical,
-                               digest, key, recover, verify)
-from scripts import anchor, queue_custody, review_journal
+                               digest, key, recover, verify, verify_archived_inventory)
+from scripts import anchor, event_spool, queue_custody, review_journal
 from scripts.provider_image import document
 
-PURPOSE = 'cyber-engine/stream-archive/v1'
+LEGACY = 'cyber-engine/stream-archive/v1'
+PURPOSE = 'cyber-engine/stream-archive/v2'
+MAX_MANIFEST = 262144
 FIELDS = {'tenant','policy','head','image','windows'}
 TENANTS = ('harbor', 'summit')
 
@@ -35,11 +37,31 @@ def locations(data, trust, tenant):
     return data/tenant, trust/tenant
 
 
-def retain(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, receipts):
+def inventory_plan(cfg, tenant, public, inventory):
+    require(type(inventory) is dict and set(inventory) == {'producer','pin','packet','tags'})
+    producer = bytes.fromhex(inventory['producer'])
+    require(producer != public and producer.hex() == inventory['producer'])
+    entries = event_spool.verified_entries(cfg, tenant, inventory['packet'],
+                                           Ed25519PublicKey.from_public_bytes(producer), inventory['pin'])
+    tags = inventory['tags']
+    require(type(tags) is list and len(tags) == len(entries))
+    for tag in tags:
+        require(type(tag) is str and len(tag) == 64 and bytes.fromhex(tag).hex() == tag)
+    return entries, tags
+
+
+def retain(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sender, tag_paths, receipts):
     """Write the trust record last. A partial export has no usable commit point."""
     folder, keys = locations(data, trust, tenant)
     require(len(receipts) == len(cuts) > 0 and tuple(sorted(set(cuts))) == cuts)
     require(cfg['tenants'][tenant]['acceptance'] == 'pending')
+    from scripts.event_review import read_tags
+    path, producer, plan_pin = sender
+    sources = (path, *tag_paths)
+    before = versions(*sources)
+    inventory = dict(producer=producer.public_bytes_raw().hex(), pin=plan_pin,
+                     packet=document(path, 131072), tags=read_tags(sources[1:]))
+    inventory_plan(cfg, tenant, signer.public_key().public_bytes_raw(), inventory)
     raw = read_file(image, MAX_ARCHIVE)
     require(sha256(raw).hexdigest() == image_pin)
     folder.mkdir(mode=0o700)
@@ -57,10 +79,13 @@ def retain(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, recei
         _write_staged(folder/f'{count}.receipt', packet)
         windows.append([count,pin])
     body = dict(purpose=PURPOSE, tenant=tenant, policy=anchor.binding(cfg, tenant),
-                head=head, image=image_pin, windows=windows)
-    pin = anchor.save(folder/'manifest.receipt', queue_custody.sign(signer, body))
+                head=head, image=image_pin, windows=windows, inventory=inventory)
+    signed = queue_custody.sign(signer, body)
+    require(len(canonical(signed).encode()) <= MAX_MANIFEST)
+    pin = anchor.save(folder/'manifest.receipt', signed)
     for directory in (folder, data, keys, trust):
         _sync_folder(directory)
+    require(versions(*sources) == before)
     return anchor.save(keys/'anchor.pin', dict(public=signer.public_key().public_bytes_raw().hex(), pin=pin))
 
 
@@ -78,14 +103,18 @@ def review(data, trust, tenant, cuts, expected):
     trusted = document(marker, 512)
     require(set(trusted) == {'public','pin'} and digest(trusted) == expected)
     public = bytes.fromhex(trusted['public'])
-    signed = document(manifest, 4096)
+    signed = document(manifest, MAX_MANIFEST)
     require(digest(signed) == trusted['pin'])
-    body = queue_custody.authenticate(public, signed, PURPOSE, FIELDS)
+    legacy = signed['body']['purpose'] == LEGACY
+    body = queue_custody.authenticate(public, signed, LEGACY if legacy else PURPOSE,
+                                     FIELDS if legacy else FIELDS | {'inventory'})
     policy = document(settings, 1024*1024)
     require(set(policy) == {'mode','issuer','tenants'} and set(policy['tenants']) == {tenant}
             and policy['tenants'][tenant]['acceptance'] == 'pending')
     cfg = dict(policy, _root=trust)
     require(body['tenant'] == tenant and body['policy'] == anchor.binding(cfg, tenant))
+    if not legacy:
+        entries, tags = inventory_plan(cfg, tenant, public, body['inventory'])
     raw = read_file(image, MAX_ARCHIVE)
     require(sha256(raw).hexdigest() == body['image'])
     receipts = [(p, sha256(read_file(p,4096)).hexdigest()) for p in paths]
@@ -97,10 +126,17 @@ def review(data, trust, tenant, cuts, expected):
         require(status['policy_matches'] is True and status['pending_reconciliation'] == 0)
         uri = (root/'offline'/'recovered.db').resolve().as_uri()+'?mode=ro&immutable=1'
         with closing(sqlite3.connect(uri, uri=True)) as db:
-            require(verify(db,cfg,tenant) == body['head'])
+            db.execute('PRAGMA query_only=ON')
+            db.execute('BEGIN')
+            details = {}
+            if legacy:
+                require(verify(db,cfg,tenant) == body['head'])
+            else:
+                details['rebuilt'] = verify_archived_inventory(db, cfg, tenant, body['head'], entries, tags)
+                require(details['rebuilt']['events'] == status['event'])
             matched = recovered_reads(db, tenant, Ed25519PublicKey.from_public_bytes(public), cuts, receipts)
     require(before == versions(*inputs))
-    return dict(tenant=tenant, events=status['event'], windows=matched, rechecked_files=len(inputs),
+    return dict(**details, tenant=tenant, events=status['event'], windows=matched, rechecked_files=len(inputs),
                 promoted=False, resume_authorized=False, independent_custody=False)
 
 

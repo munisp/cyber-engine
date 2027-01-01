@@ -514,7 +514,7 @@ The rejected batch generated no receipt. After the API interruption the supervis
 compared the three signed read references with the quarantined ledger.
 The supervisor then exited and the lab removed the original working directory.
 Two fresh processes repeated the comparison using the encrypted pre-interruption
-copies. Withholding a trust record or substituting a peer receipt blocked review.
+copies. Withholding a trust record or substituting a peer receipt or manifest blocked review.
 An independently supplied digest selected each tenant anchor. For both journal files the drill stopped
 a writer midway through writing, after file sync and after publication.
 Only the published pair confirmed, with no rewrite.
@@ -531,6 +531,14 @@ One lab operator controlled all inputs. Independent custody remains pending.</p>
                 html_out += f"<td>{(row[name]-prior)/1000:.2f}</td>"
                 prior = row[name]
             html_out += f"<td>{recovered['verified_reads']}</td></tr>"
+    html_out += "</tbody></table>"
+    html_out += """<h3>Inventory reconstructed after supervisor exit</h3>
+<p>These are the original deliveries. Offline review grants no permission to resume.</p>
+<table><thead><tr><th>Tenant</th><th>Batches</th><th>Events</th><th>Matched receipts</th></tr></thead><tbody>"""
+    for tenant, result in sorted(stream['crash_recovery']['supervisor']['tenants'].items()):
+        rebuilt = result['rebuilt']
+        html_out += (f"<tr><td>{escape(tenant)}</td><td>{rebuilt['batches']}</td>"
+                     f"<td>{rebuilt['events']:,}</td><td>{rebuilt['receipts']}</td></tr>")
     html_out += "</tbody></table>"
     html_out += """<h3>Sender checks during startup</h3>
 <p>Local file replay began after signing. On renewal it could overlap the reviewer refusal check. Ledger comparisons waited for review. Workers took turns replaying files and comparing ledgers. Each worker checked the original files again on entering its ledger turn. Queue time excludes the wait for checkpoint review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. Normal delivery remained concurrent. These durations do not measure time saved.</p>

@@ -1324,7 +1324,9 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,hi
     for t in TENANTS:
         _, image, pin, head = saved[t]
         anchor_pins[t] = stream_archive.retain(*destinations, t, cfg, image, pin, head,
-                                                read_signer, RESTARTS, history.records(t))
+                                                read_signer, RESTARTS, senders[t],
+                                                [lab.root/t/f'{i}.tag' for i in range(ROUNDS)],
+                                                history.records(t))
     history.confirm('after_archive')
     read_key = read_signer.public_key()
     lab.interrupt_engine()
@@ -1844,13 +1846,14 @@ def after_supervisor():
             name = f'{RESTARTS[0]}.receipt'
             rejected = []
             for label, path, other in [('missing_anchor', trust/t/'anchor.pin', None),
-                                      ('peer_receipt', data/t/name, data/peer/name)]:
+                                      ('peer_receipt', data/t/name, data/peer/name),
+                                      ('peer_manifest', data/t/'manifest.receipt', data/peer/'manifest.receipt')]:
                 saved = root/'withheld'
                 path.rename(saved)
                 try:
                     if other:
                         from cyberengine.store import _write_staged
-                        _write_staged(path, read_file(other,4096))
+                        _write_staged(path, read_file(other,stream_archive.MAX_MANIFEST))
                     refused = run(pins[t])
                     require(refused.returncode == 2 and not refused.stdout and
                             refused.stderr.startswith(b'Review blocked.'), 'unexpected archive refusal')
@@ -1865,6 +1868,7 @@ def after_supervisor():
             require(response.returncode == 0, 'offline supervisor review failed')
             actual = json.loads(response.stdout, object_pairs_hook=unique_keys)
             expected = dict(tenant=t, events=SIZE*ROUNDS, windows=result['crash_recovery']['retained_reads'][t],
+                            rebuilt=dict(batches=ROUNDS, events=SIZE*ROUNDS, receipts=ROUNDS),
                             rechecked_files=6+len(RESTARTS), promoted=False,
                             resume_authorized=False, independent_custody=False)
             require(canonical(actual) == canonical(expected), 'different offline read history')

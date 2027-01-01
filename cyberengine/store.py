@@ -506,6 +506,18 @@ class _InventoryCut:
         return dict(batches=self.batch, events=offset)
 
 
+def verify_archived_inventory(db, cfg, tenant, head, entries, tags):
+    """Check all sender acknowledgements even when later reads advanced the ledger."""
+    if not db.in_transaction or not db.execute('PRAGMA query_only').fetchone()[0]:
+        raise ValueError('read-only inventory replay required')
+    last, = db.execute("SELECT max(seq) FROM audit WHERE actor=? AND verb='events'",
+                       (tenant+'-inventory',)).fetchone()
+    cut = _InventoryCut(tenant, last, entries, tags)
+    if _replay(db, cfg, tenant, inventory=cut) != head:
+        raise ValueError('archive ledger head mismatch')
+    return dict(cut.finish(), receipts=len(cut.tags))
+
+
 def verify_inventory_cut(db, cfg, tenant, seq, entries, tags):
     """Stricter replay for a paused collector. Retired payloads require offline review."""
     if not db.in_transaction or not db.execute('PRAGMA query_only').fetchone()[0]:
