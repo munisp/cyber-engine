@@ -146,6 +146,85 @@ class RestoreAuditTests(unittest.TestCase):
                       dict(revision=digest(recorder.original),tip=recorder.tip))
         self.assertEqual(saved,{k:v for k,v in live.items() if k not in ('closed_files','policy_rechecked')})
 
+    def handoff(self):
+        from cyberengine.store import digest
+        rec = self.recorded()
+        live, _ = rec.finish()
+        expected = digest({k:v for k,v in live.items() if k not in ('closed_files','policy_rechecked')})
+        rec.audit.boots.clear()
+        return rec.audit.root, rec.binding, rec.source, rec.pin, expected
+
+    def test_replacement_reviewer_has_only_retained_pins_after_publisher_loss(self):
+        from scripts.restore_recovery import replacement_drill
+        root, _, source, pin, expected = self.handoff()
+        self.assertEqual(set(pin), {'digest','revision'})
+        result = replacement_drill(root, lambda:self.grant, source, pin, expected)
+        self.assertEqual(result, dict(publisher_exit=86, recovered_boots=4, matched_pairs=6,
+                                     replacement_rejected=True, independent_custody=False,
+                                     resume_authorized=False))
+
+    def test_missing_checkpoint_cannot_satisfy_replacement_refusal(self):
+        from scripts.restore_recovery import receipt, worker
+        root, binding, _, pin, _ = self.handoff()
+        receipt(root).unlink()
+        with self.assertRaisesRegex(RuntimeError,'unconfirmed replacement refusal'):
+            worker(root, binding, pin=pin, replaced=True)
+
+    def test_reviewer_requires_original_content_scope_and_file_revision(self):
+        from scripts.restore_recovery import ChangedReceipt, receipt, recover
+        root, binding, _, pin, _ = self.handoff()
+        with self.assertRaisesRegex(RuntimeError,'unconfirmed checkpoint'):
+            recover(root, binding, dict(pin,digest='e'*64))
+        with self.assertRaisesRegex(RuntimeError,'wrong review grant'):
+            recover(root, 'd'*64, pin)
+        self.replace_copy(receipt(root))
+        with self.assertRaises(ChangedReceipt):
+            recover(root, binding, pin)
+
+    def test_reviewer_rechecks_signed_log_instead_of_trusting_counts(self):
+        from scripts.restore_recovery import recover
+        root, binding, _, pin, _ = self.handoff()
+        self.replace_copy(root/'reader-2.jsonl')
+        with self.assertRaisesRegex(RuntimeError,'changed Velero evidence'):
+            recover(root, binding, pin)
+
+    def test_rehashed_handoff_requires_the_original_signature(self):
+        from cryptography.exceptions import InvalidSignature
+        from cyberengine.private_files import versions
+        from cyberengine.store import canonical, digest
+        from scripts.restore_recovery import receipt, recover
+        root, binding, _, _, _ = self.handoff()
+        path = receipt(root)
+        packet = json.loads(path.read_bytes())
+        packet['reader_checkpoint']['result'] = 'a'*64
+        path.write_text(canonical(packet))
+        forged = dict(digest=digest(packet),revision=digest(versions(path)))
+        with self.assertRaises(InvalidSignature):
+            recover(root, binding, forged)
+
+    def test_existing_handoff_cannot_be_republished(self):
+        from scripts.restore_recovery import receipt, worker
+        root, binding, _, _, _ = self.handoff()
+        raw = receipt(root).read_bytes()
+        with self.assertRaisesRegex(RuntimeError,'unconfirmed reviewer interruption'):
+            worker(root, binding, packet=json.loads(raw))
+        self.assertEqual(receipt(root).read_bytes(), raw)
+
+    def test_withdrawal_during_recovery_withholds_review_and_preserves_original(self):
+        from scripts.restore_recovery import recover, replacement_drill
+        root, binding, source, pin, expected = self.handoff()
+        grants = iter([self.grant, self.grant | dict(expires=0)])
+        with self.assertRaisesRegex(RuntimeError, 'inactive restore scope'):
+            replacement_drill(root, lambda:next(grants), source, pin, expected)
+        self.assertEqual(recover(root, binding, pin)['boots'], 4)
+
+    def test_private_handoff_fields_do_not_enter_public_release(self):
+        from scripts.release import check_source
+        from scripts.restore_recovery import PURPOSE
+        for doc in [dict(reader_checkpoint={}), dict(purpose=PURPOSE)]:
+            with self.assertRaises(ValueError):
+                check_source('renamed.json', json.dumps(doc).encode())
+
     def test_identical_trace_replacement_invalidates_the_original_anchor(self):
         from scripts.restore_archive import review
         from cyberengine.store import digest

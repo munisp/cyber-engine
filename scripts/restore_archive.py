@@ -14,7 +14,7 @@ from legacy.defense import unique_keys
 from scripts.anchor import save
 from scripts.lab import BASE, require
 from scripts.restore_audit import POLICY, SCHEDULE, reconcile
-from scripts.restore_pins import scope
+from scripts import restore_recovery
 
 PURPOSE = 'cyber-engine/velero-reader-trace/v1'
 
@@ -95,8 +95,7 @@ class Recorder:
         self.tip = self.previous = None
 
     def current(self):
-        grant = self.authorized()
-        return digest([scope(grant, ns, self.source) for ns in ('default','control')])
+        return restore_recovery.binding_for(self.authorized(), self.source)
 
     def check(self):
         require(self.current() == self.binding, 'Velero audit scope changed')
@@ -127,9 +126,12 @@ class Recorder:
         self.check()
         result = self.audit.finish()
         require(self.key is not None and len(self.files) == 1 + 2*len(SCHEDULE), 'incomplete Velero trace')
-        self.key = None
         head = dict(revision=digest(self.original), tip=self.tip)
         expected = {k:v for k,v in result.items() if k not in ('closed_files','policy_rechecked')}
+        body = dict(purpose=restore_recovery.PURPOSE, key=self.public.public_bytes_raw().hex(),
+                    scope=self.binding, head=head, result=digest(expected))
+        packet = dict(reader_checkpoint=body, signature=self.key.sign(canonical(body).encode()).hex())
+        self.key = None
         require(self.previous and self.previous != self.tip, 'missing previous Velero trace')
         self.check()
         fresh(self.audit.root, self.binding, self.public, dict(head,tip=self.previous), refusal='stale')
@@ -139,6 +141,10 @@ class Recorder:
         recovered = fresh(self.audit.root, self.binding, self.public, head)
         require(canonical(expected) == canonical(recovered), 'Velero replay mismatch')
         self.check()
+        expected_digest = digest(packet)
+        revision = restore_recovery.worker(self.audit.root, self.binding, packet=packet)
+        self.check()
+        self.pin = dict(digest=expected_digest, revision=revision)
         return result, dict(signed_boots=len(SCHEDULE), verified_http=recovered['http_receipts'],
                             verified_cli=recovered['cli_reads'], matched_pairs=recovered['matched_pairs'],
                             stale_rejected=True, wrong_scope_rejected=True,

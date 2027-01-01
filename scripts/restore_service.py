@@ -22,7 +22,7 @@ from cyberengine import exports
 from cyberengine.reports import timestamp
 from cyberengine.relay import read_file
 from cyberengine.store import digest
-from scripts import restore_archive, restore_audit, restore_pins
+from scripts import restore_archive, restore_audit, restore_pins, restore_recovery
 from scripts.restore_pins import BACKUP, validate_pin
 from cyberengine.stage import write_private
 from scripts.lab import HOST,address,require,wait
@@ -659,6 +659,11 @@ def observe(lab,home,authorized):
         lab.stop('etcd')
         recorder.close_boot()
         summary, replay = recorder.finish()
+        retained, origin = recorder.pin, recorder.source
+        expected = digest({k:v for k,v in summary.items() if k not in ('closed_files','policy_rechecked')})
+        audit.boots.clear()
+        del recorder
+        replay['handoff'] = restore_recovery.replacement_drill(root, authorized, origin, retained, expected)
         # The plane is stopped and the reader retired. Check only local files.
         # Verify the signed original first so an unrelated refusal cannot count.
         check_receipt('default')

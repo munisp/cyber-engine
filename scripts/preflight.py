@@ -763,8 +763,11 @@ def check_providers(report):
     # closing GET adds only its opening check to the prior 245-check minimum.
     # Two offline grant checks bracket the identical receipt replacement.
     # Bind the observer once and fence four publications, live reconciliation and three offline checks.
-    require(checks['velero']['bound_grants']>=245+2*(http+16)+1+2+14)
-    exact(restore['audit_replay'],dict(signed_boots=4,verified_http=http,verified_cli=16,
+    # One closing check after publisher loss and four around recovery and substitution.
+    require(checks['velero']['bound_grants']>=245+2*(http+16)+1+2+14+5)
+    handoff = dict(publisher_exit=86,recovered_boots=4,matched_pairs=6,replacement_rejected=True,
+                   independent_custody=False,resume_authorized=False)
+    exact(restore['audit_replay'],dict(handoff=handoff,signed_boots=4,verified_http=http,verified_cli=16,
                                       matched_pairs=6,stale_rejected=True,wrong_scope_rejected=True,
                                       isolated_process=True,
                                       independent_custody=False,resume_authorized=False))

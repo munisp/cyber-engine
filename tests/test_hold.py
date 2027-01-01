@@ -526,6 +526,12 @@ class PreflightTests(unittest.TestCase):
             ('isolated_process',1),('isolated_process',False),('resume_authorized',True),
             ('independent_custody',True)]])
 
+    def test_velero_requires_recovery_after_interrupted_publication(self):
+        path=['checks','velero','provider','audit_replay','handoff']
+        self.assert_evidence_rejected('providers',[(path,None)]+[(path+[k],bad) for k,bad in [
+            ('publisher_exit',0),('publisher_exit',86.0),('recovered_boots',3),('matched_pairs',7),
+            ('replacement_rejected',False),('independent_custody',True),('resume_authorized',True)]])
+
     def test_velero_requires_http_receipts_and_corresponding_grants(self):
         path=['checks','velero','provider','audit','http_receipts']
         audit=json.loads(self.data['evidence/providers.json'])['checks']['velero']['provider']['audit']
@@ -586,7 +592,7 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['velero']
-        short=245+2*(row['provider']['audit']['http_receipts']+16)+1+2+13
+        short=245+2*(row['provider']['audit']['http_receipts']+16)+1+2+14+4
         row['bound_grants']=short
         row['cadence']['offline_replay']['provenance']['matched_grants']=short
         for item in [row['chain'],*row['signed_queue']['interruptions']]:

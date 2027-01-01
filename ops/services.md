@@ -460,7 +460,9 @@ keeps the last digest and original file revisions separately. If publication
 is incomplete, preserve the stopped files for review. Never infer a missing
 trace or rebuild a trusted digest from the files under review.
 
-After the fourth stop the observer drops its signing key. Fresh offline
+After the fourth stop the observer signs a private checkpoint binding the
+original file revisions, trace head, scoped source, verification key and
+aggregate result digest. It then drops its signing key. Fresh offline
 interpreters must reject the preceding digest and a different scope for the
 specific expected reasons. A third process verifies the complete chain and
 reconciles the four files against the signed client traces. Its counts must
@@ -470,6 +472,28 @@ counts describe the same reads, not additional successful observations.
 The traces stay in the disposable lab. This tests process separation on
 one host. It provides no independent custody, authorization to resume,
 controller execution or proof of restored data.
+
+#### Interrupted review publication
+
+The supervisor retains the expected checkpoint digest before sending the
+signed packet to an offline reviewer. That process verifies the signatures
+and reconciles all four server files before exclusively writing and syncing
+the receipt. It returns only a file revision digest and exits abruptly with
+code 86 before returning a review result. Any other exit, missing witness
+or disagreement with the supervisor's file sample stops recovery.
+
+The lab discards the recorder and in-memory audit sequence. A replacement
+process receives the two retained digests and the current scope binding.
+It checks file identity and exact bytes before trusting the embedded key,
+then rebuilds the result from the original signed evidence. The supervisor
+requires the same result digest and a current grant on both sides of review.
+A byte-identical receipt substitution must produce the specific revision
+refusal. A missing receipt or a failed worker cannot satisfy this check.
+
+The supervisor and its retained digests must survive. If they are lost,
+preserve the evidence privately and stop. No process may reconstruct trust
+from the receipt alone. This drill covers a stopped reviewer on one host.
+It grants no permission to resume collection or restore a workload.
 
 Every reader HTTP response, including readiness retries and negative controls, must match the server audit ID, authenticated reader, exact path, status and order within its boot. The lab also places all 16 synchronous CLI calls in that sequence. The CLI supplies no response ID to the parent, so the lab checks its position, client label, authenticated reader, resource, namespace and status together. Each of six completed sequences starts with four named exclusion denials and two namespace collection denials. All 12 LIST operations must return 403. Exactly one CLI Restore GET must fall between the first two Backup reads, followed by Restore confirmation and a third Backup read.
 

@@ -7,7 +7,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'cyber-engine/velero-reader-trace/v1',
+PRIVATE_PURPOSES = {'cyber-engine/velero-review-handoff/v1',
+                    'cyber-engine/velero-reader-trace/v1',
                     'offline-review-intent-v1','offline-review-intent-v2','offline-review-result-v1',
                     'offline-review-result-v2','offline-review-result-v3','offline-review-ack-v1',
                     'cyber-engine/stream-archive/v1','cyber-engine/opencti-lifecycle/v1',
@@ -18,7 +19,7 @@ PRIVATE_PURPOSES = {'cyber-engine/velero-reader-trace/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/interrupted-delivery/v2','cyber-engine/delivery-backup/v1','cyber-engine/delivery-backup/v2'}
 
 
-PRIVATE_FIELDS = {'reader_trace','reader_windows','journal_pin','auditid','audit_id','checkpoint_reviewers','password','private_key','client_secret','client_key_data','client_key',
+PRIVATE_FIELDS = {'reader_checkpoint','reader_trace','reader_windows','journal_pin','auditid','audit_id','checkpoint_reviewers','password','private_key','client_secret','client_key_data','client_key',
                   'status_reads','access_token','refresh_token','id_token','bearer_token','api_key',
                   'secret_access_key','authkey_raw','token'}
 
