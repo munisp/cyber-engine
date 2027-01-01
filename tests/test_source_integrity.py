@@ -663,6 +663,29 @@ class SourceIntegrity(TestCase):
             self.assertEqual(snapshot(self.cfg, 'harbor', image), head)
             self.assertEqual(recover(self.cfg, 'harbor', image, head, target)['event'], 1)
 
+    def test_source_page_matches_independent_decoding_across_splits(self):
+        import json
+        from cyberengine.store import _audit_blocks, _decode_audit_page, audit
+        with txn(self.cfg,'harbor') as db:
+            for i in range(516):
+                audit(db,self.cfg,'harbor','\n𐐀"α','metrics',str(i)+'\n],["\r\x00')
+            expected = [list(row) for row in db.execute('SELECT * FROM audit ORDER BY seq')]
+            for cut in (0,1,255,256,257,513):
+                observed = []
+                for count,raw in _audit_blocks(db,cut):
+                    decoded = _decode_audit_page(count,raw)
+                    self.assertEqual(decoded,[json.loads(row) for row in raw.split(b'\n')[:-1]])
+                    observed.extend(decoded)
+                self.assertEqual(observed,expected)
+
+    def test_source_page_requires_one_seven_field_row_per_delimiter(self):
+        from cyberengine.store import _decode_audit_page
+        line = b'[1,2,"a","b","c","d","e"]\n'
+        for n,raw in ((1,line[:-1]),(1,line*2),(0,b''),(257,line*257),
+                      (1,b'{}\n'),(1,b'[1,2]\n'),(1,line[:-1]+b','+line)):
+            with self.subTest(n=n),self.assertRaises(ValueError):
+                _decode_audit_page(n,raw)
+
     def test_sql_pages_preserve_every_row_across_prefix_splits(self):
         import json
         from cyberengine.store import _audit_blocks, audit

@@ -124,6 +124,9 @@ class SourceReceipt(unittest.TestCase):
 
 class InterruptedWriter(unittest.TestCase):
     def setUp(self):
+        self.new_lab()
+
+    def new_lab(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         (self.root/'indexer').mkdir(mode=0o700)
         (self.root/'witness').mkdir(mode=0o700)
@@ -168,11 +171,14 @@ class InterruptedWriter(unittest.TestCase):
         guard=sca_writer.Recovery(self.path,trusted)
         self.assertEqual(guard.restart(lambda:self.grant,self.projection),self.position)
         guard.confirm(lambda:self.grant,self.projection)
-        for target in (self.path,sca_writer.checkpoint(self.path),
-                       *(self.root/(role+'.pem') for role in sca_pins.IDENTITIES)):
-            with self.subTest(role=target.name):
+        for name in ('sca.receipt','witness/sca.receipt',*(role+'.pem' for role in sca_pins.IDENTITIES)):
+            with self.subTest(role=name):
+                self.new_lab()
+                trusted,_=self.publish()
                 guard=sca_writer.Recovery(self.path,trusted)
-                self.replace_same(target)
+                self.replace_same(self.root/name)
+                with self.assertRaises(sca_writer.CheckpointChanged):
+                    sca_writer.Recovery(self.path,trusted)
                 with self.assertRaises(sca_writer.CheckpointChanged):
                     guard.restart(lambda:self.fail('used changed input'),self.projection)
                 with self.assertRaises(sca_writer.CheckpointChanged):
@@ -197,6 +203,8 @@ class InterruptedWriter(unittest.TestCase):
             return self.grant
         with self.assertRaises(sca_writer.CheckpointChanged):
             guard.confirm(change,self.projection)
+        self.new_lab()
+        trusted,_=self.publish()
         guard=sca_writer.Recovery(self.path,trusted)
         witness=sca_writer.checkpoint(self.path)
         old=self.root/'saved'
@@ -223,6 +231,35 @@ class InterruptedWriter(unittest.TestCase):
             grants=iter([self.grant,self.grant|change])
             with self.subTest(phase=phase),self.assertRaisesRegex(RuntimeError,'grant|scope changed'):
                 self.publish(phase,lambda:next(grants))
+
+    def test_writer_rechecks_publication_after_final_authorization(self):
+        for name in ('sca.receipt','witness/sca.receipt','generation_harbor.pem'):
+            with self.subTest(target=name):
+                self.new_lab()
+                def grants():
+                    yield self.grant
+                    self.replace_same(self.root/name)
+                    yield self.grant
+                it=grants()
+                with self.assertRaisesRegex(RuntimeError,'checkpoint|scope changed'):
+                    self.publish(grant=lambda:next(it))
+
+    def test_early_exit_cannot_be_completed_later_or_used_for_recovery(self):
+        early,_=self.publish('before_receipt')
+        with self.assertRaisesRegex(RuntimeError,'unfinished'):
+            sca_writer.Recovery(self.early,early)
+        self.early.write_bytes(b'{}')
+        self.early.chmod(0o600)
+        with self.assertRaisesRegex(RuntimeError,'unexpected SCA publication'):
+            sca_writer.reference(self.early,early)
+
+    def test_same_role_replacement_before_child_stops_publication(self):
+        def grant():
+            self.replace_same(self.root/'harbor.pem')
+            return self.grant
+        with self.assertRaisesRegex(RuntimeError,'scope changed'):
+            self.publish(grant=grant)
+        self.assertFalse(sca_writer.checkpoint(self.path).exists())
 
     def test_role_change_during_signing_blocks_handoff(self):
         def grants():

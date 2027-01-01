@@ -18,6 +18,7 @@ from scripts import indexer_access as access
 from datetime import datetime, timezone
 
 from scripts.lab import HOST,address,port,require,wait
+from cyberengine.private_files import read_file
 from cyberengine.store import digest,now
 
 
@@ -514,6 +515,15 @@ def observe(lab,home,authorized):
         evidence['prior_checkpoint_rejections']+=1
     else:
         raise RuntimeError('wrong SCA checkpoint accepted')
+    # A digest of the correct bytes alone does not bind the local handoff.
+    content_pin=digest(json.loads(read_file(sca_writer.checkpoint(receipt),2048),
+                                  object_pairs_hook=unique_keys))
+    try:
+        sca_writer.reference(receipt,content_pin)
+    except sca_writer.CheckpointChanged:
+        evidence['unbound_checkpoint_rejections']+=1
+    else:
+        raise RuntimeError('unbound SCA checkpoint accepted')
     certs=sca_pins.identities(lab.root)
     for key,i,j in [('role_swap',2,3),('premature_rotation',2,4)]:
         swapped=certs.copy()

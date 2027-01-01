@@ -1921,3 +1921,69 @@ class CollectorReview(unittest.TestCase):
         self.assertEqual(result['retention'], dict(stored_events=0, retired_events=0,
                          reverified_batches=0, partially_retired_batches=0,
                          fully_retired_batches=0, tenant_hold=False))
+
+
+class RetainedReadHistory(unittest.TestCase):
+    def setUp(self):
+        from scripts.stream import ReadHistory
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.key = Ed25519PrivateKey.generate()
+        self.history = ReadHistory()
+        self.tenants = ('harbor','summit')
+        self.tails = {t: dict(seq=20, tag=digest(t)) for t in self.tenants}
+        self.reads = {t: [(digest([t,i]),digest(i)) for i in range(3)] for t in self.tenants}
+
+    def publish(self, count):
+        self.history.publish(self.root,self.key,count,self.tails,self.reads)
+
+    def replace(self, tenant, count):
+        from scripts.anchor import save
+        path = self.root / f'{tenant}.{count}.reads.receipt'
+        other = path.with_suffix('.copy')
+        save(other,json.loads(path.read_bytes()))
+        self.assertEqual(other.read_bytes(),path.read_bytes())
+        other.replace(path)
+
+    def test_original_pairs_survive_all_recovery_boundaries(self):
+        self.publish(66)
+        self.assertEqual(self.history.check(),2)
+        self.publish(133)
+        for phase in ('before_archive','after_archive','before_recovery_start',
+                      'after_recovery_start','closing'):
+            self.history.confirm(phase)
+            self.assertEqual(self.history.evidence[phase],4)
+        for tenant in self.tenants:
+            rows = self.history.records(tenant)
+            self.assertEqual([p.name for p,_ in rows],
+                             [f'{tenant}.{n}.reads.receipt' for n in (66,133)])
+            rows.clear()
+            self.assertEqual(self.history.check(),4)
+
+    def test_second_cut_cannot_adopt_replaced_first_receipt(self):
+        self.publish(66)
+        self.replace('summit',66)
+        with self.assertRaisesRegex(RuntimeError,'changed read receipt files'):
+            self.publish(133)
+        self.assertFalse(list(self.root.glob('*.133.reads.receipt')))
+
+    def test_receipt_replacement_during_archive_stops_recovery(self):
+        self.publish(66)
+        self.publish(133)
+        self.history.confirm('before_archive')
+        self.replace('harbor',133)
+        with self.assertRaisesRegex(RuntimeError,'changed read receipt files'):
+            self.history.confirm('after_archive')
+        self.assertEqual(self.history.evidence,dict(before_archive=4))
+
+    def test_cannot_skip_a_cut_or_reuse_a_recovery_check(self):
+        with self.assertRaises(RuntimeError):
+            self.publish(133)
+        self.publish(66)
+        with self.assertRaises(RuntimeError):
+            self.history.confirm('before_archive')
+        self.publish(133)
+        with self.assertRaises(RuntimeError):
+            self.history.confirm('before_recovery_start')
+        self.history.confirm('before_archive')
+        with self.assertRaises(RuntimeError):
+            self.history.confirm('before_archive')

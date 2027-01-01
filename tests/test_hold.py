@@ -764,6 +764,7 @@ class PreflightTests(unittest.TestCase):
         prefix=['checks','wazuh']
         receipt=prefix+['provider','receipt']
         self.assert_evidence_rejected('providers',[(prefix+['bound_grants'],135),
+            (receipt+['unbound_checkpoint_rejections'],0),
             (receipt+['prior_checkpoint_rejections'],0),(receipt+['prior_checkpoint_rejections'],True)]
             +[(receipt+['writer_exits'],bad) for bad in ([74,73],[73],[0,74],[73.0,74],None)])
 
@@ -1833,6 +1834,12 @@ class PreflightTests(unittest.TestCase):
             for value in (False, float(notices[i]), ready - phase['startup'], ready, ready+1):
                 changes.append((path+[i], value))
         self.assert_evidence_rejected('stream', changes)
+
+    def test_every_recovery_boundary_requires_both_original_receipt_pairs(self):
+        self.assert_evidence_rejected('stream', [(['read_file_checks'], None),
+            (['read_file_checks','unexpected'], 4)] + [
+            (['read_file_checks',name], bad) for name in ('before_archive','after_archive',
+                'before_recovery_start','after_recovery_start','closing') for bad in (2,4.0,True)])
 
     def test_preparation_belongs_to_the_prior_delivery_window(self):
         report = json.loads(self.data['evidence/stream.json'])

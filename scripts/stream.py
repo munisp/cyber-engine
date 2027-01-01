@@ -239,6 +239,53 @@ def check_seals(receipts, original):
     require(versions(*paths) == original, 'changed read receipt files')
 
 
+class ReadHistory:
+    """Keep each publication's original identity until the recovery drill ends."""
+
+    phases = ('before_archive', 'after_archive', 'before_recovery_start',
+              'after_recovery_start', 'closing')
+
+    def __init__(self):
+        self.receipts = {t: [] for t in TENANTS}
+        self.revisions = {}
+        self.parent = None
+        self.evidence = {}
+
+    def check(self):
+        if self.parent is None:
+            return 0
+        ordered = tuple(self.revisions[path] for t in TENANTS for path, _ in self.receipts[t])
+        check_seals(self.receipts, (self.parent, ordered))
+        return len(ordered)
+
+    def publish(self, root, signer, count, tails, reads):
+        index = len(self.revisions) // len(TENANTS)
+        require(index < len(RESTARTS) and type(count) is int and count == RESTARTS[index]
+                and self.check() == index * len(TENANTS), 'unexpected read receipt cut')
+        for tenant in TENANTS:
+            path = root / f'{tenant}.{count}.reads.receipt'
+            pin = retain_reads(path, signer, tenant, count, tails[tenant], reads[tenant])
+            parent, (revision,) = versions(path)
+            if self.parent is None:
+                self.parent = parent
+            require(parent == self.parent, 'changed read receipt directory')
+            self.revisions[path] = revision
+            self.receipts[tenant].append((path, pin))
+        self.check()
+
+    def confirm(self, phase):
+        step = len(self.evidence)
+        require(len(self.revisions) == len(RESTARTS) * len(TENANTS)
+                and step < len(self.phases) and self.phases[step] == phase,
+                'incomplete or reordered recovery check')
+        self.evidence[phase] = self.check()
+
+    def records(self, tenant):
+        require(tenant in TENANTS and len(self.receipts[tenant]) == len(RESTARTS),
+                'incomplete read history')
+        return list(self.receipts[tenant])
+
+
 def retain_reads(path, signer, tenant, batches, tail, samples):
     """Seal a successful live comparison before allowing delivery to resume."""
     require(len(samples) == 3 and type(batches) is int and batches > 0, 'incomplete read proof')
@@ -1249,7 +1296,7 @@ def check_saved_image(lab, tenant, sender, witness, tip, proof, image, pin, *, i
         return json.loads(result.stdout, object_pairs_hook=unique_keys)
 
 
-def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,receipts,destinations):
+def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,history,destinations):
     """Stop only the lab API after acknowledged writes. Check offline copies before restart."""
     cfg=load(lab.path)
     enabled=dict(enabled=True)
@@ -1265,11 +1312,13 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,re
         head = snapshot(cfg, t, image)
         saved[t] = proof, image, sha256(read_file(image, MAX_ARCHIVE)).hexdigest(), head
     require(set(saved) == set(TENANTS) and len(proofs) == 2, 'incomplete inventory copies')
+    history.confirm('before_archive')
     anchor_pins = {}
     for t in TENANTS:
         _, image, pin, head = saved[t]
         anchor_pins[t] = stream_archive.retain(*destinations, t, cfg, image, pin, head,
-                                                read_signer, RESTARTS, receipts[t])
+                                                read_signer, RESTARTS, history.records(t))
+    history.confirm('after_archive')
     read_key = read_signer.public_key()
     lab.interrupt_engine()
     recovered={}
@@ -1303,7 +1352,7 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,re
         with closing(sqlite3.connect(directory/'recovered.db')) as db:
             db.execute('BEGIN')
             require(verify(db,cfg,tenant)==head,'recovered head')
-            retained_reads[tenant] = recovered_reads(db, tenant, read_key, RESTARTS, receipts[tenant])
+            retained_reads[tenant] = recovered_reads(db, tenant, read_key, RESTARTS, history.records(tenant))
             db.rollback()
             for sql,reason in [
                 ('DELETE FROM event WHERE rowid=(SELECT min(rowid) FROM event)','missing unretired event'),
@@ -1326,7 +1375,9 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,re
             require(verify(db,cfg,tenant)==head,'quarantine rollback')
     stale_exit=lab.reject_restart(previous)
     reviewer_exit=lab.reject_changed_reviewer(proofs)
+    history.confirm('before_recovery_start')
     checked=lab.engine(proofs)
+    history.confirm('after_recovery_start')
     unchanged=dict(pruned=0,retained_case_evidence=True)
     call('harbor','custodian','expire',enabled,409)
     require(call('summit','custodian','expire',enabled)==unchanged,'hold crossed tenants')
@@ -1505,7 +1556,7 @@ def exercise(lab, archive):
     imports = {}
     refusals = {}
     read_signer = Ed25519PrivateKey.generate()
-    receipts = {t: [] for t in TENANTS}
+    history = ReadHistory()
     release_checks = []
     handoffs = 0
     origin = time.monotonic_ns()
@@ -1619,22 +1670,15 @@ def exercise(lab, archive):
                     ledgers[t] = [begin, clock()]
 
                 def authorize(observed, restored):
-                    sealed = None
-
                     def finalize():
-                        nonlocal sealed
                         for t in TENANTS:
                             guards[t]()
                         confirm(observed)
-                        for t in TENANTS:
-                            path = lab.root / f'{t}.{n}.reads.receipt'
-                            pin = retain_reads(path, read_signer, t, n, tails[t], reads[t])
-                            receipts[t].append((path, pin))
-                        sealed = versions(*(path for t in TENANTS for path, _ in receipts[t]))
+                        history.publish(lab.root, read_signer, n, tails, reads)
 
                     def recheck():
                         confirm(observed)
-                        check_seals(receipts, sealed)
+                        history.check()
                         for t in TENANTS:
                             guards[t]()
 
@@ -1704,7 +1748,7 @@ def exercise(lab, archive):
     witnesses = {t:key.public_key() for t,key in keys.items()}
     final_tips = {t:boxes[t].tip for t in TENANTS}
     recovery,proofs = crash_recovery(lab,call,senders,previous,witnesses,final_tips,
-                                   read_signer,receipts,archive)
+                                   read_signer,history,archive)
     for t in TENANTS:
         other = next(x for x in TENANTS if x!=t)
         call(t,'inventory','events',dict(events=batch(other,-1)),403,other)
@@ -1716,7 +1760,9 @@ def exercise(lab, archive):
         require(call(t,'analyst','metrics')['events']==len(expected),'unexpected event')
         require(call(t,'custodian','audit')['head'],'audit integrity')
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
-    return dict(loaded_metrics=loaded_metrics(lab,tokens,proofs),loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
+    metrics = loaded_metrics(lab,tokens,proofs)
+    history.confirm('closing')
+    return dict(read_file_checks=history.evidence,loaded_metrics=metrics,loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
         witness=dict(verified_records=verified, independent_custody=False,
                      original_captures={t:len(times) for t,times in captures.items()}),
         delivery_phases=delivery_phases(timings, calls),

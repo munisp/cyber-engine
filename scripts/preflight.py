@@ -282,6 +282,8 @@ def check_stream(report):
     imports = stream.pop('planned_imports_us', None)
     require(type(imports) is list and len(imports) == 2)
     exact(stream.pop('signed_handoffs', None), 2)
+    exact(stream.pop('read_file_checks', None), dict(before_archive=4, after_archive=4,
+          before_recovery_start=4, after_recovery_start=4, closing=4))
     earliest = 0
     for stamps, (pause, resumed), first in zip(imports, pacing['restart_checks_us'], (0, 66), strict=True):
         require(type(stamps) is list and len(stamps) == 2 and all(type(x) is int for x in stamps))
@@ -722,7 +724,7 @@ def check_providers(report):
     indexer = checks['wazuh']['provider']
     require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation','rotation','receipt'})
     exact(indexer['receipt'],dict(writer_exits=[73,74],prior_checkpoint_rejections=1,
-                                  role_swap=1,premature_rotation=1,verified_restarts=4,stable_input_checks=5,
+                                  unbound_checkpoint_rejections=1,role_swap=1,premature_rotation=1,verified_restarts=4,stable_input_checks=5,
                                   closing_checks=1,independent_custody=False))
     # No SCA grant-bearing polls. Two forced stops, three restart
     # checks for the additional restart, four checks around retained

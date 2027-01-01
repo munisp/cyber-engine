@@ -46,7 +46,7 @@
   "api_restarts": 1,
   "contention": {
     "blocked": "harbor",
-    "confirmed_after_due_ms": 3924,
+    "confirmed_after_due_ms": 3811,
     "matched_reports": 2,
     "peer": "summit",
     "peer_result": "unknown",

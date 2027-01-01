@@ -381,6 +381,18 @@ def _source_checkpoint(mac, seq, prev, ref, seen):
     return seq, prev, ref, seen, proof.digest()
 
 
+def _decode_audit_page(count, encoded):
+    """Decode a bounded suffix page without changing the authenticated bytes."""
+    # SQLite json_array escapes all embedded line breaks. Only the row
+    # delimiters inserted by _audit_blocks can be literal newlines.
+    if not 1 <= count <= 256 or not encoded.endswith(b'\n') or encoded.count(b'\n') != count:
+        raise ValueError('audit framing')
+    page = json.loads(b'[' + encoded[:-1].replace(b'\n', b',') + b']')
+    if len(page) != count or any(type(row) is not list or len(row) != 7 for row in page):
+        raise ValueError('audit framing')
+    return page
+
+
 def verify_sources(db, cfg, tenant):
     """Authenticate the entire observed prefix and each new audit link.
 
@@ -404,8 +416,7 @@ def verify_sources(db, cfg, tenant):
                 if not hmac.compare_digest(proof, expected):
                     raise ValueError('audit integrity')
             continue
-        for line in encoded.split(b'\n')[:-1]:
-            values = json.loads(line)
+        for values in _decode_audit_page(count, encoded):
             seq += 1
             prev = replay.check(values, seq, prev)
             if values[3]=='source_state':
