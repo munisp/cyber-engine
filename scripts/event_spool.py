@@ -9,16 +9,30 @@ import stat
 from threading import Event
 from typing import NamedTuple
 
+from pydantic_core import to_json
+
 from cyberengine.relay import read_file
 from cyberengine.private_files import directory_ids, revision
-from cyberengine.store import canonical, digest, digest_canonical
-from cyberengine.types import Batch, Strict
+from cyberengine.store import canonical, digest
+from cyberengine.types import Batch, Event as InventoryEvent, Strict
 from legacy.defense import unique_keys
 from scripts.anchor import save
 from scripts.event_review import LIMIT, record_tag, scope
 
 
 PURPOSE = 'cyber-engine/private-inventory-batch/v1'
+
+
+# Event has only scalar values and ASCII identifiers. Keep the normalized
+# field order identical to canonical(), including optional null fields.
+_EVENT_FIELDS = tuple(sorted(InventoryEvent.model_fields))
+
+
+def _request(batch):
+    return dict(dropped=batch.dropped, events=[
+        {name: event.__dict__[name] for name in _EVENT_FIELDS}
+        for event in batch.events
+    ])
 
 
 class SavedBatch(Strict):
@@ -102,16 +116,16 @@ class Outbox:
         batch = Batch.model_validate(raw)
         count = len(batch.events)
         require(count and not batch.dropped and all(e.kind == 'inventory' and e.asset in self.assets for e in batch.events))
-        request = batch.model_dump()
+        request = _request(batch)
         # Encode the normalized request once. It must be the same JSON in
         # both the API receipt and the saved envelope, including defaults.
-        encoded = canonical(request)
-        result = canonical(dict(accepted=count, dropped=0))
-        ref = digest_canonical('[{},' + encoded + ',' + result + ']')
+        encoded = to_json(request)
+        result = canonical(dict(accepted=count, dropped=0)).encode()
+        ref = sha256(b'[{},' + encoded + b',' + result + b']').hexdigest()
         require(self.entries[index] == (count, ref))
         if saved is not None:
             header = canonical(dict(index=index, pin=self.pin, purpose=PURPOSE))
-            require(saved == (header[:-1] + ',"request":' + encoded + '}').encode())
+            require(saved == header[:-1].encode() + b',"request":' + encoded + b'}')
         return request
 
     def capture(self, index, batch):
@@ -459,6 +473,20 @@ class WitnessedOutbox:
         files = prefix_revisions(self.manifest, self.directories, n, self.capture_floor)
         require(self.identities == self._identities())
         return self.tenant, self.pin, self.tip, self.position, self.capture_floor, self.identities, files
+
+    def confirm_origins(self, boundary, stamps):
+        """Join the stopped prefix to the live producer's original capture stamps."""
+        tenant, pin, tip, position, floor, owners, files = boundary
+        require((tenant, pin, tip, position, floor, owners) ==
+                (self.tenant, self.pin, self.tip, self.position, self.capture_floor, self.identities))
+        # prefix_revisions starts with three manifest files then one triple
+        # per capture. Use that exact sample, including unsent signed captures.
+        require(self.captures is not None and len(stamps) == floor >= position[0])
+        for i, stamp in enumerate(stamps):
+            start = 3 + 3*i
+            require(type(stamp) is CaptureStamp and stamp.identity ==
+                    (tenant, pin, i, tuple(owners), *files[start:start+3]))
+        return position[0]
 
     def confirm_restart(self, expected):
         """Require the signed state and original files after reopening."""

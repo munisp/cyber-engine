@@ -68,6 +68,37 @@ class InventorySpool(unittest.TestCase):
             box.reserve(0)
         self.assertFalse((folder/'0.claim').exists())
 
+    def test_normalized_receipts_match_standard_codec_across_event_fields(self):
+        from cyberengine.store import canonical
+        from cyberengine.types import Event
+        from scripts.event_spool import _request
+        from pydantic_core import to_json
+        full = ev('inventory', 'full', asset='a' * 64, at=2**31 - 1, principal='A.b-c_9',
+                  peer='p', advisory='ADV-0', change='c', component='v', count=0,
+                  version='1.2', remediates='f'*64)
+        self.assertEqual(set(full), set(Event.model_fields))
+        for rows in ([full], [self.batches[0]['events'][0], full] * 100):
+            batch = Batch.model_validate(dict(events=rows))
+            request = _request(batch)
+            self.assertEqual(request, batch.model_dump())
+            self.assertEqual(to_json(request), canonical(batch.model_dump()).encode())
+
+    def test_reopen_checks_the_full_normalized_acknowledged_batch(self):
+        self.acknowledge(0)
+        path = self.folder/'0.batch'
+        raw = path.read_bytes()
+        for old, bad in ((b'"count":null', b'"count":0'),
+                         (b'"asset":"app"', b'"asset":"app","asset":"app"'),
+                         (b'"dropped":0', b'"dropped":false')):
+            with self.subTest(old=old):
+                changed = raw.replace(old, bad)
+                self.assertNotEqual(changed, raw)
+                path.write_bytes(changed)
+                with self.assertRaises(ValueError):
+                    self.restore(self.box.position)
+        path.write_bytes(raw)
+        self.assertEqual(self.restore(self.box.position).position, self.box.position)
+
     def test_saved_batch_requires_exact_envelope_and_nested_encoding(self):
         self.box.capture(0, self.batches[0])
         path = self.folder/'0.batch'
@@ -338,6 +369,30 @@ class CaptureRecovery(unittest.TestCase):
         options.setdefault('captures', self.captures)
         return WitnessedOutbox(self.data, self.journal, self.pins, self.cfg,
                                'harbor', self.sender, self.key, **options)
+
+    def test_capture_origins_bind_delivered_and_unsent_revisions_before_pause(self):
+        for root, suffix in ((self.data,'batch'), (self.captures,'pin'), (self.pins,'seal')):
+            for i in (0,1):
+                with self.subTest(file=suffix, index=i):
+                    box = self.open()
+                    stamps = [CaptureStamp(1,box.capture_identity(n)) for n in (0,1)]
+                    self.assertEqual(box.confirm_origins(box.restart_boundary(),stamps),1)
+                    self.replace_capture_file(root/f'{i}.{suffix}')
+                    # A fresh boundary alone would accept the identical bytes.
+                    peer = self.open()
+                    with self.assertRaises(ValueError):
+                        peer.confirm_origins(peer.restart_boundary(),stamps)
+                    self.assertFalse((self.data/'1.claim').exists())
+
+    def test_origin_set_requires_original_order_scope_and_full_floor(self):
+        box = self.open()
+        stamps = [CaptureStamp(1,box.capture_identity(n)) for n in (0,1)]
+        cut = box.restart_boundary()
+        wrong = CaptureStamp(1,('summit', *stamps[0].identity[1:]))
+        for changed in (stamps[:1], stamps[::-1], [wrong,stamps[1]], [1,stamps[1]], stamps*2):
+            with self.assertRaises(ValueError):
+                box.confirm_origins(cut,changed)
+        self.assertEqual(self.open().confirm_origins(cut,stamps),1)
 
     def test_stopped_prefix_survives_reopen_and_permitted_refill(self):
         pin = self.open().prefix_pin(stopped=True)

@@ -353,6 +353,7 @@ test_second_cut_cannot_adopt_replaced_first_receipt (tests.test_event_review.Ret
 test_all_three_unsent_files_lost_cannot_be_refilled (tests.test_event_spool.CaptureRecovery.test_all_three_unsent_files_lost_cannot_be_refilled) ... ok
 test_both_tenant_checks_run_and_drain_before_failure_returns (tests.test_event_spool.CaptureRecovery.test_both_tenant_checks_run_and_drain_before_failure_returns) ... ok
 test_capture_exception_prevents_partial_restart (tests.test_event_spool.CaptureRecovery.test_capture_exception_prevents_partial_restart) ... ok
+test_capture_origins_bind_delivered_and_unsent_revisions_before_pause (tests.test_event_spool.CaptureRecovery.test_capture_origins_bind_delivered_and_unsent_revisions_before_pause) ... ok
 test_capture_pins_cannot_be_downgraded_reordered_or_made_public (tests.test_event_spool.CaptureRecovery.test_capture_pins_cannot_be_downgraded_reordered_or_made_public) ... ok
 test_capture_signature_files_are_excluded_from_release (tests.test_event_spool.CaptureRecovery.test_capture_signature_files_are_excluded_from_release) ... ok
 test_capture_stamp_survives_sender_reopen_and_later_append (tests.test_event_spool.CaptureRecovery.test_capture_stamp_survives_sender_reopen_and_later_append) ... ok
@@ -385,6 +386,7 @@ test_lost_read_with_changed_claim_is_not_isolated (tests.test_event_spool.Captur
 test_missing_or_truncated_seal_stops_before_append (tests.test_event_spool.CaptureRecovery.test_missing_or_truncated_seal_stops_before_append) ... ok
 test_missing_reply_keeps_intent_and_never_retries (tests.test_event_spool.CaptureRecovery.test_missing_reply_keeps_intent_and_never_retries) ... ok
 test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled (tests.test_event_spool.CaptureRecovery.test_one_sided_loss_of_an_unsent_batch_cannot_be_refilled) ... ok
+test_origin_set_requires_original_order_scope_and_full_floor (tests.test_event_spool.CaptureRecovery.test_origin_set_requires_original_order_scope_and_full_floor) ... ok
 test_original_capture_required_before_either_tenant_resumes (tests.test_event_spool.CaptureRecovery.test_original_capture_required_before_either_tenant_resumes) ... ok
 test_partial_future_seal_does_not_block_an_earlier_send_or_count_as_saved (tests.test_event_spool.CaptureRecovery.test_partial_future_seal_does_not_block_an_earlier_send_or_count_as_saved) ... ok
 test_partial_tag_loss_does_not_allow_reuse_of_live_reservation (tests.test_event_spool.CaptureRecovery.test_partial_tag_loss_does_not_allow_reuse_of_live_reservation) ... ok
@@ -431,9 +433,11 @@ test_capture_can_finish_before_first_send_and_reopen_each_step (tests.test_event
 test_delivery_rechecks_local_payload_privacy_and_bytes (tests.test_event_spool.InventorySpool.test_delivery_rechecks_local_payload_privacy_and_bytes) ... ok
 test_failed_producer_signals_waiting_sender (tests.test_event_spool.InventorySpool.test_failed_producer_signals_waiting_sender) ... ok
 test_full_batch_encoding_matches_independent_receipt_and_envelope (tests.test_event_spool.InventorySpool.test_full_batch_encoding_matches_independent_receipt_and_envelope) ... ok
+test_normalized_receipts_match_standard_codec_across_event_fields (tests.test_event_spool.InventorySpool.test_normalized_receipts_match_standard_codec_across_event_fields) ... ok
 test_pending_claim_requires_review_before_any_retry (tests.test_event_spool.InventorySpool.test_pending_claim_requires_review_before_any_retry) ... ok
 test_reject_new_session_on_existing_folder_and_reordered_batches (tests.test_event_spool.InventorySpool.test_reject_new_session_on_existing_folder_and_reordered_batches) ... ok
 test_release_excludes_state_and_renamed_batch (tests.test_event_spool.InventorySpool.test_release_excludes_state_and_renamed_batch) ... ok
+test_reopen_checks_the_full_normalized_acknowledged_batch (tests.test_event_spool.InventorySpool.test_reopen_checks_the_full_normalized_acknowledged_batch) ... ok
 test_restart_revalidates_scope_key_and_pin (tests.test_event_spool.InventorySpool.test_restart_revalidates_scope_key_and_pin) ... ok
 test_restore_checks_whole_prefix_even_after_a_later_receipt (tests.test_event_spool.InventorySpool.test_restore_checks_whole_prefix_even_after_a_later_receipt) ... ok
 test_saved_batch_requires_exact_envelope_and_nested_encoding (tests.test_event_spool.InventorySpool.test_saved_batch_requires_exact_envelope_and_nested_encoding) ... ok
@@ -1339,6 +1343,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1339 tests in 295.818s
+Ran 1343 tests in 488.900s
 
 OK

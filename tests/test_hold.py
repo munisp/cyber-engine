@@ -1881,6 +1881,8 @@ class PreflightTests(unittest.TestCase):
             for t in ('harbor','summit'):
                 row = path+[t]
                 changes.extend([(row+['receipts'], (133,66)[i]),
+                                (row+['original_deliveries'], (133,66)[i]),
+                                (row+['original_deliveries'], (66.0,133.0)[i]),
                                 (row+['events'], (3300.0,6650.0)[i]),
                                 (row+['live_tail'], 1), (row+['live_tail'], False)])
         self.assert_evidence_rejected('stream',changes)

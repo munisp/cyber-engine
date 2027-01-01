@@ -407,7 +407,7 @@ def check_stream(report):
                              unverified_batches=1, witness_tip_matched=True)
     exact(stream.pop('partial_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
     def prefix(batches):
-        return {t:dict(receipts=batches, events=batches*50, live_tail=True) for t in ('harbor','summit')}
+        return {t:dict(receipts=batches, original_deliveries=batches, events=batches*50, live_tail=True) for t in ('harbor','summit')}
 
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,

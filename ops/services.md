@@ -750,6 +750,28 @@ During the second delivery window two additional interpreters load the restart c
 
 The public `refusal_checks` retain the two reasons and import intervals relative to the stream start. Both launches precede batch 67 and both imports must finish by the second pause. Imports can overlap delivery and one another. The schedule continues to count any resulting delays. The two successful startup handoffs are counted separately.
 
+At both planned stops, before shutdown, the supervisor compares each original
+producer stamp with the file revisions in the stopped sender boundary. This
+covers each delivered batch and any additional captures in the signed lower
+bound. A byte-identical replacement of a batch, pin or seal between delivery
+and the stop now blocks both senders before checkpoint signing. No second
+directory scan supplies the comparison. The existing later checks still
+require that same boundary before delivery can resume.
+
+For each tenant, `matched_prefix.original_deliveries` counts the delivered
+batches matched to producer stamps at that stop. The counts of 66 and 133
+are cumulative. A later capture is checked separately in backlog review.
+Keep stamps in the running supervisor only. They cannot establish independent
+custody or authorize a retry after supervisor loss.
+
+The inventory outbox serializes validated events in sorted field order using
+the pinned Pydantic encoder. The schema allows scalar values and ASCII
+identifiers. Tests compare the bytes against the standard canonical encoder,
+including defaults, every optional field and a full batch. Revisit this
+encoding if the schema permits nested values or other character sets. Every
+replay still checks the complete saved envelope, signed manifest reference
+and capture signature.
+
 After verified shutdown the supervisor compares the private configuration with the expected stopped state. Two workers use this frozen copy to replay local files after both checkpoints have been signed. On renewal, replay may overlap the deliberate reviewer refusal. The workers share a lock for local file replay and ledger comparison. Each releases the lock while waiting for the supervisor to confirm the same configuration again after the reviewer trial. Before ledger access each worker compares the file identities and signed position with the retained boundary again. A mismatch blocks resumption for both tenants. Capture and normal delivery still run concurrently.
 
 The sender timings record when each worker joins the queue (`queued_us`), begins file replay (`first_us`), finishes replay (`replayed_us`), obtains review clearance (`permitted_us`), begins ledger comparison (`joining_us`) and finishes (`last_us`). The two waits for the shared lock include scheduling delay. Their sum (`turn_wait_us`) excludes time waiting for review. Release review recomputes the sum and checks that none of the four working intervals intersect.

@@ -1579,6 +1579,12 @@ def exercise(lab, archive):
                     require(imports[role][-1] <= paused, 'late refusal process')
                 require(len({challenge, *challenges.values()}) == 1+len(trials), 'reused challenge')
                 boundary = pause_senders(boxes, n)
+                origins = {}
+                for t, box in boxes.items():
+                    # Use only the original producer futures. A replacement before
+                    # the pause must never become the new trusted file identity.
+                    captured = [slot.result(timeout=30) for slot in staged[t][:box.capture_floor]]
+                    origins[t] = box.confirm_origins(boundary[t], captured)
                 boxes.clear()
                 stopped = clock()
                 shutdown = lab.stop('engine')
@@ -1624,7 +1630,8 @@ def exercise(lab, archive):
                     def reconcile(t, box):
                         tags = read_tags([box.box.folder/f'{i}.tag' for i in range(n)])
                         tails[t] = match_prefix(config, t, proofs[t], box.box.entries[:n], tags)
-                        matches[t] = dict(receipts=len(tags), events=sum(row[0] for row in box.box.entries[:n]))
+                        matches[t] = dict(receipts=len(tags), original_deliveries=origins[t],
+                                          events=sum(row[0] for row in box.box.entries[:n]))
 
                     launch = clock() if stale_exit else signed
                     return launch, reconcile
