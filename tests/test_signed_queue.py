@@ -196,6 +196,108 @@ class Intake(unittest.TestCase):
         self.assertTrue(self.submit_snapshot()['accepted'])
         self.assertTrue(self.submit_snapshot(False)['duplicate'])
 
+    def test_single_file_replacement_during_receipt_requires_reconciliation(self):
+        from cyberengine.relay import ReceiptUnconfirmed
+        self.snapshot()
+        receipts=[]
+        for signed,path in [(False,self.export),(True,self.export),(True,self.signature),(True,self.pin)]:
+            def rotate(response):
+                if response.request.method=='POST':
+                    response.read()
+                    receipts.append(response.json()['data'])
+                    replacement=path.with_name('next')
+                    self.write(replacement,path.read_bytes())
+                    replacement.replace(path)
+            self.c.event_hooks['response'].append(rotate)
+            try:
+                with self.subTest(name=path.name,signed=signed), self.assertRaises(ReceiptUnconfirmed):
+                    self.submit_snapshot(signed)
+            finally:
+                self.c.event_hooks['response'].remove(rotate)
+        self.assertEqual(receipts,[dict(accepted=True,duplicate=False)]+
+                         [dict(accepted=False,duplicate=True)]*3)
+        self.assertTrue(self.submit_snapshot()['duplicate'])
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],1)
+
+    def test_lost_response_and_removed_snapshot_do_not_trigger_blind_retry(self):
+        from cyberengine.relay import ReceiptUnconfirmed
+        self.snapshot()
+        def lose(response):
+            if response.request.method=='POST':
+                self.signature.unlink()
+                raise httpx.ReadTimeout('synthetic response loss')
+        self.c.event_hooks['response'].append(lose)
+        try:
+            with self.assertRaises(ReceiptUnconfirmed) as raised:
+                self.submit_snapshot()
+            self.assertNotIn(str(self.signature),str(raised.exception))
+        finally:
+            self.c.event_hooks['response'].remove(lose)
+        self.snapshot()
+        self.assertTrue(self.submit_snapshot()['duplicate'])
+
+    def test_stable_snapshot_preserves_transport_error(self):
+        self.snapshot()
+        with patch.object(self.c,'post',side_effect=httpx.ReadTimeout('synthetic response loss')):
+            with self.assertRaises(httpx.ReadTimeout):
+                self.submit_snapshot()
+        self.assertTrue(self.submit_snapshot()['accepted'])
+
+    def test_replaced_snapshot_after_commit_cannot_replay_under_withdrawn_grant(self):
+        from cyberengine.relay import ReceiptUnconfirmed
+        self.snapshot()
+        def rotate(response):
+            if response.request.url.path.endswith('/assessment-report'):
+                self.export.write_bytes(b'{}')
+                self.act(self.plan,'revoke')
+        self.c.event_hooks['response'].append(rotate)
+        try:
+            with self.assertRaises(ReceiptUnconfirmed):
+                self.submit_snapshot()
+        finally:
+            self.c.event_hooks['response'].remove(rotate)
+        with patch('scripts.signed_intake.read_file') as read:
+            with self.assertRaises(PermissionError):
+                self.submit_snapshot()
+            read.assert_not_called()
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM report_history').fetchone()[0],1)
+
+    def test_direct_receipt_never_reopens_export_after_submission(self):
+        from cyberengine.private_files import read_file
+        self.snapshot()
+        for signed in (False,True):
+            posted=[]
+            def observe(response):
+                if response.request.method=='POST':
+                    posted.append(response.status_code)
+            def guarded(path,limit):
+                self.assertFalse(posted)
+                return read_file(path,limit)
+            self.c.event_hooks['response'].append(observe)
+            try:
+                with patch('cyberengine.relay.read_file',guarded), patch('scripts.signed_intake.read_file',guarded):
+                    self.assertEqual(self.submit_snapshot(signed),dict(accepted=not signed,duplicate=signed))
+                self.assertEqual(posted,[200])
+            finally:
+                self.c.event_hooks['response'].remove(observe)
+
+    def test_polling_commands_stop_on_unconfirmed_input(self):
+        from cyberengine import relay
+        from scripts import signed_intake
+        self.snapshot()
+        for module,op,extra in [(relay,'relay',[]),(signed_intake,'deliver',[self.signature,self.pin])]:
+            args=['intake',*self.binding,str(self.auth),str(self.export),*map(str,extra),
+                  '--ca',str(self.path.parent/'tls.pem'),'--every','10']
+            error=relay.ReceiptUnconfirmed('Reconcile the original report.')
+            with self.subTest(command=op), patch.object(sys,'argv',args), \
+                    patch.object(module,op,side_effect=error) as send, \
+                    patch('time.sleep',side_effect=AssertionError('unexpected retry')), \
+                    self.assertRaisesRegex(SystemExit,'Reconcile the original report'):
+                module.main()
+            send.assert_called_once()
+
     def test_direct_snapshot_checks_grant_before_file_metadata(self):
         self.snapshot()
         self.act(self.plan,'revoke')

@@ -26,7 +26,7 @@ import tempfile
 import httpx
 
 from cyberengine import response_binding as rb
-from cyberengine.relay import relay,confirm,response_data,SnapshotChanged
+from cyberengine.relay import relay,confirm,response_data,SnapshotChanged,ReceiptUnconfirmed
 from cyberengine.reports import POLICIES,project
 from cyberengine.private_files import read_file
 from cyberengine.stage import issue,write_private
@@ -772,9 +772,47 @@ def exercise(lab,home,service,control,asset,expected):
     check_damage('changed_identity',"UPDATE instance SET id=lower(hex(zeroblob(32)))")
     next_item=resume()
     require(next_item==dict(state='waiting',sequence=2),'journal did not advance')
-    require(forward()==dict(accepted=False,duplicate=True),'durable replay')
-    require(forward(signed=True)==dict(accepted=False,duplicate=True),'signed replay')
+    # Exercise the response boundary separately from the pre-POST checks.
+    # The local relay must withhold confirmation even for a genuine duplicate.
+    receipt_tags=[]
+    withheld=[]
+    duplicate_ack=dict(accepted=False,duplicate=True)
+    def record_reply(response):
+        if response.request.method=='POST':
+            response.read()
+            data,receipt_tag=response_data(response,'harbor')
+            require(response.request.url.path=='/v1/harbor/assessment-report'
+                    and data==duplicate_ack,'unexpected direct receipt')
+            receipt_tags.append(receipt_tag)
+            if target is not None:
+                replacement=lab.root/'next-input'
+                write_private(replacement,retained)
+                replacement.replace(target)
+
+    for label,target in [('plain',export),('signed',export),('signature',export_signature),('pin',pin)]:
+        retained=read_file(target,4194304)
+        start=len(receipt_tags)
+        try:
+            forward(signed=label!='plain',hooks={'response':[record_reply]})
+        except ReceiptUnconfirmed:
+            require(len(receipt_tags)==start+1,'no duplicate to withhold')
+            withheld.append(label)
+        else:
+            raise RuntimeError('confirmed a superseded direct input')
+    target=None
+    for signed in (False,True):
+        require(forward(signed=signed,hooks={'response':[record_reply]})==duplicate_ack,
+                'stable direct replay')
     with txn(load(lab.path),'harbor',False) as db:
+        verify(db,load(lab.path),'harbor')
+        ref=digest([{},Observation.model_validate(report).model_dump(),duplicate_ack])
+        require(len(receipt_tags)==len(set(receipt_tags))==6 and tag not in receipt_tags,
+                'reused direct receipt')
+        for receipt_tag in receipt_tags:
+            require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND ref=? AND tag=?",
+                               (ref,receipt_tag)).fetchone()[0]==1,'unmatched direct receipt')
+        direct_receipts=dict(withheld=withheld,matched_duplicates=len(receipt_tags),
+                             stable_replays=len(receipt_tags)-len(withheld))
         stored=db.execute('SELECT body FROM report_history').fetchall()
         require(len(stored)==1 and json.loads(stored[0][0])==report,'exact stored observation')
         require(db.execute("SELECT count(*) FROM audit WHERE verb='assessment-report' AND tag=?",
@@ -935,7 +973,7 @@ def exercise(lab,home,service,control,asset,expected):
                                       new_rows=new_rows,revoked_before_read=True),
                 relay_blocked_before_read=True,before_opt_in=403,cross_tenant=403,replay_after_restart='duplicate',
                 revoked_grant=403,revoked_report=404,audit_verified=True,
-                signed_queue=dict(publication=publication,scope_denials=scope_denials,
+                signed_queue=dict(publication=publication,direct_receipts=direct_receipts,scope_denials=scope_denials,
                     journal_rejections=rejected,seal_denials=seal_denials,
                     review_denials=review_denials,interruptions=interruptions,child_exit=crash.returncode,committed_before_exit=True,
                     reconciled='duplicate',replaced_while_pending=replacements,history_rows=len(stored),receipt_linked=checked==1,

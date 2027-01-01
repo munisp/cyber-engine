@@ -11,13 +11,15 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import httpx
 
-from cyberengine.relay import SUPPORTED,forward_snapshot,grant,read_file,revisions
+from cyberengine import relay
+from cyberengine.private_files import read_file
+from cyberengine.relay import ReceiptUnconfirmed,SUPPORTED,forward_snapshot,grant
 
 
 def deliver(client,tenant,enrollment,control,asset,token,export,signature,public_key):
     binding=(tenant,enrollment,control,asset)
     grant(client,binding,token)
-    versions=revisions(public_key,signature,export)
+    versions=relay.revisions(public_key,signature,export)
     public=read_file(public_key,32)
     verifier=Ed25519PublicKey.from_public_bytes(public)
     sig=read_file(signature,64)
@@ -48,6 +50,8 @@ def main():
             try:
                 ack=deliver(client,opts.tenant,opts.enrollment,opts.control,opts.asset,
                             opts.token,opts.export,opts.signature,opts.public_key)
+            except ReceiptUnconfirmed as exc:
+                sys.exit(str(exc))
             except (InvalidSignature,httpx.HTTPError,OSError,ValueError,KeyError,TypeError,
                     AttributeError,RecursionError,OverflowError):
                 sys.exit('Intake stopped. Check grant, pinned key, signed export and scoped receipt.')

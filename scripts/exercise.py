@@ -23,7 +23,9 @@ from scripts.onboarding_exercise import exercise as onboarding
 from scripts.signed_intake import deliver as signed_delivery
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.exceptions import InvalidSignature, InvalidTag
-from cyberengine.reports import POLICIES
+from cyberengine.reports import POLICIES, project
+from cyberengine.relay import ReceiptUnconfirmed
+from cyberengine.types import Observation
 from tests.test_service import ev
 
 def require(condition, label):
@@ -223,7 +225,7 @@ def run(root):
             pinned.write_bytes(signer.public_key().public_bytes_raw())
             pinned.chmod(0o600)
 
-        def publish_input(check_id,data,observed,damage=False):
+        def publish_input(check_id,data,observed,damage=False,hooks=None):
             asset=observations[check_id][0]
             source_id=POLICIES[check_id]['source']
             path=root/(check_id+'.json')
@@ -234,7 +236,7 @@ def run(root):
             credential=root/(source_id+'.token')
             credential.write_text(token(source_id))
             credential.chmod(0o600)
-            with httpx.Client(base_url=base,verify=context,trust_env=False,timeout=5) as local:
+            with httpx.Client(base_url=base,verify=context,trust_env=False,timeout=5,event_hooks=hooks) as local:
                 sig=root/(check_id+'.sig')
                 sig.write_bytes(signers[check_id].sign(path.read_bytes()))
                 sig.chmod(0o600)
@@ -264,7 +266,40 @@ def run(root):
         # Do not assume every signed upload finishes before the worker wakes.
         # Make one complete partial generation observable on every machine.
         first = 'access-policy'
-        require(publish_input(first,observations[first][1],collected)['accepted'],'first report')
+        replies=[]
+        def rotate_after_accept(response):
+            if response.request.method=='POST':
+                response.read()
+                require(response.status_code==200 and
+                        response.json()['data']==dict(accepted=True,duplicate=False),'first report')
+                replies.append(response.json()['audit_tag'])
+                signature=root/(first+'.sig')
+                replacement=root/'replacement.sig'
+                replacement.write_bytes(signature.read_bytes())
+                replacement.chmod(0o600)
+                replacement.replace(signature)
+
+        asset,fixture=observations[first]
+        try:
+            publish_input(first,fixture,collected,hooks={'response':[rotate_after_accept]})
+        except ReceiptUnconfirmed:
+            require(len(replies)==1,'unconfirmed first commit')
+        else:
+            raise RuntimeError('changed signature confirmed locally')
+        require(publish_input(first,fixture,collected)==dict(accepted=False,duplicate=True),
+                'first report retry')
+        with txn(cfg,'harbor',False) as db:
+            verify(db,cfg,'harbor')
+            rows=db.execute('SELECT body FROM report_history WHERE plan=?',(binding,)).fetchall()
+            require(len(rows)==1 and json.loads(rows[0][0])==project(first,asset,fixture,collected,binding),
+                    'report changed during reconciliation')
+            model=Observation.model_validate(json.loads(rows[0][0])).model_dump()
+            expected_refs=[digest([{},model,dict(accepted=not duplicate,duplicate=duplicate)])
+                           for duplicate in (False,True)]
+            receipts=db.execute("SELECT ref,tag FROM audit WHERE verb='assessment-report' ORDER BY seq").fetchall()
+            require([row[0] for row in receipts]==expected_refs and receipts[0][1]==replies[0]
+                    and receipts[1][1]!=replies[0],'first receipt mismatch')
+            first_receipt=dict(server='accepted',local='unconfirmed',retry='duplicate',history_rows=len(rows))
         early, partial = await_result(lambda x: x[first]['result']=='fail')
         pending = sorted(set(observations)-{first})
         require(early['generation']==1 and len(pending)==18 and all(
@@ -344,7 +379,7 @@ def run(root):
         api('owner','assessment-command',dict(enrollment=binding,command='revoke'))
         api('identity','assessment-grant',expect=403)
         require(not api('owner','assessment-overview')['checks'],'withdrawn plan')
-        summary=dict(late_reports=arrivals,overview={k:overview[k] for k in ('coverage_percent','failed_weight_percent',
+        summary=dict(late_reports=arrivals,first_receipt=first_receipt,overview={k:overview[k] for k in ('coverage_percent','failed_weight_percent',
                      'counts','awaiting_review','overdue')},additional_extracts=expected,
                      signed_extracts=len(added),signed_reports=len(signers),modified_export_rejected=True,duplicate_recognized=True,profiles=sorted(observations),checks=len(initial),
                      first={k:v['result'] for k,v in initial.items()},

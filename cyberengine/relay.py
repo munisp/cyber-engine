@@ -96,6 +96,10 @@ class SnapshotChanged(ValueError):
     """Stop this attempt and require a new grant and fresh input validation."""
 
 
+class ReceiptUnconfirmed(ValueError):
+    """The server may have committed, but the input changed during submission."""
+
+
 def revisions(*paths):
     """Sample only named files after authorization. read_file checks ownership and contents."""
     def version(path):
@@ -121,7 +125,23 @@ def forward_snapshot(client,binding,token,content,*,versions,pin=None,verified_k
     # previously projected observation after a detected input replacement.
     if not versions or revisions(*versions)!=versions:
         raise SnapshotChanged('Producer snapshot changed')
-    return submit(client,tenant,auth,observation)[0]
+    def confirm_snapshot():
+        # The grant may have expired during the POST. Only inspect metadata.
+        # The caller must not advance to a replacement on an ambiguous commit.
+        try:
+            if revisions(*versions)==versions:
+                return
+        except OSError:
+            pass
+        raise ReceiptUnconfirmed('Input changed during submission. Reconcile the original report.')
+
+    try:
+        ack,_=submit(client,tenant,auth,observation)
+    except (httpx.HTTPError,OSError,ValueError,TypeError,KeyError,RecursionError,OverflowError,AttributeError):
+        confirm_snapshot()
+        raise
+    confirm_snapshot()
+    return ack
 
 
 def relay(client, tenant, enrollment, control, asset, token_path, report_path):
@@ -155,6 +175,8 @@ def main():
                 result=relay(client,a.tenant,a.enrollment,a.control,a.asset,a.token,a.report)
                 print(json.dumps(result),flush=True)
                 failures=0
+            except ReceiptUnconfirmed as exc:
+                sys.exit(str(exc))
             except PermissionError:
                 sys.exit('Access unavailable. Relay stopped without forwarding evidence.')
             except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError, AttributeError):

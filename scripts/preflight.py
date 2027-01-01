@@ -621,7 +621,9 @@ def check_providers(report):
         exact(queue.get('publication'),dict(blocked_before_visibility=['signature'],retry='staged',
               direct_replacements_blocked=['plain','signed','signature','pin'],
               repeat='unchanged',preserved_pair=True,reservations=0,observations=0))
-        require(set(queue)=={'scope_denials','publication','replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
+        exact(queue.get('direct_receipts'),dict(withheld=['plain','signed','signature','pin'],
+                                                 matched_duplicates=6,stable_replays=2))
+        require(set(queue)=={'scope_denials','publication','direct_receipts','replaced_while_pending','journal_rejections','seal_denials','review_denials','interruptions','child_exit','committed_before_exit','history_rows','receipt_linked',
                              'reconciled','revoked_before_read','restored_sequence','restored_receipt'})
         stages=[dict(shutdown='lifespan_complete',child_exit=73,server='reserved',history_rows=0,pending_preserved=True,checkpoint_tenants=2,
                      stale_exit=None,reviewer_exit=None,continuity=dict(harbor='initial',summit='initial')),
@@ -1124,7 +1126,9 @@ def inspect(files):
             stale_confirmation=409,local_retests=32,production_accepted=0,other_tenant_verified=0,coverage=mapped))
     require(integers([value for value in scope.values() if not isinstance(value,(dict,list))]))
     assessments = loop['assessments']
-    require(set(assessments)=={'late_reports','overview','additional_extracts','signed_extracts','signed_reports',
+    exact(assessments.get('first_receipt'),dict(server='accepted',local='unconfirmed',
+                                                retry='duplicate',history_rows=1))
+    require(set(assessments)=={'late_reports','first_receipt','overview','additional_extracts','signed_extracts','signed_reports',
              'modified_export_rejected','duplicate_recognized','profiles','checks','first','runs',
              'retest','review','human_review_required','revoked','other_tenant'})
     require(assessments['revoked'] is True and assessments['other_tenant']=='disabled' and

@@ -814,6 +814,19 @@ class PreflightTests(unittest.TestCase):
                             ('repeat','staged'),('preserved_pair',1),('reservations',1),
                             ('observations',False),('observations',1),('release','approved')]])
 
+    def test_changed_direct_input_cannot_claim_a_confirmed_receipt(self):
+        self.assert_evidence_rejected('loopback',[
+            (['assessments','first_receipt',key],bad) for key,bad in [
+                ('server','duplicate'),('local','confirmed'),('retry','accepted'),
+                ('history_rows',True),('history_rows',2),('production_accepted',True)]])
+        self.assert_evidence_rejected('providers',[
+            (['checks',provider,'signed_queue','direct_receipts',key],bad)
+            for provider in ('wazuh','opencti','misp','velero')
+            for key,bad in [('withheld',['plain','signed','signature','signature']),
+                            ('withheld',['signed','signature','pin']),
+                            ('stable_replays',1),('matched_duplicates',4),
+                            ('matched_duplicates',6.0),('confirmed_changed_input',True)]])
+
     def test_rehashed_queue_claims(self):
         from scripts.preflight import inspect
         name='evidence/providers.json'

@@ -198,6 +198,18 @@ printf '{"command":"revoke","enrollment":"%s"}' "$PLAN" |
 
 After the first grant both single-file relays sample device, inode, size, modification time and change time for the export. Signed intake includes the detached signature and public key. After projection and a fresh grant the relay checks the same files again before posting. A change discards that attempt. A later attempt must reacquire scope and validate the inputs from scratch. This protects the observed interval only. The plain path still relies on the local writer.
 
+Both direct relays recheck metadata after submission, including on a lost response.
+When a named input changes or disappears during the request, the command stops
+with an unconfirmed receipt. The server may have committed the original report.
+Do not infer failure, issue a replacement timestamp or advance to another export.
+Preserve the evidence and compare the tenant history with the original projected
+observation. If the same enrollment and producer are still authorized, revalidate
+the retained original with its original timestamp under a fresh grant. A duplicate
+can confirm delivery without creating a second observation. If the original is
+unavailable or authority has ended, leave the outcome unresolved for review.
+The check samples file metadata and cannot prevent changes after the last sample.
+Use the [ordered queue](signed-queue.md) for durable reservations across process loss.
+
 Omit `--once` to run the relay every 60 seconds. Override with `--every` between 10 and 3600 seconds. The relay rereads the private token on every iteration. It stops on access loss or five consecutive delivery errors. It cannot mint its own credentials. Use dedicated private files, trusted parent directories and one input file per approved binding. A producer must preserve the original timestamp. Backdated or stale inputs cannot establish current coverage. Rotate the test token before ten minutes or restart after expiry. Permanent identity lifecycle management remains outstanding.
 
 ## Evaluated formats
