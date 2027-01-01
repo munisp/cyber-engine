@@ -9,7 +9,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from cyberengine.exports import identifier
-from cyberengine.relay import read_file
+from cyberengine.private_files import read_file, versions
 from cyberengine.store import canonical, digest, now
 from legacy.defense import unique_keys
 from scripts.anchor import save
@@ -55,15 +55,23 @@ def seal(path,signer,grant,namespace,source,restore,backup):
     body=dict(purpose=PURPOSE,binding=scope(grant,namespace,source),
               pair=pair(restore,backup,namespace))
     signature=signer.sign(canonical(body).encode()).hex()
-    return save(path,dict(body=body,signature=signature))
+    packet=dict(body=body,signature=signature)
+    expected=save(path,packet)
+    pin=dict(receipt=expected,revision=digest(versions(path)))
+    require(reopen(path,pin,signer.public_key(),grant,namespace,source)==packet,
+            'restore receipt publication')
+    return pin
 
 
 def reopen(path,expected,public,grant,namespace,source):
     binding=scope(grant,namespace,source)
+    before=versions(path)
+    require(type(expected) is dict and set(expected)=={'receipt','revision'} and
+            digest(before)==expected['revision'],'restore receipt replaced')
     raw=read_file(path,4096)
     doc=json.loads(raw,object_pairs_hook=unique_keys)
     require(type(doc) is dict and set(doc)=={'body','signature'} and
-            raw==canonical(doc).encode() and digest(doc)==expected,'restore receipt changed')
+            raw==canonical(doc).encode() and digest(doc)==expected['receipt'],'restore receipt changed')
     body=doc['body']
     require(type(doc['signature']) is str and re.fullmatch('[0-9a-f]{128}',doc['signature']),
             'restore signature format')
@@ -73,6 +81,7 @@ def reopen(path,expected,public,grant,namespace,source):
     items=body['pair']
     require(type(items) is dict and set(items)=={'backup','restore'} and
             items==pair(items['restore'],items['backup'],namespace),'restore receipt fields')
+    require(versions(path)==before,'restore receipt replaced')
     return doc
 
 
@@ -86,15 +95,19 @@ def restart(path,expected,public,namespace,source,authorized):
     result=subprocess.run([sys.executable,'-m','scripts.restore_pins'],cwd=BASE,
                           input=canonical(request).encode(),capture_output=True,timeout=15)
     require(result.returncode==0,'restore receipt unavailable')
-    doc=json.loads(result.stdout,object_pairs_hook=unique_keys)
-    require(digest(doc)==expected,'incorrect child receipt')
-    require(scope(authorized(),namespace,source())==binding,'scope changed during recovery')
+    current=authorized()
+    reader=source()
+    require(scope(current,namespace,reader)==binding,'scope changed during recovery')
+    doc=reopen(path,expected,public,current,namespace,reader)
+    require(canonical(doc).encode()==result.stdout,'incorrect child receipt')
     return doc['body']['pair']
 
 
 if __name__=='__main__':
     try:
-        params=json.loads(sys.stdin.buffer.read(8192),object_pairs_hook=unique_keys)
+        raw=sys.stdin.buffer.read(8193)
+        require(len(raw)<=8192,'oversized restore receipt request')
+        params=json.loads(raw,object_pairs_hook=unique_keys)
         params['path']=Path(params['path'])
         params['public']=Ed25519PublicKey.from_public_bytes(bytes.fromhex(params['public']))
         receipt=reopen(**params)

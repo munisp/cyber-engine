@@ -80,6 +80,51 @@ def deadline_states(captures, track, interval_us, pauses):
     return counts
 
 
+def overdue_time(captures, track, calls, interval_us, pauses, validation_us):
+    """Split only the interval after each deadline through its stored receipt."""
+    window_close(captures, track, interval_us)
+    windows = []
+    last = 0
+    for (left, right), duration in zip(pauses, validation_us, strict=True):
+        if not (all(type(v) is int for v in (left, right, duration))
+                and last <= left < right and 0 < duration <= right-left):
+            raise ValueError('inconsistent restart timeline')
+        windows.append((left, right-duration, right))
+        last = right
+
+    totals = dict(capture=0, prior=0, restart=0, validation=0, waiting=0,
+                  reserve=0, request=0, record=0)
+    previous = overdue = 0
+    for n, (saved, (start, end), (sent, reply)) in enumerate(
+            zip(captures, track, calls, strict=True), 1):
+        if not (type(sent) is int and type(reply) is int and start < sent < reply < end):
+            raise ValueError('inconsistent delivery phases')
+        deadline = n * interval_us
+        overdue += max(0, end-deadline)
+        # Give capture and the preceding receipt priority over concurrent
+        # restart work. Count only the part of a phase after the deadline.
+        ready = max(saved, previous)
+        totals['capture'] += max(0, saved-deadline)
+        totals['prior'] += max(0, previous-max(saved, deadline))
+        queued = max(ready, deadline)
+        waiting = max(0, start-queued)
+        for left, checked, right in windows:
+            if left < end and start < right:
+                raise ValueError('delivery during restart')
+            for name, begin, finish in (('restart', left, checked), ('validation', checked, right)):
+                elapsed = max(0, min(start, finish)-max(queued, begin))
+                totals[name] += elapsed
+                waiting -= elapsed
+        totals['waiting'] += waiting
+        totals['reserve'] += max(0, sent-max(start, deadline))
+        totals['request'] += max(0, reply-max(sent, deadline))
+        totals['record'] += max(0, end-max(reply, deadline))
+        previous = end
+    if min(totals.values()) < 0 or sum(totals.values()) != overdue:
+        raise ValueError('incomplete overdue accounting')
+    return totals
+
+
 def main(target):
     r = read('evidence/loopback.json')
     tests = p('evidence/regression.txt').read_text()
@@ -226,7 +271,7 @@ def main(target):
     and {providers['checks']['wazuh']['provider']['rotation']['restart_ms']} ms to verify the new roles after forced process loss.
     After withdrawal and a second forced stop, checking both retained revisions and all six access denials took
     {providers['checks']['wazuh']['provider']['rotation']['withdrawn_ms']} ms including recovery. Only one synthetic SCA observation entered assessment.</p>
-    <p>Fresh local processes recovered signed Velero object identities {providers['checks']['velero']['provider']['receipts']['fresh_process_reads']} times. A changed reader binding and a swapped namespace were rejected. The parent retained the original verification key and digests. The lab rejected a byte-identical configuration replacement. Velero recorded {providers['checks']['velero']['provider']['backup']['metadata_reads']} named Backup metadata reads across {providers['checks']['velero']['provider']['backup']['verified_pairs']} restore reads.
+    <p>Fresh local processes recovered signed Velero object identities {providers['checks']['velero']['provider']['receipts']['fresh_process_reads']} times. A changed reader binding and a swapped namespace were rejected. The parent retained the original verification key and digests. The lab rejected byte-identical replacements of the reader configuration and the signed receipt. Velero recorded {providers['checks']['velero']['provider']['backup']['metadata_reads']} named Backup metadata reads across {providers['checks']['velero']['provider']['backup']['verified_pairs']} restore reads.
     The CLI classified the separate synthetic control as {providers['checks']['velero']['provider']['failure_control']['result']} before and after restart. Only the default record reached assessment. Its outcome stayed unknown.
     The lab discarded a CLI result when both local servers stopped before confirmation. Recovery and a fresh verified read took {providers['checks']['velero']['provider']['interruption']['recovery_ms']} ms including checks that the retired reader still lacked access to both objects.
     Kubernetes audit metadata corroborated {providers['checks']['velero']['provider']['audit']['matched_pairs']} completed read sequences and {providers['checks']['velero']['provider']['audit']['withdrawal_denials']} denials after withdrawal. These records describe API access only.
@@ -363,6 +408,23 @@ These observations describe client state and cannot establish the cause of a del
         if sum(states.values()) != stream['pacing']['tenants'][tenant]['missed_slots']:
             raise ValueError('incomplete deadline accounting')
         html_out += f"<tr><td>{escape(tenant)}</td>" + ''.join(f'<td>{n}</td>' for n in states.values()) + '</tr>'
+    html_out += "</tbody></table>"
+    html_out += """<h3>Time past receipt deadlines by tenant</h3>
+<p>Each row sums milliseconds past individual batch deadlines. Overlapping late batches
+count separately. Time first goes to unfinished capture, then to a prior receipt,
+then to restart and validation while queued. Request includes local response checks.
+These totals do not measure service downtime.</p>
+<table><thead><tr><th>Tenant</th><th>Capture</th><th>Prior receipt</th><th>Restart before validation</th>
+<th>Validation</th><th>Other wait</th><th>Reserve</th><th>Request</th><th>Store receipt</th>
+<th>Total (ms)</th></tr></thead><tbody>"""
+    pacing = stream['pacing']
+    for tenant, track in pacing['send_and_receipt_us'].items():
+        totals = overdue_time(stream['capture'][tenant]['captured_us'], track,
+                              stream['delivery_phases'][tenant]['submit_and_reply_us'],
+                              stream['interval_ms']*1000, pacing['restart_checks_us'],
+                              [row['validation'] for row in pacing['restart_phases_us']])
+        cells = ''.join(f'<td>{value/1000:.3f}</td>' for value in (*totals.values(), sum(totals.values())))
+        html_out += f"<tr><td>{escape(tenant)}</td>{cells}</tr>"
     html_out += "</tbody></table>"
     html_out += """<h3>Outstanding receipts when sending resumes</h3>
 <p>Each row covers the next 67 batches. Overdue counts deadlines strictly before the end of the restart checks.

@@ -542,7 +542,7 @@ class RestoreReceiptTests(unittest.TestCase):
         self.assertEqual(doc['body'],dict(purpose='velero-named-pair-v1',
                          binding=digest(['velero-named-pair-v1',*self.inputs]),pair=expected))
         self.public.verify(bytes.fromhex(doc['signature']),canonical(doc['body']).encode())
-        self.assertEqual(digest(doc),self.head)
+        self.assertEqual(digest(doc),self.head['receipt'])
         self.assertEqual(self.path.stat().st_mode & 0o777,0o600)
         with self.assertRaises(FileExistsError):
             self.pins.seal(self.path,self.key,*self.inputs,self.restore,self.backup)
@@ -576,19 +576,23 @@ class RestoreReceiptTests(unittest.TestCase):
         from cryptography.exceptions import InvalidSignature
         from cyberengine.store import canonical,digest
         doc=json.loads(self.path.read_bytes())
+        def rebind(expected):
+            # Model a new local file pin so the signature and schema checks
+            # below are exercised separately from the replacement check.
+            return dict(receipt=expected,revision=digest(self.pins.versions(self.path)))
         doc['body']['pair']['backup']['resourceVersion']='121'
         self.path.write_text(canonical(doc))
         with self.assertRaises(InvalidSignature):
-            self.pins.reopen(self.path,digest(doc),self.public,*self.inputs)
+            self.pins.reopen(self.path,rebind(digest(doc)),self.public,*self.inputs)
         doc['signature']=self.key.sign(canonical(doc['body']).encode()).hex()
         self.path.write_text(canonical(doc))
         with self.assertRaisesRegex(RuntimeError,'receipt changed'):
-            self.pins.reopen(self.path,self.head,self.public,*self.inputs)
+            self.pins.reopen(self.path,rebind(self.head['receipt']),self.public,*self.inputs)
         doc['body']['pair']['restore']['annotations']={'extra':True}
         doc['signature']=self.key.sign(canonical(doc['body']).encode()).hex()
         self.path.write_text(canonical(doc))
         with self.assertRaisesRegex(RuntimeError,'receipt fields'):
-            self.pins.reopen(self.path,digest(doc),self.public,*self.inputs)
+            self.pins.reopen(self.path,rebind(digest(doc)),self.public,*self.inputs)
 
     def test_no_live_object_fallback_for_missing_ambiguous_or_aliased_evidence(self):
         raw=self.path.read_bytes()
@@ -621,6 +625,57 @@ class RestoreReceiptTests(unittest.TestCase):
             checks=iter(grants)
             with self.assertRaisesRegex(RuntimeError,'scope changed'):
                 run(*args,lambda:next(sources),lambda:next(checks))
+
+
+    def replace_receipt(self):
+        copy=self.path.with_name('replacement')
+        copy.write_bytes(self.path.read_bytes())
+        copy.chmod(0o600)
+        copy.replace(self.path)
+
+    def test_identical_receipt_substitution_denied_locally_and_in_fresh_process(self):
+        from cyberengine.store import digest
+        self.replace_receipt()
+        self.assertEqual(digest(json.loads(self.path.read_bytes())),self.head['receipt'])
+        with self.assertRaisesRegex(RuntimeError,'receipt replaced'):
+            self.pins.reopen(self.path,self.head,self.public,*self.inputs)
+        with self.assertRaisesRegex(RuntimeError,'receipt unavailable'):
+            self.pins.restart(self.path,self.head,self.public,'default',lambda:self.source,lambda:self.grant)
+
+    def test_receipt_swapped_at_closing_grant_withholds_verified_result(self):
+        calls=[]
+        def grant():
+            calls.append(1)
+            if len(calls)==2:
+                self.replace_receipt()
+            return self.grant
+        with self.assertRaisesRegex(RuntimeError,'receipt replaced'):
+            self.pins.restart(self.path,self.head,self.public,'default',lambda:self.source,grant)
+        self.assertEqual(len(calls),2)
+
+    def test_reader_cannot_accept_unpinned_or_wrong_directory_revision(self):
+        for changed in [self.head['receipt'],dict(receipt=self.head['receipt']),
+                        self.head|dict(revision='0'*64),self.head|dict(extra=True)]:
+            with self.subTest(pin=type(changed)),self.assertRaisesRegex(RuntimeError,'receipt replaced'):
+                self.pins.reopen(self.path,changed,self.public,*self.inputs)
+        parent=self.path.parent
+        old=parent.with_name(parent.name+'-old')
+        parent.rename(old)
+        try:
+            parent.mkdir(mode=0o700)
+            (old/self.path.name).rename(self.path)
+            with self.assertRaisesRegex(RuntimeError,'receipt replaced'):
+                self.pins.reopen(self.path,self.head,self.public,*self.inputs)
+        finally:
+            old.rmdir()
+
+    def test_rewritten_receipt_with_restored_mtime_is_rejected(self):
+        import os
+        state=self.path.stat()
+        self.path.write_bytes(self.path.read_bytes())
+        os.utime(self.path,ns=(state.st_atime_ns,state.st_mtime_ns))
+        with self.assertRaisesRegex(RuntimeError,'receipt replaced'):
+            self.pins.reopen(self.path,self.head,self.public,*self.inputs)
 
 
 class RuntimeSelection(unittest.TestCase):

@@ -758,7 +758,8 @@ def check_providers(report):
     require(type(retries) is int and retries>=0 and type(http) is int and http==96+retries)
     # Each response and CLI result adds two grant checks. The interrupted
     # closing GET adds only its opening check to the prior 245-check minimum.
-    require(checks['velero']['bound_grants']>=245+2*(http+16)+1)
+    # Two offline grant checks bracket the identical receipt replacement.
+    require(checks['velero']['bound_grants']>=245+2*(http+16)+1+2)
     exact(restore['audit'],dict(level='Metadata',boots=4,matched_pairs=6,cli_reads=16,
                                http_receipts=http,list_denials=12,closed_files=4,policy_rechecked=True,
                                ready_reads=6,control_reads=26,retry_responses=retries,
@@ -772,7 +773,7 @@ def check_providers(report):
                       recovery_ms=outage['recovery_ms']))
     exact(restore['failure_control'],dict(phase='Failed',result='fail',before_restart=1,after_restart=1))
     exact(restore['receipts'],dict(sealed=2,fresh_process_reads=4,closing_checks=6,
-                                    cli_reads_checked=16,config_replacements_rejected=1,
+                                    cli_reads_checked=16,config_replacements_rejected=1,receipt_replacements_rejected=1,
                                     swapped_namespace=1,swapped_reader=1,independent_custody=False))
     exact(restore['backup'],dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
                                  metadata_reads=18,backup_only_denial=403,restore_still_readable=1,

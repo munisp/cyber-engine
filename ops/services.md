@@ -421,7 +421,13 @@ The initializer creates two pending Restore objects and two Backup objects in ea
 
 Before sealing identities the initializer sets the named control Restore to `Failed` with one error and synthetic detail. It checks authorization on both sides of that write and requires the original UID and a new revision. The control reader checks the expected phase, count, detail and timestamps. It passes only the kind, API version, creation time, phase, count and start and completion times to the restore classifier. The local result must be a failure at the original time once before and once after the first restart. No control report is emitted. The default reader continues to require an empty status. The drill measures how an existing report is read and classified. It does not run a restore job.
 
-The initializer records each namespace's Backup and Restore identities in a separate private receipt. Only the object name, namespace, UID, resource version and creation timestamp are retained for each object. The signature binds both objects to one synthetic grant and a local reader identity. The reader checks the CA, reader certificate and CLI configuration by content. It checks those files and the reader key by device, inode, size, modification time and change time. The check excludes key bytes. Files must be private, owned by the lab user, regular and singly linked. A second metadata snapshot must match the first. The signed identity is local to these files. A copied directory requires fresh authorization and sealing. The grant includes the tenant, enrollment, control, asset and expiration. The initializer publishes each complete file without overwriting earlier evidence, syncs the directory and discards the signing key. The public key and two expected receipt digests stay in the parent process.
+The initializer records each namespace's Backup and Restore identities in a separate private receipt. Only the object name, namespace, UID, resource version and creation timestamp are retained for each object. The signature binds both objects to one synthetic grant and a local reader identity. The reader checks the CA, reader certificate and CLI configuration by content. It checks those files and the reader key by device, inode, size, modification time and change time. The check excludes key bytes. Files must be private, owned by the lab user, regular and singly linked. A second metadata snapshot must match the first. The signed identity is local to these files. A copied directory requires fresh authorization and sealing. The grant includes the tenant, enrollment, control, asset and expiration. The initializer publishes each complete file without overwriting earlier evidence, syncs the directory and discards the signing key. The parent retains the public key and a separate content digest and file
+revision for each receipt. Both the new reader and the parent check the
+original file and parent directory identities around verification. The parent
+checks fresh authorization and the reader binding before independently
+verifying the signed bytes returned by the child. After the plane stops the
+lab verifies the original receipt offline, replaces it with an identical copy
+and requires rejection without another Kubernetes request.
 
 At all three control-plane restarts, the lab clears its cached object identities. A new offline Python process verifies each needed receipt against the original key and digest. Two readers recover after the first restart and only the remaining authorized reader recovers after the second and third. Each restart read requires matching authorization and source identity before and after verification. Each of the six completed observations checks its signed pair again before reading and before release. A swapped namespace or a different reader configuration must fail even with an authentic receipt. Missing or damaged receipts stop the drill. Never adopt the current object found by name as a replacement pin.
 
@@ -751,6 +757,14 @@ before the joint review. `guarded_passes` counts the first decision plus all
 deadline extensions. Compare elapsed time directly because overlapping work
 cannot be added. Version sampling cannot rule out changes after the final
 check or establish independent custody.
+
+The scorecard partitions the time from each missed deadline until local
+receipt storage. For a single batch, unfinished capture takes precedence
+over waiting for the previous receipt. The remaining queue time is split
+between restart up to readiness, validation after readiness and other waiting.
+Reservation, request and storage contribute only their overdue portions.
+Each batch has its own clock, so overlapping delays across batches add up.
+Do not use this sum as a measure of downtime or a cause of delay.
 
 The public `release_checks` in `evidence/stream.json` report counts and monotonic intervals relative to the original start. The intervals cover both live checks and final ledger and handoff review. They are already included in validation time. Offline review checks the order against startup, both ledger replays and the next delivery window. It cannot independently authenticate private receipts from public timings. Each tenant is checked at a point in time. This drill assumes a single supervisor with no other writers and does not provide a cross-database transaction. Preserve stopped state for review. Never use in-memory comparisons for recovery after supervisor loss.
 

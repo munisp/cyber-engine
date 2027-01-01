@@ -658,6 +658,20 @@ def observe(lab,home,authorized):
         lab.stop('etcd')
         audit.close_boot()
         summary=audit.finish()
+        # The plane is stopped and the reader retired. Check only local files.
+        # Verify the signed original first so an unrelated refusal cannot count.
+        check_receipt('default')
+        receipt=receipts['default']
+        duplicate=root/'copy.pair'
+        write_private(duplicate,read_file(receipt,4096))
+        duplicate.replace(receipt)
+        try:
+            check_receipt('default')
+        except RuntimeError as exc:
+            require(str(exc)=='restore receipt replaced','unexpected restore receipt rejection')
+            recovery['receipt_replacements_rejected']+=1
+        else:
+            raise RuntimeError('replaced restore receipt accepted')
         authorized()
         return result,dict(audit=summary,failure_control=dict(phase='Failed',result=expected_failure[0],
                            before_restart=failure_reads.count(0),after_restart=failure_reads.count(1)),

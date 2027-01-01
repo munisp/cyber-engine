@@ -559,7 +559,7 @@ class PreflightTests(unittest.TestCase):
     def test_velero_requires_backup_only_denial_and_reader_file_evidence(self):
         path=['checks','velero','provider']
         for section,counts in [('backup',dict(metadata_reads=18,backup_only_denial=403,restore_still_readable=1)),
-                               ('receipts',dict(cli_reads_checked=16,config_replacements_rejected=1))]:
+                               ('receipts',dict(cli_reads_checked=16,config_replacements_rejected=1,receipt_replacements_rejected=1))]:
             self.assert_evidence_rejected('providers',[
                 (path+[section,key],bad) for key,count in counts.items()
                 for bad in (None,True,count-1,count+1,float(count))])
@@ -2059,6 +2059,34 @@ class PreflightTests(unittest.TestCase):
                          dict(peak=2,at_send=1,in_flight=2,on_time_tail=0))
         self.assertEqual(receipt_backlog([[0,10],[10,20]],10),
                          dict(peak=0,at_send=0,in_flight=0,on_time_tail=2))
+
+    def test_late_time_counts_only_uncovered_intervals_per_receipt(self):
+        from scripts.scorecard import overdue_time
+        # First deadline at 10, capture at 12. The pause ends at 21,
+        # leaving one unit before delivery. Batch two waits on batch one.
+        result = overdue_time([12,16], [[22,28],[30,34]], [[23,26],[31,33]],
+                              10, [[8,21]], [4])
+        self.assertEqual(result, dict(capture=2, prior=8, restart=5, validation=4,
+                                     waiting=3, reserve=2, request=5, record=3))
+        self.assertEqual(sum(result.values()), (28-10)+(34-20))
+
+    def test_deadlines_inside_each_delivery_phase_and_exact_completion(self):
+        from scripts.scorecard import overdue_time
+        for deadline, expected in [(3,(1,3,2)),(4,(0,3,2)),(6,(0,1,2)),
+                                   (7,(0,0,2)),(8,(0,0,1)),(9,(0,0,0))]:
+            times = overdue_time([0], [[2,9]], [[4,7]], deadline, [], [])
+            self.assertEqual((times['reserve'],times['request'],times['record']),expected)
+            self.assertEqual(sum(times.values()),9-deadline)
+
+    def test_delivery_rejects_conflicting_pauses_and_malformed_phases(self):
+        from scripts.scorecard import overdue_time
+        for calls, pauses, validation in [
+                ([],[],[]), ([[5,5]],[],[]), ([[True,6]],[],[]),
+                ([[5,6]],[[1,3]],[]), ([[5,6]],[[1,5]],[1]),
+                ([[5,6]],[[1,3],[2,4]],[1,1]), ([[5,6]],[[1,3]],[3]),
+                ([[5,6]],[[1,3]],[True])]:
+            with self.subTest(calls=calls,pauses=pauses,validation=validation),self.assertRaises(ValueError):
+                overdue_time([1], [[4,8]], calls, 10, pauses, validation)
 
     def test_late_receipts_partition_at_each_original_deadline(self):
         from scripts.scorecard import deadline_states
