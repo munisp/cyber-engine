@@ -344,11 +344,31 @@ The application phase uses two short-lived client certificates. One can request 
 
 This pair retrieves only revision metadata and the index UUID immediately before and after each authenticated GraphQL read. It checks the concrete index UUID on both sides of each metadata lookup and requires a fresh closing grant. The original UUID, document version, sequence number and primary term must survive all six checks. The first check after the application stops must still match this position before a certificate reader role can be configured. A changed document with the same visible lifecycle cannot satisfy this comparison.
 
+After the first GraphQL comparison the collector writes one private, signed
+lifecycle receipt. It binds the synthetic tenant, enrollment, asset, control,
+collector deadline and selected indicator identities to the index UUID,
+document revision and minimal STIX lifecycle. The collector retains the public
+key, digest and file identity separately. It does not retain the signing key.
+Do not publish the receipt or include it in a release archive.
+
+A fresh process recovers the reference after the planned restart, after forced
+application loss, at the certificate handoff and after the Indexer reader is
+withdrawn. The child receives the selected identities, current collector grant
+and verification inputs. It reconstructs the position and lifecycle from the
+signed file. The parent independently verifies the bytes. Creation and each
+recovery require fresh collector authorization before and after the operation.
+A changed enrollment or deadline, an expired grant, a replaced file or an
+inconsistent result stops the export. The final comparison reads the local
+receipt while the collector grant is active. It never reopens access to the
+retired Indexer reader. This check covers application and reader continuity
+under a single local operator. It cannot establish upstream trust or
+independent custody, or authorize a future assessment.
+
 The drill requests one evaluation before OpenCTI starts. A slow initial load can span the one-minute assessment interval. The worker must record missing evidence as unknown. The later passing observation must carry a new evidence reference on the original open case. The drill checks both generations again in the recovered tenant database. The other three provider observations each have a review case for their failure or unknown result.
 
 The launch measurements run from process creation to a validated version response. The initial setup poll has a 180-second budget. Each restart poll retains its 90-second budget. Neither extends the original collector authorization. The separate recovery interval starts immediately before forced termination and ends after the third lifecycle read and its closing revision check. It includes the last launch. This interval excludes downstream delivery, sign-off and the later Indexer restarts. A startup failure stops the drill. Diagnostics identify the phase and the exit codes of stopped lab children. Keep process logs private. An exit code alone cannot establish the cause. The drill does not silently retry an unexpected process exit.
 
-The lab then stops OpenCTI and withdraws its service identity. The same credentials must return 401. The two application certificates must each receive 403 at five checkpoints. The first is before granting access to the lifecycle reader. The next two cover that reader before and after an Indexer restart. The last two follow that reader's withdrawal and a second restart. The original pair must stay disabled even when the new roles are active. After retirement, the service authentication check waits up to 15 seconds for a 401 while the security index starts. A 503 can delay this readiness check. Unexpected success stops the drill immediately. Certificate checks must return 403 on the first request. Unavailability or a missing document cannot establish withdrawal. Only aggregate counts enter public evidence. The 117 required collector checks include 21 for application isolation, two around the policy change and 15 for the five withdrawal checks.
+The lab then stops OpenCTI and withdraws its service identity. The same credentials must return 401. The two application certificates must each receive 403 at five checkpoints. The first is before granting access to the lifecycle reader. The next two cover that reader before and after an Indexer restart. The last two follow that reader's withdrawal and a second restart. The original pair must stay disabled even when the new roles are active. After retirement, the service authentication check waits up to 15 seconds for a 401 while the security index starts. A 503 can delay this readiness check. Unexpected success stops the drill immediately. Certificate checks must return 403 on the first request. Unavailability or a missing document cannot establish withdrawal. Only aggregate counts enter public evidence. The 127 required collector checks include 21 for application isolation, two around the policy change, 15 for the five withdrawal checks and ten for the lifecycle receipt.
 
 Setup verifies that two distinct indicators with names and patterns exist. The grant is checked before provisioning read access and again before the approved read. A different client certificate can fetch one exact internal ID in the pinned first-generation domain-object index. A second ID must be hidden and search forbidden. The eight fields are internal and standard IDs, entity type, creation and modification times, validity bounds and revocation. The drill checks those values against the seeded GraphQL record. Only the STIX 2.1 lifecycle projection enters the signed queue. A missing field, different generation or unexpected field stops the exercise. With the application still stopped, the lab restarts the Indexer on a new loopback endpoint using the same storage, issuer and security configuration. It does not reinstall the reader role. Setup waits for available primary shards and verifies that both unfiltered fixtures exist before each reader check. An unavailable index cannot count as exclusion. Before and after restart the dedicated reader must retrieve the same projection, receive 404 for the excluded ID and 403 for search. The retired application account must remain denied. Reader role removal must then produce 403 on the previously successful read. Only the final validated projection is eligible for delivery. These sequential process restarts do not test availability during an outage.
 

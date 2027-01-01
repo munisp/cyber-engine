@@ -8,7 +8,7 @@ import signal
 from time import monotonic_ns
 from uuid import uuid4
 
-from scripts import cti_search,indexer_access
+from scripts import cti_receipt,cti_search,indexer_access
 from cyberengine.exports import identifier
 from legacy.defense import unique_keys
 from cyberengine.stage import write_private
@@ -227,18 +227,30 @@ def observe(lab,home,authorized):
         counts['graphql_reads']+=1
         return pin,result
 
-    pin,first=read()
+    witness = cti_receipt.seal(root/'lifecycle.receipt', authorized, row, *read())
+    phases = []
+
+    def recover_reference(phase):
+        reference = cti_receipt.recover(witness, authorized, row)
+        phases.append(phase)
+        return reference
+
     require(lab.stop('platform') in (0,-signal.SIGTERM),'unexpected platform stop')
     launch('planned_restart')
-    read(pin,first)
+    read(*recover_reference('planned_restart'))
     lost=monotonic_ns()
     interrupted=interrupt_platform(lab)
     launch('after_interruption')
-    _,result=read(pin,first)
+    read(*recover_reference('after_interruption'))
     recovered_ms=(monotonic_ns()-lost)//1_000_000
     require(lab.stop('platform') in (0,-signal.SIGTERM),'unexpected platform stop')
     isolation=cti_search.check(lab,search,engine)
+    pin, result = recover_reference('reader_handoff')
     evidence,reader=cti_search.collect(lab,search,row,other,result,authorized,home=home,application_pin=pin)
+    closing_pin, original = recover_reference('after_withdrawal')
+    cti_search.require_position(closing_pin, pin)
+    require(evidence == original, 'OpenCTI evidence differs from signed lifecycle')
+    counts['receipt'] = dict(verified_phases=phases, independent_custody=False)
     isolation['reader']=reader
     return evidence,dict(version=versions[0],indicator_readback=True,unauthenticated='denied',search=isolation,
                          platform_restarts=len(starts)-1,lifecycle_preserved=True,

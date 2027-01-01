@@ -299,6 +299,14 @@ class PreflightTests(unittest.TestCase):
             (['reader_handoff_verified'],1),(['application_position_checks'],5),
             (['platform_restarts'],1),(['anonymous_denials'],2),(['graphql_reads'],2)]])
 
+    def test_opencti_receipt_requires_ordered_recovery_under_local_custody(self):
+        prefix=['checks','opencti','provider','receipt']
+        self.assert_evidence_rejected('providers',[(prefix+fields,value) for fields,value in [
+            ([],{}),(['independent_custody'],True),(['independent_custody'],0),
+            (['verified_phases'],[]),(['verified_phases',0],'after_interruption'),
+            (['verified_phases',1],'planned_restart'),(['verified_phases',2],'after_withdrawal'),
+            (['verified_phases',3],'reader_handoff')]])
+
     def test_opencti_recovery_time_must_include_the_last_launch(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'
@@ -315,10 +323,10 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['opencti']
-        row['bound_grants']=116
-        row['cadence']['offline_replay']['provenance']['matched_grants']=116
+        row['bound_grants']=126
+        row['cadence']['offline_replay']['provenance']['matched_grants']=126
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
-            item['grant_history']['matched_grants']=116
+            item['grant_history']['matched_grants']=126
         self.data[path]=json.dumps(report).encode()
         self.seal()
         with self.assertRaises(ValueError):

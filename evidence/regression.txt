@@ -170,6 +170,13 @@ test_two_keys_guard_growth_and_idle_tenant (tests.test_checkpoint_approval.Signe
 test_witness_cannot_authorize_a_later_reviewed_head (tests.test_checkpoint_approval.SignedRenewal.test_witness_cannot_authorize_a_later_reviewed_head) ... ok
 test_witness_cannot_double_as_custodian_or_reviewer (tests.test_checkpoint_approval.SignedRenewal.test_witness_cannot_double_as_custodian_or_reviewer) ... ok
 test_witness_pin_signature_and_tenant_checked_independently (tests.test_checkpoint_approval.SignedRenewal.test_witness_pin_signature_and_tenant_checked_independently) ... ok
+test_changed_closing_grant_withholds_the_recovered_reference (tests.test_cti_receipt.LifecycleReceipt.test_changed_closing_grant_withholds_the_recovered_reference) ... ok
+test_identical_replacement_before_or_during_recovery_stops_delivery (tests.test_cti_receipt.LifecycleReceipt.test_identical_replacement_before_or_during_recovery_stops_delivery) ... ok
+test_new_reader_recovers_exact_projection_with_two_live_checks (tests.test_cti_receipt.LifecycleReceipt.test_new_reader_recovers_exact_projection_with_two_live_checks) ... ok
+test_no_substitution_of_grant_or_selected_indicator (tests.test_cti_receipt.LifecycleReceipt.test_no_substitution_of_grant_or_selected_indicator) ... ok
+test_rehash_cannot_replace_a_signature_or_issuer (tests.test_cti_receipt.LifecycleReceipt.test_rehash_cannot_replace_a_signature_or_issuer) ... ok
+test_reject_invalid_or_overbroad_projection_before_signing (tests.test_cti_receipt.LifecycleReceipt.test_reject_invalid_or_overbroad_projection_before_signing) ... ok
+test_worker_rejects_unpinned_or_noncanonical_bytes_without_output (tests.test_cti_receipt.LifecycleReceipt.test_worker_rejects_unpinned_or_noncanonical_bytes_without_output) ... ok
 test_absent_or_swapped_index_fixture_invalidates_scope_check (tests.test_cti_search.SearchTests.test_absent_or_swapped_index_fixture_invalidates_scope_check) ... ok
 test_application_handoff_rejects_same_lifecycle_after_replacement (tests.test_cti_search.SearchTests.test_application_handoff_rejects_same_lifecycle_after_replacement) ... ok
 test_application_revision_requires_metadata_only_and_a_closing_grant (tests.test_cti_search.SearchTests.test_application_revision_requires_metadata_only_and_a_closing_grant) ... ok
@@ -588,6 +595,7 @@ test_misbound_or_unexpected_sender_failure_stops_both (tests.test_hold.Preflight
 test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree (tests.test_hold.PreflightTests.test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree) ... ok
 test_misp_module_recovery_requires_discard_and_pinned_reopens (tests.test_hold.PreflightTests.test_misp_module_recovery_requires_discard_and_pinned_reopens) ... ok
 test_offline_provider_review_must_match_original_authority_and_delivery (tests.test_hold.PreflightTests.test_offline_provider_review_must_match_original_authority_and_delivery) ... ok
+test_opencti_receipt_requires_ordered_recovery_under_local_custody (tests.test_hold.PreflightTests.test_opencti_receipt_requires_ordered_recovery_under_local_custody) ... ok
 test_opencti_recovery_time_must_include_the_last_launch (tests.test_hold.PreflightTests.test_opencti_recovery_time_must_include_the_last_launch) ... ok
 test_opencti_requires_both_application_roles_to_retire (tests.test_hold.PreflightTests.test_opencti_requires_both_application_roles_to_retire) ... ok
 test_opencti_scope_requires_both_index_fences_and_retirement_after_restart (tests.test_hold.PreflightTests.test_opencti_scope_requires_both_index_fences_and_retirement_after_restart) ... ok
@@ -1285,6 +1293,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1285 tests in 299.078s
+Ran 1293 tests in 279.612s
 
 OK

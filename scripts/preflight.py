@@ -600,7 +600,7 @@ def check_providers(report):
     # Velero adds 36 to the previous 209 exchanges. Nine precede the lost
     # confirmation, one authorizes reboot, three cover the retired reader
     # and 23 verify the surviving reader from its signed receipt.
-    minimum = {'misp':201,'opencti':117,'wazuh':156,'velero':245}
+    minimum = {'misp':201,'opencti':127,'wazuh':156,'velero':245}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -697,7 +697,8 @@ def check_providers(report):
     # around three GraphQL reads, 37 Indexer checks and two outer grants.
     # Add two grants for the role change, seven for each of three
     # isolation checks and three for each of five withdrawal checks.
-    exact(checks['opencti']['bound_grants'],117)
+    # Two more grants at receipt creation and two for each independent read.
+    exact(checks['opencti']['bound_grants'],127)
     phases=('initial','planned_restart','after_interruption')
     starts=intel.get('launches')
     require(type(starts) is list and len(starts)==3 and all(type(x) is dict for x in starts))
@@ -711,6 +712,9 @@ def check_providers(report):
                         platform_restarts=2,graphql_reads=3,anonymous_denials=3,lifecycle_preserved=True,
                         interruption_exit=-9,application_position_checks=6,application_scope_checks=3,
                         reader_handoff_verified=True,
+                        receipt=dict(verified_phases=['planned_restart','after_interruption',
+                                                      'reader_handoff','after_withdrawal'],
+                                     independent_custody=False),
                         launches=[dict(phase=name,ready_ms=ms) for name,ms in zip(phases,times)],
                         recovered_ms=recovered)
     exact(intel,expected_intel)

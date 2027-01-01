@@ -193,6 +193,7 @@ def main(target):
                      f"<td>{row['cadence']['following_seconds']}</td>"
                      f"<td>{', '.join(map(str, row['cadence']['active_read_lag_seconds']))}</td></tr>")
     html_out += f'''</tbody></table>
+    <p>OpenCTI readers recovered the signed lifecycle in four fresh processes. Both application restarts and the handoff to the restricted reader preserved the original revision. The local drill does not establish independent custody.</p>
     <p>The local API stayed offline across a scheduled deadline. Two signed checkpoints showed the same audit head. Recovery time starts at the second checkpoint. The next review was due 60 seconds after recovery. Missing counts show runs before the first report arrived. Repeat references use the original observation time and add no independent evidence. Each case remained open for review.</p>
     <p>After withdrawal, a fresh process matched three scheduled evaluations and four analyst status receipts per provider against a quarantined ledger. It rejected a replacement enrollment, exchanged keys, an incorrect archive digest and a newly signed archive with the last two receipts exchanged. One operator controlled the keys. The copies stayed offline.</p>
     <p>For the same four providers a separate offline review matched

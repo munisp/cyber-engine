@@ -7,7 +7,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'cyber-engine/inventory-request/v1', 'cyber-engine/inventory-endorsement/v1',
+PRIVATE_PURPOSES = {'cyber-engine/opencti-lifecycle/v1',
+                    'cyber-engine/inventory-request/v1', 'cyber-engine/inventory-endorsement/v1',
                     'cyber-engine/stopped-inventory/v1', 'cyber-engine/provider-image/v1', 'cyber-engine/provider-recovery/v1', 'cyber-engine/provider-cadence/v1', 'cyber-engine/provider-cadence/v2',
                     'cyber-engine/inventory-handoff/v1/stale', 'cyber-engine/inventory-handoff/v1/reviewer',
                     'cyber-engine/inventory-handoff/v1','cyber-engine/inventory-capture/v1','cyber-engine/inventory-witness/v1','cyber-engine/private-inventory-batch/v1','cyber-engine/sca-checkpoint/v1','cyber-engine/sca-revision/v1','cyber-engine/misp-export/v1','cyber-engine/misp-revision/v1','velero-named-pair-v1','cyber-engine/provider-grants/v1','cyber-engine/model-witness/v1','settlement-history-v1','cyber-engine/event-history/v1','cyber-engine/financial-synthetic/v1','cyber-engine/agent-observation/v1','staging-audit','staging-audit-review-v1','cyber-engine-staging-review-v1','cyber-engine/producer-batch/v1',
