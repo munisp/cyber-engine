@@ -8,6 +8,7 @@ import signal
 from time import monotonic_ns
 from uuid import uuid4
 
+from cyberengine.private_files import versions
 from scripts import cti_receipt,cti_search,indexer_access
 from cyberengine.exports import identifier
 from legacy.defense import unique_keys
@@ -139,7 +140,7 @@ def observe(lab,home,authorized):
         (root/name).symlink_to(platform/name,target_is_directory=True)
     native = home/'bk/debs/usr'
     starts=[]
-    versions=[]
+    platform_versions=[]
     counts=dict(graphql_reads=0,anonymous_denials=0,application_position_checks=0,application_scope_checks=0)
     def launch(phase):
         authorized()
@@ -158,7 +159,7 @@ def observe(lab,home,authorized):
                 return False
             about=graphql_result(response,'about')['data']['about']
             require(about.get('version')=='7.261224.0','unexpected OpenCTI version')
-            versions.append(about['version'])
+            platform_versions.append(about['version'])
             return True
 
         try:
@@ -227,11 +228,20 @@ def observe(lab,home,authorized):
         counts['graphql_reads']+=1
         return pin,result
 
-    witness = cti_receipt.seal(root/'lifecycle.receipt', authorized, row, *read())
+    path = root/'lifecycle.receipt'
+    observation = read()
+    rejected, early = cti_receipt.interrupt(root/'unfinished.receipt', authorized, row,
+                                             *observation, 'before_checkpoint')
+    require(rejected is None, 'uncommitted OpenCTI reference')
+    trusted, late = cti_receipt.interrupt(path, authorized, row, *observation, 'after_checkpoint')
+    del observation
+    handoff = versions(path, cti_receipt.checkpoint(path))
     phases = []
 
     def recover_reference(phase):
+        witness = cti_receipt.resume(path, trusted)
         reference = cti_receipt.recover(witness, authorized, row)
+        require(versions(path, cti_receipt.checkpoint(path)) == handoff, 'changed OpenCTI handoff')
         phases.append(phase)
         return reference
 
@@ -250,9 +260,10 @@ def observe(lab,home,authorized):
     closing_pin, original = recover_reference('after_withdrawal')
     cti_search.require_position(closing_pin, pin)
     require(evidence == original, 'OpenCTI evidence differs from signed lifecycle')
-    counts['receipt'] = dict(verified_phases=phases, independent_custody=False)
+    counts['receipt'] = dict(verified_phases=phases, writer_exits=[early, late],
+                             incomplete_refusals=1, independent_custody=False)
     isolation['reader']=reader
-    return evidence,dict(version=versions[0],indicator_readback=True,unauthenticated='denied',search=isolation,
+    return evidence,dict(version=platform_versions[0],indicator_readback=True,unauthenticated='denied',search=isolation,
                          platform_restarts=len(starts)-1,lifecycle_preserved=True,
                          launches=starts,interruption_exit=interrupted,recovered_ms=recovered_ms,
                          reader_handoff_verified=True,**counts)

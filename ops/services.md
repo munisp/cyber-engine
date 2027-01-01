@@ -344,12 +344,22 @@ The application phase uses two short-lived client certificates. One can request 
 
 This pair retrieves only revision metadata and the index UUID immediately before and after each authenticated GraphQL read. It checks the concrete index UUID on both sides of each metadata lookup and requires a fresh closing grant. The original UUID, document version, sequence number and primary term must survive all six checks. The first check after the application stops must still match this position before a certificate reader role can be configured. A changed document with the same visible lifecycle cannot satisfy this comparison.
 
-After the first GraphQL comparison the collector writes one private, signed
-lifecycle receipt. It binds the synthetic tenant, enrollment, asset, control,
-collector deadline and selected indicator identities to the index UUID,
-document revision and minimal STIX lifecycle. The collector retains the public
-key, digest and file identity separately. It does not retain the signing key.
-Do not publish the receipt or include it in a release archive.
+After the first GraphQL comparison the lab starts two disposable signers
+on the same authorized observation. Each writes a separate signed receipt
+binding tenant, enrollment, asset, control, deadline and indicator identities
+to the index UUID, document revision and minimal STIX lifecycle. Only the
+checkpoint digest travels back over the private pipe. The signing key dies
+with its process.
+
+The first signer exits after persisting its receipt and announcing the digest,
+before publishing its checkpoint. That receipt remains unusable. The second
+exits after syncing a private checkpoint containing the public key, receipt
+digest and file identity. The supervisor compares the recovered signed body
+with the authorized observation, discards that observation and retains the
+trusted checkpoint digest and file revisions in memory. A new reader must
+reconstruct the reference from the second checkpoint at all four phases.
+Losing the supervisor still requires separate review. Never infer trust from
+a checkpoint found on disk or include either private file in a release archive.
 
 A fresh process recovers the reference after the planned restart, after forced
 application loss, at the certificate handoff and after the Indexer reader is
@@ -747,6 +757,14 @@ The public `release_checks` in `evidence/stream.json` report counts and monotoni
 For the two planned stops only, a new interpreter imports the API and server modules during the preceding delivery window. It has no configuration input, database connection, worker or listening socket at that point. It returns a fresh random challenge and the import completion time over a private pipe. If the interpreter is late, the trial fails before stopping the active API. The original delivery clock keeps running. The scorecard reports preparation separately from the time delivery is paused. An unplanned crash still requires a cold start.
 
 After verified shutdown the supervisor signs a private handoff that binds the challenge, configuration digest, loopback port, checkpoint folder, both checkpoint digests and the two stopped sender states. Each sender digest covers its tenant, manifest, witness tip, acknowledged position, signed capture floor, directories and file revisions. The supervisor publishes the record once and passes its location, digest and verification key through the parent pipe. The replacement validates the record and then runs the normal guarded startup with the two signed checkpoints. Invalid audit proofs block startup even with a valid handoff. Before resuming either sender, the supervisor checks the handoff, configuration, both custodian keys, receipt digests and sender states again.
+
+The supervisor compares both proof pairs to the file identities recorded
+at publication. A fourth field in the private pipe message binds the current
+configuration, handoff, public keys and receipts to their file revisions and
+parent directories. The child checks these inputs around verification and
+again before notifying the parent or confirming a refusal. The parent repeats
+the comparison before accepting either outcome. Even an identical copy at
+one of these paths requires a new review.
 
 After full replay and application startup, the prepared child checks that its only server is listening on the signed loopback port. It sends a single private notification bound to its process ID and the signed handoff digest, then closes the pipe. The parent allows 90 seconds for the complete message and closure. Extra bytes, silence, a different handoff or an exited child stop recovery. This local pipe identifies a launch within the exercise. It does not attest to the host.
 

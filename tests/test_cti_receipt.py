@@ -29,7 +29,7 @@ class LifecycleReceipt(unittest.TestCase):
                          revoked=False)
         self.witness = receipt.seal(self.path, lambda:self.grant, self.row, self.position, self.data)
         self.args = dict(path=str(self.path), public=self.witness.public,
-                         expected=self.witness.expected, grant=self.grant, row=self.row)
+                         expected=self.witness.expected, identity=digest(self.witness.original), grant=self.grant, row=self.row)
 
     def test_new_reader_recovers_exact_projection_with_two_live_checks(self):
         before = self.path.read_bytes()
@@ -92,11 +92,11 @@ class LifecycleReceipt(unittest.TestCase):
             doc['body'].update(change)
             self.path.write_bytes(canonical(doc).encode())
             with self.assertRaises(InvalidSignature):
-                receipt.reopen(**(self.args | dict(expected=digest(doc))))
+                receipt.reopen(**(self.args | dict(expected=digest(doc), identity=digest(receipt.versions(self.path)))))
         self.path.write_bytes(before)
         public = Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
         with self.assertRaises(InvalidSignature):
-            receipt.reopen(**(self.args | dict(public=public)))
+            receipt.reopen(**(self.args | dict(public=public, identity=digest(receipt.versions(self.path)))))
 
     def test_reject_invalid_or_overbroad_projection_before_signing(self):
         for change in [dict(revoked=0),dict(pattern='extra'),dict(spec_version='2.0'),
@@ -112,8 +112,69 @@ class LifecycleReceipt(unittest.TestCase):
         before = self.path.read_bytes()
         for raw in [before+b' ', b'{"body":{},'+before[1:], before[:-1], b' '*4097]:
             self.path.write_bytes(raw)
-            result = subprocess.run(command,input=canonical(self.args).encode(),capture_output=True,timeout=15)
+            request = self.args | dict(identity=digest(receipt.versions(self.path)))
+            result = subprocess.run(command,input=canonical(request).encode(),capture_output=True,timeout=15)
             self.assertEqual((result.returncode,result.stdout,result.stderr),(1,b'',b''))
         self.path.write_bytes(before)
         with self.assertRaises(RuntimeError):
             receipt.recover(replace(self.witness,expected='0'*64),lambda:self.grant,self.row)
+
+    def write_checkpoint(self, name='second.receipt'):
+        path = self.path.with_name(name)
+        pin, code = receipt.interrupt(path, lambda:self.grant, self.row,
+                                      self.position, self.data, 'after_checkpoint')
+        self.assertEqual(code, 74)
+        return path, pin
+
+    def test_interrupted_writer_leaves_unusable_orphan_without_checkpoint(self):
+        path = self.path.with_name('unfinished.receipt')
+        self.assertEqual(receipt.interrupt(path, lambda:self.grant, self.row,
+                                          self.position, self.data, 'before_checkpoint'), (None, 73))
+        self.assertTrue(path.is_file())
+        self.assertFalse(receipt.checkpoint(path).exists())
+        with self.assertRaises(FileNotFoundError):
+            receipt.resume(path, 'a'*64)
+        with self.assertRaises(RuntimeError):
+            self.write_checkpoint(path.name)
+
+    def test_recovered_checkpoint_survives_signer_exit_and_requires_new_grant(self):
+        path, pin = self.write_checkpoint()
+        witness = receipt.resume(path, pin)
+        self.assertEqual(receipt.recover(witness, lambda:self.grant, self.row),
+                         (self.position, self.data))
+        with self.assertRaises(RuntimeError):
+            receipt.recover(witness, lambda:self.grant | dict(enrollment='b'*64), self.row)
+        mark = receipt.checkpoint(path)
+        self.assertEqual(mark.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(set(json.loads(mark.read_bytes())), {'purpose','receipt','public','identity'})
+
+    def test_checkpoint_substitution_and_identical_receipt_replacement_stop_recovery(self):
+        path, pin = self.write_checkpoint()
+        other, later = self.write_checkpoint('later.receipt')
+        with self.assertRaises(RuntimeError):
+            receipt.resume(path, later)
+        receipt.checkpoint(other).write_bytes(receipt.checkpoint(path).read_bytes())
+        with self.assertRaises(RuntimeError):
+            receipt.resume(other, pin)
+        other.write_bytes(path.read_bytes())
+        other.replace(path)
+        with self.assertRaises(RuntimeError):
+            receipt.resume(path, pin)
+
+    def test_closing_authorization_change_withholds_signer_checkpoint_pin(self):
+        grants = iter([self.grant, self.grant | dict(expires=self.grant['expires']+1)])
+        with self.assertRaisesRegex(RuntimeError, 'grant changed'):
+            receipt.interrupt(self.path.with_name('other.receipt'), lambda:next(grants),
+                              self.row, self.position, self.data, 'after_checkpoint')
+
+    def test_reader_checks_identity_independently_of_supervisor(self):
+        def read():
+            return subprocess.run([sys.executable, '-m', 'scripts.cti_receipt'],
+                                  input=canonical(self.args).encode(), capture_output=True, timeout=15)
+        self.assertEqual(read().stdout, self.path.read_bytes())
+        replacement = self.path.with_suffix('.new')
+        replacement.write_bytes(self.path.read_bytes())
+        replacement.chmod(0o600)
+        replacement.replace(self.path)
+        result = read()
+        self.assertEqual((result.returncode,result.stdout,result.stderr),(1,b'',b''))

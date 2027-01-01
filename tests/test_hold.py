@@ -303,6 +303,8 @@ class PreflightTests(unittest.TestCase):
         prefix=['checks','opencti','provider','receipt']
         self.assert_evidence_rejected('providers',[(prefix+fields,value) for fields,value in [
             ([],{}),(['independent_custody'],True),(['independent_custody'],0),
+            (['writer_exits'],[74,73]),(['writer_exits'],[73,74.0]),
+            (['incomplete_refusals'],True),(['incomplete_refusals'],0),
             (['verified_phases'],[]),(['verified_phases',0],'after_interruption'),
             (['verified_phases',1],'planned_restart'),(['verified_phases',2],'after_withdrawal'),
             (['verified_phases',3],'reader_handoff')]])

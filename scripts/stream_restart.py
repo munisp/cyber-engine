@@ -10,7 +10,7 @@ import sys
 import time
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from cyberengine.private_files import read_file
+from cyberengine.private_files import read_file, versions
 from cyberengine.store import canonical, digest
 from legacy.defense import unique_keys
 
@@ -100,6 +100,17 @@ def proof_files(folder, body, config):
     return proofs
 
 
+def handoff_revision(path, folder, role):
+    files = [folder/(tenant+ext) for tenant in TENANTS for ext in ('.pub', '.receipt')]
+    return digest(versions(path, handoff_path(folder, role), *files))
+
+
+def check_publication(proofs, published):
+    ordered = tuple(sorted(proofs, key=lambda item:item[0]))
+    require((ordered, versions(*(p for _, key, receipt, _ in ordered
+                                 for p in (key, receipt)))) == published)
+
+
 def prepare(lab, role='standby'):
     from scripts.lab import BASE
     require(role in ('standby', *REFUSALS) and 'engine' in lab.jobs and role not in lab.jobs)
@@ -159,11 +170,16 @@ def dispatch(lab, proofs, signer, challenge, count, boundaries, role):
     pin = publish(folder, body, signer, role)
     public = signer.public_key().public_bytes_raw().hex()
 
+    revision = handoff_revision(lab.path, folder, role)
+
     def confirm(current):
+        require(handoff_revision(lab.path, folder, role) == revision)
+        check_publication(proofs, lab.last_proofs)
         cfg = document(lab.path, 1_048_576)
         saved = verify(folder, pin, public, challenge, cfg, role)
         require(saved == body and saved['senders'] == boundary_refs(current, count))
         proof_files(folder, saved, cfg)
+        require(handoff_revision(lab.path, folder, role) == revision)
 
     confirm(boundaries)
     proc = lab.jobs[role]
@@ -171,7 +187,7 @@ def dispatch(lab, proofs, signer, challenge, count, boundaries, role):
     if role == 'standby':
         require(not select.select([proc.stdout], [], [], 0)[0])
     with proc.stdin:
-        proc.stdin.write(canonical([folder.name, pin, public]).encode())
+        proc.stdin.write(canonical([folder.name, pin, public, revision]).encode())
     return endpoint, confirm, pin
 
 
@@ -269,20 +285,24 @@ def child(role='standby'):
     try:
         raw = sys.stdin.buffer.read(256)
         values = json.loads(raw)
-        require(type(values) is list and len(values) == 3 and raw == canonical(values).encode())
-        name, pin, public = values
+        require(type(values) is list and len(values) == 4 and raw == canonical(values).encode())
+        name, pin, public, revision = values
         require(hex_string(name, 32))
         folder = Path.cwd()/name
         path = Path.cwd()/'engine/config.json'
+        require(hex_string(revision) and handoff_revision(path, folder, role) == revision)
         config = document(path, 1_048_576)
         body = verify(folder, pin, public, challenge, config, role)
         proofs = proof_files(folder, body, config)
+        require(handoff_revision(path, folder, role) == revision)
         if role in REFUSALS:
             reason = confirm_refusal(role, path, proofs)
+            require(handoff_revision(path, folder, role) == revision)
             print(reason + ' confirmed', file=sys.stderr, flush=True)
     except Exception:
         raise SystemExit(3) from None
     def listening():
+        require(handoff_revision(path, folder, role) == revision)
         with os.fdopen(notification, 'wb') as pipe:
             pipe.write(listener_frame(pin, os.getpid()))
 

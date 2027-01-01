@@ -202,6 +202,12 @@ class PlannedStop(unittest.TestCase):
             check()
 
     def test_prepared_process_waits_then_refuses_invalid_audit_proofs(self):
+        self.prepared_refusal(replace_input=False)
+
+    def test_prepared_process_rejects_replaced_input_before_audit_screen(self):
+        self.prepared_refusal(replace_input=True)
+
+    def prepared_refusal(self, replace_input):
         # Configuration is absent until imports finish. A valid handoff with
         # matching file hashes must still go through the independent audit guard.
         with subprocess.Popen([sys.executable, '-m', 'scripts.stream_restart'], cwd=self.root,
@@ -218,12 +224,52 @@ class PlannedStop(unittest.TestCase):
                 path.write_text(canonical(config))
                 self.body.update(config=digest(config), challenge=challenge)
                 pin = handoff.publish(self.folder, self.body, self.key)
-                notice, error = proc.communicate(canonical([self.folder.name, pin, self.public]).encode(),
+                revision = handoff.handoff_revision(path, self.folder, 'standby')
+                if replace_input:
+                    new = self.folder/'copy'
+                    new.write_bytes(path.read_bytes())
+                    new.chmod(0o600)
+                    new.replace(path)
+                notice, error = proc.communicate(canonical([self.folder.name, pin, self.public, revision]).encode(),
                                             timeout=20)
                 self.assertEqual(notice, b'')
                 self.assertEqual(proc.returncode, 3)
-                self.assertIn(b'Restart blocked by audit checkpoint.', error)
+                if replace_input:
+                    self.assertEqual(error, b'')
+                else:
+                    self.assertIn(b'Restart blocked by audit checkpoint.', error)
                 self.assertFalse(list(path.parent.rglob('*.db')))
             finally:
                 if proc.poll() is None:
                     proc.kill()
+
+    def test_handoff_tracks_identical_replacements_of_each_input(self):
+        self.write_proofs(self.config)
+        path = self.root/'config.json'
+        path.write_text(canonical(self.config))
+        path.chmod(0o600)
+        handoff.publish(self.folder, self.body, self.key)
+        def identity():
+            return handoff.handoff_revision(path, self.folder, 'standby')
+        for item in [path, *self.folder.iterdir()]:
+            with self.subTest(item=item.name):
+                before = identity()
+                new = item.with_suffix('.new')
+                new.write_bytes(item.read_bytes())
+                new.chmod(0o600)
+                new.replace(item)
+                self.assertNotEqual(identity(), before)
+
+    def test_publication_rejects_replacement_before_dispatch(self):
+        self.write_proofs(self.config)
+        proofs = handoff.proof_files(self.folder, self.body, self.config)
+        original = tuple(proofs), handoff.versions(*(p for _,key,doc,_ in proofs for p in (key,doc)))
+        handoff.check_publication(proofs[::-1], original)
+        old = self.folder/'summit.receipt'
+        new = self.folder/'copy'
+        new.write_bytes(old.read_bytes())
+        new.chmod(0o600)
+        new.replace(old)
+        self.assertEqual(handoff.proof_files(self.folder, self.body, self.config), proofs)
+        with self.assertRaises(ValueError):
+            handoff.check_publication(proofs, original)

@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -74,9 +75,11 @@ def seal(path, authorized, row, position, lifecycle):
     return witness
 
 
-def reopen(path, public, expected, grant, row):
+def reopen(path, public, expected, grant, row, identity):
+    path = Path(path)
+    require(digest(versions(path)) == identity, 'replaced OpenCTI receipt')
     binding(grant, row)
-    raw = read_file(Path(path), 4096)
+    raw = read_file(path, 4096)
     doc = json.loads(raw, object_pairs_hook=unique_keys)
     require(type(doc) is dict and set(doc) == {'body','signature'} and digest(doc) == expected
             and canonical(doc).encode() == raw and type(doc['body']) is dict
@@ -87,6 +90,7 @@ def reopen(path, public, expected, grant, row):
     key.verify(bytes.fromhex(doc['signature']), canonical(data).encode())
     require(data == body(grant, row, data['generation'], data['revision'], data['lifecycle']),
             'OpenCTI receipt mismatch')
+    require(digest(versions(path)) == identity, 'replaced OpenCTI receipt')
     return doc
 
 
@@ -96,7 +100,7 @@ def recover(witness, authorized, row):
     scope = binding(grant, row)
     require(versions(witness.path) == witness.original, 'replaced OpenCTI receipt')
     request = dict(path=str(witness.path), public=witness.public, expected=witness.expected,
-                   grant=grant, row=row)
+                   grant=grant, row=row, identity=digest(witness.original))
     result = subprocess.run([sys.executable, '-m', 'scripts.cti_receipt'], cwd=BASE,
                             input=canonical(request).encode(), capture_output=True, timeout=15)
     require(result.returncode == 0, 'OpenCTI receipt unavailable')
@@ -107,11 +111,85 @@ def recover(witness, authorized, row):
     return (data['generation'], (CTI_INDEX, row['id'], *data['revision'])), data['lifecycle']
 
 
+CHECKPOINT = 'cyber-engine/opencti-checkpoint/v1'
+EXITS = {'before_checkpoint': 73, 'after_checkpoint': 74}
+
+
+def checkpoint(path):
+    return path.with_name(path.name + '.checkpoint')
+
+
+def _write(path, grant, row, position, lifecycle, phase):
+    """Disposable signer. Announce the trust pin before committing the checkpoint."""
+    path = Path(path)
+    require(phase in EXITS, 'invalid interruption phase')
+    witness = seal(path, lambda: grant, row, position, lifecycle)
+    record = dict(purpose=CHECKPOINT, receipt=witness.expected, public=witness.public,
+                  identity=digest(witness.original))
+    sys.stdout.write(digest(record))
+    sys.stdout.flush()
+    if phase == 'after_checkpoint':
+        save(checkpoint(path), record)
+    os._exit(EXITS[phase])
+
+
+def resume(path, pin):
+    """Reconstruct verification inputs only. The receipt still needs a live grant."""
+    mark = checkpoint(path)
+    before = versions(path, mark)
+    raw = read_file(mark, 1024)
+    record = json.loads(raw, object_pairs_hook=unique_keys)
+    require(type(record) is dict and set(record) == {'purpose','receipt','public','identity'}
+            and record['purpose'] == CHECKPOINT and raw == canonical(record).encode()
+            and digest(record) == pin and all(type(record[k]) is str and
+                re.fullmatch('[0-9a-f]{64}',record[k]) for k in ('public','receipt','identity')),
+            'untrusted OpenCTI checkpoint')
+    original = versions(path)
+    require(digest(original) == record['identity'] and before == versions(path, mark),
+            'changed OpenCTI handoff')
+    return Witness(path, record['receipt'], record['public'], original)
+
+
+def interrupt(path, authorized, row, position, lifecycle, phase):
+    """Exercise both writer exits against a previously authorized GraphQL result."""
+    require(phase in EXITS, 'invalid interruption phase')
+    grant = authorized()
+    generation, (index, uid, *revision) = position
+    require(index == CTI_INDEX and uid == row['id'], 'wrong OpenCTI document')
+    expected = body(grant, row, generation, revision, lifecycle)
+    request = dict(path=str(path), grant=grant, row=row, position=position,
+                   lifecycle=lifecycle, phase=phase)
+    child = subprocess.run([sys.executable, '-m', 'scripts.cti_receipt', '--interrupt'],
+                           cwd=BASE, input=canonical(request).encode(), capture_output=True, timeout=15)
+    require(child.returncode == EXITS[phase] and re.fullmatch(b'[0-9a-f]{64}', child.stdout),
+            'unexpected OpenCTI signer exit')
+    pin = child.stdout.decode('ascii')
+    current = authorized()
+    require(binding(current,row) == expected['binding'], 'OpenCTI signer grant changed')
+    if phase == 'before_checkpoint':
+        # Absence of the receipt itself is a setup failure, not a successful refusal.
+        versions(path)
+        require(not os.path.lexists(checkpoint(path)), 'unexpected OpenCTI checkpoint')
+        try:
+            resume(path, pin)
+        except FileNotFoundError:
+            versions(path)
+            return None, child.returncode
+        raise RuntimeError('accepted incomplete OpenCTI handoff')
+    witness = resume(path, pin)
+    doc = reopen(path, witness.public, witness.expected, current, row, digest(witness.original))
+    require(doc['body'] == expected, 'OpenCTI signer changed projection')
+    return pin, child.returncode
+
+
 if __name__ == '__main__':
     try:
         raw = sys.stdin.buffer.read(8193)
         require(len(raw) <= 8192, 'oversized request')
         request = json.loads(raw, object_pairs_hook=unique_keys)
+        if sys.argv[1:] == ['--interrupt']:
+            _write(**request)
+        require(len(sys.argv) == 1, 'unexpected arguments')
         receipt = reopen(**request)
     except (InvalidSignature, KeyError, TypeError, OSError, RuntimeError, ValueError, OverflowError):
         raise SystemExit(1) from None

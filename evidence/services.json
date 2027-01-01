@@ -56,11 +56,11 @@
     }
   },
   "issuer_start": {
-    "build_ms": 7088,
-    "copy_ms": 940,
+    "build_ms": 7994,
+    "copy_ms": 1706,
     "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
     "metadata_bound": true,
-    "ready_ms": 17432,
+    "ready_ms": 20520,
     "realm": "engine",
     "signing_bits": 2048
   },
@@ -111,7 +111,7 @@
     "distinct_indexes": 2,
     "migration_restart": true,
     "read_before_replay": true,
-    "recovery_ms": 13404,
+    "recovery_ms": 14325,
     "tenants": {
       "harbor": {
         "changed_rejected": true,
