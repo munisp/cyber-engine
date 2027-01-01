@@ -111,6 +111,130 @@ class RestoreAuditTests(unittest.TestCase):
         for (path,_,_),rows in zip(self.boots,self.files,strict=True):
             path.write_text(''.join(json.dumps(row)+'\n' for row in rows))
 
+    def recorded(self):
+        from scripts.restore_archive import Recorder
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cyberengine.store import now
+        self.close_boot()
+        folder = self.root/'retained'
+        folder.mkdir(mode=0o700)
+        observer = Audit(folder)
+        self.grant = dict(tenant='harbor', enrollment='a'*64, expires=now()+300,
+                          bindings=[['restore-report','backup']])
+        recorder = Recorder(observer,lambda:self.grant,dict(default='b'*64,control='c'*64),
+                            Ed25519PrivateKey.generate().public_key())
+        for path,windows,trace in self.boots:
+            observer.flags()
+            current, steps, requests = observer.boots[-1]
+            current.write_bytes(path.read_bytes())
+            steps.extend(windows)
+            requests.extend(trace)
+            recorder.close_boot()
+        return recorder
+
+    def test_offline_replay_after_writer_and_in_memory_trace_loss(self):
+        from scripts.restore_archive import fresh
+        from cyberengine.store import digest
+        recorder = self.recorded()
+        live, result = recorder.finish()
+        self.assertIsNone(recorder.key)
+        self.assertEqual(result,dict(signed_boots=4,verified_http=96,verified_cli=16,matched_pairs=6,
+                                     isolated_process=True,wrong_scope_rejected=True,stale_rejected=True,
+                                     independent_custody=False,resume_authorized=False))
+        recorder.audit.boots.clear()
+        saved = fresh(recorder.audit.root, recorder.binding, recorder.public,
+                      dict(revision=digest(recorder.original),tip=recorder.tip))
+        self.assertEqual(saved,{k:v for k,v in live.items() if k not in ('closed_files','policy_rechecked')})
+
+    def test_identical_trace_replacement_invalidates_the_original_anchor(self):
+        from scripts.restore_archive import review
+        from cyberengine.store import digest
+        rec = self.recorded()
+        head = dict(revision=digest(rec.original),tip=rec.tip)
+        self.replace_copy(rec.files[2])
+        with self.assertRaisesRegex(RuntimeError,'changed Velero evidence'):
+            review(rec.audit.root,rec.binding,rec.public,head)
+        with self.assertRaisesRegex(RuntimeError,'archive replaced'):
+            rec.finish()
+
+    def test_rehashed_trace_cannot_replace_signature_or_server_observations(self):
+        from scripts.restore_archive import review
+        from cryptography.exceptions import InvalidSignature
+        from cyberengine.store import canonical, digest
+        from cyberengine.private_files import versions
+        rec = self.recorded()
+        def reopened():
+            head = dict(revision=digest(versions(*rec.files)),tip=rec.tip)
+            review(rec.audit.root,rec.binding,rec.public,head)
+        path = rec.files[2]
+        raw = path.read_bytes()
+        obj = json.loads(raw)
+        obj['body']['reader_trace'].pop()
+        path.write_text(canonical(obj))
+        with self.assertRaises(InvalidSignature):
+            reopened()
+        path.write_bytes(raw)
+        rec.files[1].write_bytes(rec.files[3].read_bytes())
+        with self.assertRaisesRegex(RuntimeError,'trace binding'):
+            reopened()
+
+    def test_resigned_reordered_receipts_still_need_matching_server_ids(self):
+        from scripts.restore_archive import review
+        from cyberengine.private_files import versions
+        from cyberengine.store import canonical, digest
+        rec = self.recorded()
+        path = rec.files[-1]
+        body = json.loads(path.read_bytes())['body']
+        rows = body['reader_trace']
+        rows[0][0],rows[1][0] = rows[1][0],rows[0][0]
+        packet = dict(body=body,signature=rec.key.sign(canonical(body).encode()).hex())
+        path.write_text(canonical(packet))
+        head = dict(revision=digest(versions(*rec.files)),tip=digest(packet))
+        with self.assertRaisesRegex(RuntimeError,'trace or audit ID'):
+            review(rec.audit.root,rec.binding,rec.public,head)
+
+    def test_missing_trace_is_not_a_stale_head_refusal(self):
+        from scripts.restore_archive import fresh
+        from cyberengine.store import digest
+        rec = self.recorded()
+        rec.files[-1].unlink()
+        with self.assertRaisesRegex(RuntimeError,'unconfirmed Velero refusal'):
+            fresh(rec.audit.root,rec.binding,rec.public,
+                  dict(revision=digest(rec.original),tip=rec.previous),refusal='stale')
+
+    def test_expired_revoked_or_changed_grant_stops_retained_review(self):
+        rec = self.recorded()
+        good = self.grant
+        for changes in [dict(expires=1),dict(tenant='summit'),dict(enrollment='d'*64),dict(bindings=[])]:
+            self.grant = good | changes
+            with self.assertRaises(RuntimeError):
+                rec.finish()
+
+    def test_grant_change_after_stale_refusal_prevents_next_worker(self):
+        rec = self.recorded()
+        count = 0
+        def checked():
+            nonlocal count
+            count += 1
+            if count == 3:
+                self.assertIsNone(rec.key)
+                return self.grant | dict(enrollment='e'*64)
+            return self.grant
+        rec.authorized = checked
+        with self.assertRaisesRegex(RuntimeError,'scope changed'):
+            rec.finish()
+        self.assertEqual(count,3)
+
+    def test_trace_material_stays_private_even_without_purpose_or_extension(self):
+        from scripts.release import check_source
+        rec = self.recorded()
+        packet = json.loads(rec.files[-1].read_bytes())
+        del packet['body']['purpose']
+        for name,raw in [('reader.trace',b'{}'),('renamed',json.dumps(packet).encode()),
+                         ('record.json',b'{"reader_windows":[]}'),('data',b'{"reader_trace":[]}')]:
+            with self.assertRaises(ValueError):
+                check_source(name,raw)
+
     def test_summary_separates_completed_reads_from_interrupted_read(self):
         self.save()
         self.assertEqual(reconcile(self.boots),dict(

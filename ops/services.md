@@ -452,6 +452,25 @@ The drill tests loss of the reader's cached identity state while the parent reta
 
 The disposable API server writes a separate blocking Metadata audit file on each of four starts. The policy selects Velero Backup and Restore GET and LIST operations for the two synthetic readers. Before each start the lab checks the original policy and all previously closed files. It records each new file's identity before launch and pins its revision after both processes exit, including after the forced shutdown. The lab rechecks those revisions and policy before and after reconciling all four files. These samples cannot prove continuous custody.
 
+After both local processes exit at each stop, the observer writes one private,
+signed trace exclusively. Each trace binds the client requests and receipt
+windows to the closed server file digest, boot number, previous trace,
+audit policy, original reader receipt pins and collector grant. The observer
+keeps the last digest and original file revisions separately. If publication
+is incomplete, preserve the stopped files for review. Never infer a missing
+trace or rebuild a trusted digest from the files under review.
+
+After the fourth stop the observer drops its signing key. Fresh offline
+interpreters must reject the preceding digest and a different scope for the
+specific expected reasons. A third process verifies the complete chain and
+reconciles the four files against the signed client traces. Its counts must
+match the live observer's independent reconciliation. The observer checks
+the grant and file revisions at each boundary. The public `audit_replay`
+counts describe the same reads, not additional successful observations.
+The traces stay in the disposable lab. This tests process separation on
+one host. It provides no independent custody, authorization to resume,
+controller execution or proof of restored data.
+
 Every reader HTTP response, including readiness retries and negative controls, must match the server audit ID, authenticated reader, exact path, status and order within its boot. The lab also places all 16 synchronous CLI calls in that sequence. The CLI supplies no response ID to the parent, so the lab checks its position, client label, authenticated reader, resource, namespace and status together. Each of six completed sequences starts with four named exclusion denials and two namespace collection denials. All 12 LIST operations must return 403. Exactly one CLI Restore GET must fall between the first two Backup reads, followed by Restore confirmation and a third Backup read.
 
 The lab obtains a fresh scoped grant before and after every completed reader call, including the CLI and expected denials. Loss of grant service cannot count as the intended API server interruption. The interrupted GET requires an opening grant and produces no HTTP receipt. Preflight requires 96 matched HTTP receipts plus any polling retries, two additional grant checks per receipt and CLI call, and one for that interrupted GET. The fixed sequence includes six readiness responses, 73 responses in the named windows and 17 other control responses. Nine further CLI calls accompany those control responses. The inner Restore confirmation counts once in the partial withdrawal window. The outer confirmation must be denied after withdrawal. Only counts and checks enter public evidence. This trace covers the selected reader operations, excluding initializer traffic and CLI discovery of API versions.

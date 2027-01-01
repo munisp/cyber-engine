@@ -27,3 +27,4 @@ journal.id
 *.tag
 *.witness
 *.seal
+*.trace

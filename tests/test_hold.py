@@ -516,6 +516,16 @@ class PreflightTests(unittest.TestCase):
                 ('partial_denials',2),('retained_restore',1),('prefix_reads',3),('interrupted_prefixes',1)]
             for bad in (n-1,n+1,float(n),True,None)])
 
+    def test_velero_requires_an_independent_replay_of_the_same_trace(self):
+        path=['checks','velero','provider','audit_replay']
+        http=json.loads(self.data['evidence/providers.json'])['checks']['velero']['provider']['audit']['http_receipts']
+        self.assert_evidence_rejected('providers',[(path,None)]+[(path+[k],bad) for k,bad in [
+            ('signed_boots',3),('signed_boots',4.0),('verified_http',http-1),
+            ('verified_http',http+1),('verified_cli',15),('matched_pairs',7),
+            ('stale_rejected',False),('wrong_scope_rejected',False),
+            ('isolated_process',1),('isolated_process',False),('resume_authorized',True),
+            ('independent_custody',True)]])
+
     def test_velero_requires_http_receipts_and_corresponding_grants(self):
         path=['checks','velero','provider','audit','http_receipts']
         audit=json.loads(self.data['evidence/providers.json'])['checks']['velero']['provider']['audit']
@@ -576,7 +586,7 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['velero']
-        short=245+2*(row['provider']['audit']['http_receipts']+16)
+        short=245+2*(row['provider']['audit']['http_receipts']+16)+1+2+13
         row['bound_grants']=short
         row['cadence']['offline_replay']['provenance']['matched_grants']=short
         for item in [row['chain'],*row['signed_queue']['interruptions']]:

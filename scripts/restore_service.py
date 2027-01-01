@@ -22,7 +22,7 @@ from cyberengine import exports
 from cyberengine.reports import timestamp
 from cyberengine.relay import read_file
 from cyberengine.store import digest
-from scripts import restore_audit, restore_pins
+from scripts import restore_archive, restore_audit, restore_pins
 from scripts.restore_pins import BACKUP, validate_pin
 from cyberengine.stage import write_private
 from scripts.lab import HOST,address,require,wait
@@ -304,6 +304,7 @@ def observe(lab,home,authorized):
                                         pins[ns],backup_pins[ns])
             recovery['sealed']+=1
         del signer
+        recorder = restore_archive.Recorder(audit, authorized, heads, public)
 
         def check_receipt(ns):
             doc=restore_pins.reopen(receipts[ns],heads[ns],public,authorized(),ns,source(ns))
@@ -400,7 +401,7 @@ def observe(lab,home,authorized):
                 lab.stop('kubernetes')
                 lab.stop('etcd')
             require('kubernetes' not in lab.jobs and 'etcd' not in lab.jobs,'plane still running')
-            audit.close_boot()
+            recorder.close_boot()
             boot()
             lab.ready('kubernetes',lambda:owner.get('/readyz').is_success)
             counts['restarts']+=1
@@ -656,8 +657,8 @@ def observe(lab,home,authorized):
         require(failure_reads==[0,1] and 'status' not in result,'control isolation')
         lab.stop('kubernetes')
         lab.stop('etcd')
-        audit.close_boot()
-        summary=audit.finish()
+        recorder.close_boot()
+        summary, replay = recorder.finish()
         # The plane is stopped and the reader retired. Check only local files.
         # Verify the signed original first so an unrelated refusal cannot count.
         check_receipt('default')
@@ -673,7 +674,7 @@ def observe(lab,home,authorized):
         else:
             raise RuntimeError('replaced restore receipt accepted')
         authorized()
-        return result,dict(audit=summary,failure_control=dict(phase='Failed',result=expected_failure[0],
+        return result,dict(audit=summary,audit_replay=replay,failure_control=dict(phase='Failed',result=expected_failure[0],
                            before_restart=failure_reads.count(0),after_restart=failure_reads.count(1)),
                            phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,

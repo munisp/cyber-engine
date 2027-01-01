@@ -752,7 +752,7 @@ def check_providers(report):
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
-                           'workloads','isolation','backup','receipts','failure_control','interruption','audit'})
+                           'workloads','isolation','backup','receipts','failure_control','interruption','audit','audit_replay'})
     # 73 HTTP receipts in the scheduled windows, six readiness responses,
     # 17 further control responses and nine control CLI reads.
     require(type(restore['audit']) is dict)
@@ -762,7 +762,12 @@ def check_providers(report):
     # Each response and CLI result adds two grant checks. The interrupted
     # closing GET adds only its opening check to the prior 245-check minimum.
     # Two offline grant checks bracket the identical receipt replacement.
-    require(checks['velero']['bound_grants']>=245+2*(http+16)+1+2)
+    # Bind the observer once and fence four publications, live reconciliation and three offline checks.
+    require(checks['velero']['bound_grants']>=245+2*(http+16)+1+2+14)
+    exact(restore['audit_replay'],dict(signed_boots=4,verified_http=http,verified_cli=16,
+                                      matched_pairs=6,stale_rejected=True,wrong_scope_rejected=True,
+                                      isolated_process=True,
+                                      independent_custody=False,resume_authorized=False))
     exact(restore['audit'],dict(level='Metadata',boots=4,matched_pairs=6,cli_reads=16,
                                http_receipts=http,list_denials=12,closed_files=4,policy_rechecked=True,
                                ready_reads=6,control_reads=26,retry_responses=retries,
