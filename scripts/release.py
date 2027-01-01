@@ -7,7 +7,9 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from legacy.defense import unique_keys
 
 
-PRIVATE_PURPOSES = {'cyber-engine/opencti-lifecycle/v1',
+PRIVATE_PURPOSES = {'offline-review-intent-v1','offline-review-intent-v2','offline-review-result-v1',
+                    'offline-review-result-v2','offline-review-result-v3','offline-review-ack-v1',
+                    'cyber-engine/stream-archive/v1','cyber-engine/opencti-lifecycle/v1',
                     'cyber-engine/inventory-request/v1', 'cyber-engine/inventory-endorsement/v1',
                     'cyber-engine/stopped-inventory/v1', 'cyber-engine/provider-image/v1', 'cyber-engine/provider-recovery/v1', 'cyber-engine/provider-cadence/v1', 'cyber-engine/provider-cadence/v2',
                     'cyber-engine/inventory-handoff/v1/stale', 'cyber-engine/inventory-handoff/v1/reviewer',
@@ -15,7 +17,7 @@ PRIVATE_PURPOSES = {'cyber-engine/opencti-lifecycle/v1',
                     'cyber-engine/interrupted-delivery/v1','cyber-engine/interrupted-delivery/v2','cyber-engine/delivery-backup/v1','cyber-engine/delivery-backup/v2'}
 
 
-PRIVATE_FIELDS = {'auditid','audit_id','checkpoint_reviewers','password','private_key','client_secret','client_key_data','client_key',
+PRIVATE_FIELDS = {'journal_pin','auditid','audit_id','checkpoint_reviewers','password','private_key','client_secret','client_key_data','client_key',
                   'status_reads','access_token','refresh_token','id_token','bearer_token','api_key',
                   'secret_access_key','authkey_raw','token'}
 
@@ -42,6 +44,8 @@ def check_document(doc):
                      isinstance(item.get('uid'),str)) or
                     {'request','tag','worker'}<=fields or
                     {'verification_key','receipt'}<=fields or
+                    {'original_intent','publication','result'}<=fields or
+                    {'inputs','publication','profile','request','result'}<=fields or
                     {'generation','revision','binding'}<=fields or
                     'signed_packet' in fields or
                     {'skill_identifier','status'}<=fields or ('safeguards' in fields and isinstance(item.get('identifier_digest'),str)) or

@@ -1024,6 +1024,32 @@ in order. Run one writer at a time with the source files quiescent.
 | `--journal "$REVIEW" --phase record` | A fresh review matched the intent and wrote `result.receipt` exclusively. Confirmation remains pending. |
 | `--journal "$REVIEW" --phase confirm` | Another full review matched both files byte for byte. The command returns the findings without rewriting either file. |
 
+For a new review that must detect a later in-place rewrite of the result,
+use the same prepare step and choose the following pair instead of the ordinary
+record and confirm steps. Set ACK to an unused filename in a separate private
+directory outside the journal and input directories. Keep the acknowledgement
+with the local witness. The commands only read completed evidence.
+
+| Options after prepare | What the reviewer checks |
+| --- | --- |
+| --journal "$REVIEW" --phase record-pinned --journal-ack "$ACK" | The writer publishes a version 3 result and then exclusively creates the acknowledgement after syncing the journal. No findings are released. |
+| --journal "$REVIEW" --phase confirm-pinned --journal-ack "$ACK" | The reviewer checks the request, original input revisions, both journal files and the acknowledgement before decrypting a copy. It returns findings only after a fresh replay matches and the files are checked again. |
+
+The acknowledgement binds both journal files by content and file revision,
+plus its own directory and file identity. It stays private. The ordinary
+confirm step rejects a version 3 result. If the acknowledgement is missing
+after the result appears, preserve the evidence for investigation. Do not
+derive a replacement from local files or fall back to an unpinned review.
+A valid acknowledgement permits repeated read-only confirmation. It never
+authorizes delivery, release or changes to an assessment.
+
+The native drills interrupt the pinned writer after publication, before the
+caller receives a response (exit 86). Each drill recovers the findings, rejects
+ordinary confirmation and rejects a byte-identical in-place result rewrite.
+The unit suite also interrupts after linking the acknowledgement but before
+syncing its directory. Survival after process loss does not prove durability
+through host failure. One local operator controls both directories.
+
 Version 2 binds the intent to a digest of the source file revisions and
 parent directory identities. Each publication also binds its private
 directory and file identity. The result records the revision of the intent
@@ -1039,7 +1065,7 @@ archive, verify the original independent pins and start a separate review
 in a fresh directory. Keep the prior journal and investigate any unexpected
 change before starting again.
 
-After loss of an acknowledgement, retain both files and try confirmation.
+For ordinary version 2 reviews, after loss of a response retain both files and try confirmation.
 If only the original intent survives and the result is known never to have
 been published, run the record step before confirmation. A missing result
 alone cannot distinguish an interrupted write from later deletion. Preserve

@@ -226,6 +226,7 @@ def check_delivery_phases(report, pacing):
 
 def expected_review_handoff():
     return dict(writer_exits=[78,79], incomplete_rejected=True, confirmed_without_rewrite=True,
+                pinned=dict(writer_exit=86, confirmed=True, downgrade_rejected=True, rewrite_rejected=True, independent_custody=False),
                 linked=dict(exits=[84,85], read_only_confirmation=True, copy_rejected=True),
                 unpublished_exits=dict(prepare=dict(partial=80, synced=82), record=dict(partial=81, synced=83)),
                 resume_authorized=False)

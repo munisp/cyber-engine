@@ -249,6 +249,114 @@ class CollectorReview(unittest.TestCase):
         copy.chmod(0o600)
         copy.replace(path)
 
+    def pinned_fixture(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        owner = folder.parent/'witness'
+        owner.mkdir(mode=0o700)
+        ack = owner/'review.pin'
+        status = journal.run(folder,'record-pinned','stream',inputs,ack=ack)
+        self.assertIs(status['confirmed'],False)
+        self.assertIs(status['resume_authorized'],False)
+        return folder, inputs, ack
+
+    def test_pinned_confirmation_replays_and_private_files_never_ship(self):
+        from scripts import review_journal as journal, stream_archive
+        folder, inputs, ack = self.pinned_fixture()
+        expected = stream_archive.review(*inputs)
+        with patch.object(stream_archive,'review',wraps=stream_archive.review) as replay:
+            actual = journal.run(folder,'confirm-pinned','stream',inputs,ack=ack)
+            replay.assert_called_once_with(*inputs)
+        self.assertEqual(actual,expected)
+        self.assertFalse(actual['resume_authorized'])
+        for file in (folder/'intent.pin',folder/'result.receipt',ack):
+            self.assertEqual(file.stat().st_mode & 0o777,0o600)
+            packet = json.loads(file.read_bytes())
+            for stripped in (False,True):
+                if stripped:
+                    del packet['purpose']
+                with self.subTest(file=file.name,stripped=stripped),self.assertRaises(ValueError):
+                    check_source('renamed.json',canonical([packet]).encode())
+
+    def test_changed_archive_stops_before_decryption(self):
+        from scripts import review_journal as journal, stream_archive
+        folder, inputs = self.journal_fixture('prepare')
+        self.substitute(inputs[0]/'harbor'/'ledger.backup')
+        with patch.object(stream_archive,'recover',side_effect=AssertionError('early decrypt')):
+            with self.assertRaises(journal.Replaced):
+                journal.run(folder,'record','stream',inputs)
+        self.assertFalse((folder/'result.receipt').exists())
+
+    def test_pinned_journal_cannot_downgrade_or_use_a_copied_ack(self):
+        from scripts import review_journal as journal, stream_archive
+        folder, inputs, ack = self.pinned_fixture()
+        with patch.object(stream_archive,'recover',side_effect=AssertionError('early decrypt')):
+            for phase,path in [('confirm',None),('confirm-pinned',None),('confirm',ack)]:
+                with self.subTest(phase=phase,path=path),self.assertRaises(ValueError):
+                    journal.run(folder,phase,'stream',inputs,ack=path)
+            self.substitute(ack)
+            with self.assertRaises(journal.Replaced):
+                journal.run(folder,'confirm-pinned','stream',inputs,ack=ack)
+
+    def test_ack_is_exclusive_and_requires_a_separate_private_directory(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        owner = folder.parent/'witness'
+        owner.mkdir(mode=0o700)
+        existing = owner/'review.pin'
+        existing.write_bytes(b'preserve')
+        for path in (existing,folder/'new.pin',inputs[0]/'harbor'/'new.pin'):
+            with self.subTest(path=path),self.assertRaises(ValueError):
+                journal.run(folder,'record-pinned','stream',inputs,ack=path)
+            self.assertFalse((folder/'result.receipt').exists())
+        self.assertEqual(existing.read_bytes(),b'preserve')
+
+    def test_credential_free_confirmation_checks_ack_after_archive_replay(self):
+        from scripts import review_journal as journal, stream_archive
+        folder, inputs, ack = self.pinned_fixture()
+        read = stream_archive.review
+        def change(*args):
+            result = read(*args)
+            self.substitute(ack)
+            return result
+        with patch.object(stream_archive,'review',side_effect=change) as replay:
+            with self.assertRaises(ValueError):
+                journal.run(folder,'confirm-pinned','stream',inputs,ack=ack)
+            replay.assert_called_once()
+
+    def test_loss_before_ack_publication_leaves_no_confirmation_or_retry(self):
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        owner = folder.parent/'witness'
+        owner.mkdir(mode=0o700)
+        ack = owner/'review.pin'
+        def stop(point):
+            if point=='ack_synced':
+                raise InterruptedError()
+        with self.assertRaises(InterruptedError):
+            journal._run(folder,'record-pinned','stream',inputs,stop,ack=ack)
+        self.assertEqual(list(owner.iterdir()),[])
+        self.assertTrue((folder/'result.receipt').exists())
+        for phase,path in [('confirm',None),('confirm-pinned',ack),('record-pinned',ack)]:
+            with self.subTest(phase=phase),self.assertRaises((ValueError,FileNotFoundError)):
+                journal.run(folder,phase,'stream',inputs,ack=path)
+
+    def test_pinned_review_recovers_after_link_before_ack_directory_sync(self):
+        from multiprocessing import get_context
+        from scripts import review_journal as journal
+        folder, inputs = self.journal_fixture('prepare')
+        owner = folder.parent/'witness'
+        owner.mkdir(mode=0o700)
+        ack = owner/'review.pin'
+        exit_code = journal._writer(get_context('spawn'),folder,'record-pinned','stream',
+                                    inputs,'ack_linked',87,ack=ack)
+        self.assertEqual(exit_code,87)
+        before = ack.stat()
+        result = journal.run(folder,'confirm-pinned','stream',inputs,ack=ack)
+        self.assertEqual(result['events'],3)
+        self.assertIs(result['resume_authorized'],False)
+        self.assertEqual(before.st_ctime_ns,ack.stat().st_ctime_ns)
+
     def test_identical_archive_copy_requires_a_new_journal(self):
         from scripts import review_journal as journal
         folder, inputs = self.journal_fixture('prepare')
@@ -341,6 +449,8 @@ class CollectorReview(unittest.TestCase):
             'record': {'partial': 81, 'synced': 83}})
         self.assertEqual(proof['writer_exits'], [78, 79])
         self.assertEqual(proof['linked'],dict(exits=[84,85],read_only_confirmation=True,copy_rejected=True))
+        self.assertEqual(proof['pinned'],dict(writer_exit=86,confirmed=True,downgrade_rejected=True,
+                                              rewrite_rejected=True,independent_custody=False))
         self.assertIs(proof['resume_authorized'], False)
 
     def test_journal_rechecks_sources_at_publication(self):

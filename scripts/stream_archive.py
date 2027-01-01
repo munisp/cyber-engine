@@ -116,10 +116,10 @@ def main():
     try:
         require(os.geteuid() != 0)
         inputs = (args.data, args.trust, args.tenant, RESTARTS, args.anchor_pin)
-        if args.journal is None and args.phase is None:
+        if args.journal is None and args.phase is None and args.journal_ack is None:
             result = review(*inputs)
         else:
-            result = review_journal.run(args.journal, args.phase, 'stream', inputs)
+            result = review_journal.run(args.journal, args.phase, 'stream', inputs, ack=args.journal_ack)
     except (InvalidSignature, InvalidTag, sqlite3.Error, OSError, ValueError, KeyError,
             TypeError, IndexError, AttributeError, RuntimeError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve private evidence.\n')

@@ -139,10 +139,10 @@ def main():
         require(os.geteuid() != 0)
         inputs = (args.config, args.binding, args.bundle, args.bundle_pin,
                   args.image, args.receipt, args.expected, args.public)
-        if args.journal is None and args.phase is None:
+        if args.journal is None and args.phase is None and args.journal_ack is None:
             result = review_files(*inputs)
         else:
-            result = review_journal.run(args.journal, args.phase, 'provider', inputs)
+            result = review_journal.run(args.journal, args.phase, 'provider', inputs, ack=args.journal_ack)
     except (InvalidSignature, InvalidTag, sqlite3.Error, OSError, ValueError, KeyError, TypeError,
             IndexError, AttributeError, RuntimeError, OverflowError):
         parser.exit(2, 'Review blocked. Preserve the private snapshot and receipts.\n')

@@ -323,13 +323,15 @@ class GrantReview(unittest.TestCase):
         folder = receipt.with_name('offline-review')
         folder.mkdir(mode=0o700)
 
-        def run(phase, selected=expected, ok=True):
+        def run(phase, selected=expected, ok=True, ack=None):
             # The synthetic cadence advances the fixture clock. Exercise the CLI
             # in that same clock domain. Native drills use elapsed wall time.
             from contextlib import redirect_stderr, redirect_stdout
             from io import StringIO
             argv = ['provider_image',self.path,*binding,bundle,image,receipt,public,
                     '--bundle-pin',pin,'--expected',selected,'--journal',folder,'--phase',phase]
+            if ack is not None:
+                argv.extend(['--journal-ack',ack])
             out, err = StringIO(), StringIO()
             with patch.object(sys,'argv',list(map(str,argv))), redirect_stdout(out), redirect_stderr(err):
                 if ok:
@@ -355,6 +357,19 @@ class GrantReview(unittest.TestCase):
         self.assertEqual(before.st_ctime_ns,saved.stat().st_ctime_ns)
         saved.write_bytes(b'{}')
         run('confirm',ok=False)
+
+        folder = receipt.with_name('pinned-review')
+        folder.mkdir(mode=0o700)
+        owner = receipt.with_name('witness-directory')
+        owner.mkdir(mode=0o700)
+        ack = owner/'review.pin'
+        run('prepare')
+        run('record-pinned',ok=False)
+        self.assertFalse(run('record-pinned',ack=ack)['confirmed'])
+        run('confirm',ok=False)
+        self.assertEqual(run('confirm-pinned',ack=ack),result)
+        self.replace_copy(ack)
+        run('confirm-pinned',ok=False,ack=ack)
 
     def test_snapshot_review_checks_seven_original_files_after_replay(self):
         from scripts import provider_image
