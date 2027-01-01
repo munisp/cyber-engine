@@ -572,10 +572,27 @@ the final signed receipt separately before interruption. Keep the capture pins,
 original journal and producer manifest. Omit both partial stop options and
 `--witness-tip`. An incomplete set of image arguments blocks the check.
 
+For a lost reply with **all planned batches already captured**, keep the image
+and digest options and replace `--final-tip` with
+`--interrupted-at "$BATCH_NUMBER" --intent-tip "$INTENT_DIGEST"`.
+Count batches from one. Supply the separately retained digest of the last
+signed intent. Preserve the capture pins and seals even for unsent batches.
+This mode requires an open claim without a saved tag. A partially captured
+journal or a provisional tag needs its own review procedure.
+
+Exit 3 reports a verified interruption requiring manual review. Check
+`ledger_status` for `committed` or `absent_at_checkpoint`. In both cases
+`receipt_status` remains `unknown`. The second state describes only the
+pinned snapshot. Neither outcome permits replay. Missing or inconsistent
+proof blocks the review with exit 2 and no report. The reader compares file
+identities and revisions across the review, including the encrypted copy,
+keys, configuration, signed checkpoint, unsent captures and witness files.
+These local checks cannot establish independent custody.
+
 The reviewer needs the tenant audit and backup keys beside the private
 configuration. It opens the verified copy in a temporary directory without
-using the original database. It checks the final receipt digest against the
-complete signed journal and reconciles every delivery with the restored ledger
+using the original database. It checks the pinned receipt or intent against the
+signed journal and reconciles each attempt with the restored ledger
 and its retention history. Pending operation counts require separate review.
 No sender resumes and no database is promoted. The paced drill runs this check
 in a separate process per tenant and compares the results with the stopped
@@ -623,8 +640,9 @@ The separate `lost_replies` trials repeat the interruption in each direction
 with six sealed four-event batches per tenant. After both first receipts, the
 client closes the affected second response after successful HTTPS headers and
 before reading the body. The peer completes five more batches. Each trial
-withdraws both identities, checks both stopped histories against the signed
-checkpoints and checks retained event IDs and withdrawal after guarded restart.
+withdraws both identities, advances both checkpoints with separate reviewer
+signatures and compares both stopped histories to encrypted copies in fresh
+processes. It checks retained event IDs and withdrawal after guarded restart.
 The interrupted sender has one receipt, one unresolved attempt and four unsent
 captures. A committed ledger entry cannot turn the missing receipt into an
 acknowledgement or authorize resumption. Preserve the stores for offline review.

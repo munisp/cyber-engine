@@ -1312,7 +1312,7 @@ class CollectorReview(unittest.TestCase):
                 review(*args, interrupted_at=2, captures=captures)
             self.assertFalse((paths[0]/'2.claim').exists())
 
-    def inventory_image(self):
+    def inventory_image(self, *, interrupted_at=None):
         from hashlib import sha256
         from scripts.anchor import advance, approve, review, save
         from scripts.event_spool import WitnessedOutbox
@@ -1326,16 +1326,28 @@ class CollectorReview(unittest.TestCase):
                       reviewer=reviewer.public_key().public_bytes_raw().hex(), baseline=digest(self.receipt))
         cfg = dict(self.cfg, tenants={'harbor': self.scope}, checkpoint_reviewers={'harbor': policy})
         source = root/'manifest'
-        sender = source, self.sender.public_key(), save(source, self.packet)
+        batches = list(self.batches)
+        if interrupted_at is not None:
+            batches.extend(dict(events=[base.ev('inventory', uid)]) for uid in ('saved', 'later'))
+        sender = source, self.sender.public_key(), save(source, self.sign(batches))
         paths = tuple(root/name for name in ('outbox', 'journal', 'pins'))
         captures = root/'captures'
         for path in (*paths, captures):
             path.mkdir(mode=0o700)
         box = WitnessedOutbox(*paths, cfg, 'harbor', sender, witness, create=True, captures=captures)
-        for i, (batch, tag) in enumerate(zip(self.batches, self.tags, strict=True)):
+        for i, batch in enumerate(batches):
             box.capture(i, batch)
-            box.reserve(i)
-            box.record(i, tag)
+            if interrupted_at is None:
+                box.reserve(i)
+                box.record(i, self.tags[i])
+        if interrupted_at is not None:
+            for i in range(interrupted_at):
+                box.reserve(i)
+                if i + 1 < interrupted_at:
+                    box.record(i, self.tags[i])
+            endpoint = dict(interrupted_at=interrupted_at, intent_tip=box.tip)
+        else:
+            endpoint = dict(final_tip=box.tip)
         self.request('custodian', 'hold', dict(enabled=True))
         prior = (self.receipt, self.auditor.public_key(), digest(self.receipt))
         decision = review(cfg, 'harbor', *prior)['review_digest']
@@ -1345,8 +1357,107 @@ class CollectorReview(unittest.TestCase):
         self.assertEqual(snapshot(cfg, 'harbor', image), current['body']['head'])
         return dict(cfg=cfg, tenant='harbor', sender=sender, receipt=current, auditor=prior[1],
                     checkpoint=digest(current), paths=paths, witness=witness.public_key(),
-                    captures=captures, final_tip=box.tip, image=image,
+                    captures=captures, **endpoint, image=image,
                     image_sha256=sha256(image.read_bytes()).hexdigest())
+
+    def test_open_intent_images_distinguish_commit_from_absence_without_original(self):
+        from scripts.inventory_review import review_image
+        args = self.inventory_image(interrupted_at=2)
+        # The initial ledger already holds two batches. Build a second sender
+        # with a third attempt that never reached it.
+        other = self.inventory_image(interrupted_at=3)
+        original = self.cfg['_root']/'harbor'/'state.db'
+        original.rename(original.with_suffix('.offline'))
+        for inputs, status in [(args,'committed'),(other,'absent_at_checkpoint')]:
+            n = inputs['interrupted_at']
+            with self.subTest(status=status):
+                result = review_image(**inputs)
+                self.assertEqual(result['ledger_status'], status)
+                self.assertEqual(result['receipt_status'], 'unknown')
+                self.assertEqual(result['matched_receipts'], n-1)
+                self.assertEqual(result['committed_batches'], 2)
+                self.assertEqual(result['captured_not_attempted'], 4-n)
+                self.assertEqual(result['retention']['reverified_batches'], 2)
+                self.assertTrue(result['retention']['tenant_hold'])
+                for key in ['reviewer_signed','image_verified','intent_tip_matched','review_required']:
+                    self.assertIs(result[key], True)
+                self.assertFalse(result['resume_authorized'] or result['promoted'])
+                self.assertFalse((inputs['paths'][0]/f'{n-1}.tag').exists())
+                self.assertFalse(original.exists())
+
+    def test_open_intent_image_needs_exact_terminal_pin_and_exclusive_mode(self):
+        from scripts.inventory_review import review_image
+        args = self.inventory_image(interrupted_at=2)
+        prior = (args['paths'][2]/'2.pin').read_text()
+        for change in [dict(intent_tip=prior), dict(intent_tip=None), dict(final_tip=args['intent_tip']),
+                       dict(interrupted_at=None), dict(interrupted_at=True), dict(interrupted_at=3),
+                       dict(captures=None), dict(image_sha256='0'*64), dict(tenant='summit'),
+                       dict(receipt=self.receipt, checkpoint=digest(self.receipt))]:
+            with self.subTest(fields=list(change)), self.assertRaises(ValueError):
+                review_image(**(args | change))
+
+    def test_open_intent_image_rejects_extra_tag_and_changed_unsent_capture(self):
+        from scripts.inventory_review import review_image
+        args = self.inventory_image(interrupted_at=2)
+        folder = args['paths'][0]
+        record_tag(folder/'1.tag', self.tags[1])
+        with self.assertRaises(ValueError):
+            review_image(**args)
+        (folder/'1.tag').unlink()
+        (folder/'3.batch').write_bytes((folder/'2.batch').read_bytes())
+        with self.assertRaises(ValueError):
+            review_image(**args)
+
+    def test_image_rechecks_inputs_after_quarantine_even_for_identical_replacements(self):
+        from scripts.inventory_review import review_image, review
+        for stop in (2, None):
+            args = self.inventory_image(interrupted_at=stop)
+            for file in (args['image'], args['paths'][2]/'1.seal', args['sender'][0],
+                         self.cfg['_root']/'harbor'/'backup.key'):
+                def replace(*a, **kw):
+                    result = review(*a, **kw)
+                    new = file.with_suffix('.replacement')
+                    new.write_bytes(file.read_bytes())
+                    new.chmod(0o600)
+                    new.replace(file)
+                    return result
+                with self.subTest(file=file.name,stop=stop), patch('scripts.inventory_review.review', replace), \
+                        self.assertRaises(ValueError):
+                    review_image(**args)
+
+    def test_open_intent_image_command_withholds_incomplete_and_mixed_proof(self):
+        from cyberengine.stage import write_private
+        args = self.inventory_image(interrupted_at=3)
+        manifest_path, producer, pin = args['sender']
+        root = manifest_path.parent
+        config = self.path.parent/'offline.json'
+        self.addCleanup(config.unlink, missing_ok=True)
+        profile = json.loads(self.path.read_bytes())
+        profile['tenants'] = {'harbor':profile['tenants']['harbor']}
+        profile['checkpoint_reviewers'] = args['cfg']['checkpoint_reviewers']
+        write_private(config, canonical(profile).encode())
+        write_private(root/'receipt', canonical(args['receipt']).encode())
+        for name, public in [('producer',producer),('witness',args['witness']),('auditor',args['auditor'])]:
+            write_private(root/name, public.public_bytes_raw())
+        original = self.cfg['_root']/'harbor'/'state.db'
+        original.rename(original.with_suffix('.offline'))
+        command = [sys.executable, '-m', 'scripts.inventory_review', config, 'harbor', manifest_path,
+                   root/'producer', root/'receipt', root/'auditor', *args['paths'], root/'witness',
+                   '--expected',pin,'--checkpoint',args['checkpoint'],'--capture-pins',args['captures'],
+                   '--image',args['image'],'--image-sha256',args['image_sha256']]
+        tip = ['--intent-tip',args['intent_tip']]
+        stop = ['--interrupted-at','3']
+        result = subprocess.run(command+tip+stop, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode,3)
+        self.assertEqual(json.loads(result.stdout)['ledger_status'],'absent_at_checkpoint')
+        self.assertNotIn(str(root).encode(),result.stdout)
+        for opts in [tip, stop, tip+stop+['--final-tip',pin], tip+stop+['--witness-tip',pin],
+                     stop+['--intent-tip',pin]]:
+            with self.subTest(flags=opts[::2]):
+                result = subprocess.run(command+opts, capture_output=True, timeout=20)
+                self.assertEqual((result.returncode,result.stdout),(2,b''))
+                self.assertNotIn(str(root).encode(),result.stderr)
+        self.assertFalse(original.exists())
 
     def test_inventory_snapshot_needs_no_original_database_and_preserves_hold(self):
         from scripts.inventory_review import review_image

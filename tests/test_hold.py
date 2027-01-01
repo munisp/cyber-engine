@@ -1947,6 +1947,18 @@ class PreflightTests(unittest.TestCase):
                 (complete+['retention','reverified_batches'],5),(complete+['matched_receipts'],6.0),
                 (complete+['final_tip_matched'],False),(complete+['resume_authorized'],True)]])
 
+    def test_lost_reply_images_need_both_signed_histories_and_keep_receipt_unknown(self):
+        for blocked,peer in [('harbor','summit'),('summit','harbor')]:
+            prefix = ['lost_replies',blocked,'images']
+            self.assert_evidence_rejected('stream',[(prefix+path,bad) for path,bad in [
+                ([],{}), ([blocked,'intent_tip_matched'],False), ([blocked,'receipt_status'],'confirmed'),
+                ([blocked,'review_required'],False), ([blocked,'captured_not_attempted'],3),
+                ([blocked,'pending_operations'],False), ([blocked,'promoted'],True),
+                ([blocked,'matched_receipts'],2), ([blocked,'verified_capture_seals'],5),
+                ([peer,'image_verified'],False), ([peer,'reviewer_signed'],False),
+                ([peer,'final_tip_matched'],False), ([peer,'resume_authorized'],True),
+                ([peer,'retention','stored_events'],23)]])
+
     def test_lost_reply_only_drains_current_peer_window(self):
         from scripts.stream import LostReply, publish_window
         for blocked,peer in [('harbor','summit'),('summit','harbor')]:

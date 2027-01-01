@@ -139,6 +139,21 @@ def transcript(paths, sender_pin, rows, public, interrupted_at, assets, captures
     return tags, previous, size, sealed, floor
 
 
+def history_revisions(manifest, paths, captures):
+    """Sample the entire private journal, including unsent batches and seals."""
+    folders = (*paths, captures)
+    parents = directory_ids(folders)
+    files = [manifest]
+    for folder in folders:
+        for item in folder.iterdir():
+            files.append(item)
+            require(len(files) <= 9*LIMIT + 5)
+    files.sort()
+    result = versions(*files)
+    require(directory_ids(folders) == parents)
+    return parents, files, result
+
+
 def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, interrupted_at=None,
            *, captures=None, stopped_after=None, witness_tip=None, final_tip=None,
            provisional_at=None):
@@ -151,21 +166,7 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
                 and witness_tip is not None and captures is not None)
         interrupted_at = provisional_at
 
-        def revisions():
-            # Bind directory identity and all file revisions across both
-            # transcript passes, including byte-identical replacements.
-            folders = (*paths, captures)
-            parents = directory_ids(folders)
-            files = [path]
-            for folder in folders:
-                for item in folder.iterdir():
-                    files.append(item)
-                    require(len(files) <= 9*LIMIT + 5)
-            result = versions(*sorted(files))
-            require(directory_ids(folders) == parents)
-            return result
-
-        before = revisions()
+        before = history_revisions(path, paths, captures)
         provisional_tag = read_file(paths[0]/f'{provisional_at-1}.tag', 64).decode('ascii')
     else:
         provisional_tag = None
@@ -189,7 +190,7 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
         # A new ledger write during the second scan invalidates this
         # comparison. Enforce any configured custodian and reviewer pins.
         require(review_checkpoint(cfg, tenant, receipt, auditor, checkpoint)['additional_rows'] == 0)
-        require(revisions() == before)
+        require(history_revisions(path, paths, captures) == before)
     captured = len(rows)
     if witness_tip is not None:
         captured = floor
@@ -209,21 +210,44 @@ def review(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, in
 
 
 def review_image(cfg, tenant, sender, receipt, auditor, checkpoint, paths, witness, *,
-                 captures, final_tip, image, image_sha256):
-    """Check a complete sender against a pinned encrypted copy in a fresh directory."""
+                 captures, image, image_sha256, final_tip=None, interrupted_at=None, intent_tip=None):
+    """Compare a fully captured history to a pinned copy, including a last open intent."""
     require(cfg['mode'] == 'isolated' and tenant in ('harbor', 'summit') and captures is not None)
-    require(type(final_tip) is str and re.fullmatch('[0-9a-f]{64}', final_tip))
+    interrupted = interrupted_at is not None
+    if interrupted:
+        require(type(interrupted_at) is int and 1 <= interrupted_at <= LIMIT and final_tip is None)
+        tip = intent_tip
+    else:
+        require(intent_tip is None)
+        tip = final_tip
+    require(type(tip) is str and re.fullmatch('[0-9a-f]{64}', tip))
     require(digest(receipt) == checkpoint and receipt['body']['version'] == 3
             and receipt['body']['tenant'] == tenant)
     # The normal audit confirmation below verifies both signatures and the exact
     # position. Also keep the reviewer separate from both sender-side keys.
     reviewer = cfg['checkpoint_reviewers'][tenant]['reviewer']
     require(reviewer not in (sender[1].public_bytes_raw().hex(), witness.public_bytes_raw().hex()))
+    def revisions():
+        keys = cfg['_root']/tenant
+        return (versions(image, keys/'audit.key', keys/'backup.key'),
+                history_revisions(sender[0], paths, captures))
+
+    before = revisions()
     with recovered_ledger(cfg, tenant, receipt, image, image_sha256) as (isolated, status):
         result = review(isolated, tenant, sender, receipt, auditor, checkpoint, paths,
-                        witness, captures=captures, final_tip=final_tip)
-        return dict(result, image_verified=True, reviewer_signed=True, promoted=False,
-                    pending_operations=status['pending_reconciliation'])
+                        witness, captures=captures, final_tip=final_tip, interrupted_at=interrupted_at)
+        if interrupted:
+            # Both scans verified each numbered witness against its pin. Bind
+            # the terminal intent to a digest retained outside these folders.
+            require(result['witnessed_capture_floor'] == result['planned_batches']
+                    and result['verified_capture_seals'] == result['planned_batches']
+                    and result['verified_witness_records'] == 2 * interrupted_at
+                    and read_file(paths[2]/f'{2*interrupted_at-1}.pin', 64) == tip.encode())
+            result.update(intent_tip_matched=True,
+                          captured_not_attempted=result['captured_batches']-interrupted_at)
+    require(revisions() == before)
+    return dict(result, image_verified=True, reviewer_signed=True, promoted=False,
+                pending_operations=status['pending_reconciliation'])
 
 
 @contextmanager
@@ -263,25 +287,32 @@ def main():
     mode.add_argument('--stopped-after', type=int, help='Acknowledged batches before a partial capture stop')
     parser.add_argument('--witness-tip', help='Externally retained signed intent or partial capture receipt digest')
     parser.add_argument('--capture-pins', type=Path)
-    parser.add_argument('--image', type=Path, help='Private encrypted snapshot for complete journal review')
+    parser.add_argument('--image', type=Path, help='Private encrypted snapshot for fully captured journals')
     parser.add_argument('--image-sha256')
     parser.add_argument('--final-tip', help='Separately retained digest of the final signed receipt')
+    parser.add_argument('--intent-tip', help='Pinned last signed intent for an interrupted image review')
     args = parser.parse_args()
 
     def public(path):
         return Ed25519PublicKey.from_public_bytes(read_file(path, 32))
 
+    bundle = (args.image, args.image_sha256, args.final_tip, args.intent_tip)
+    snapshot = any(value is not None for value in bundle)
     try:
+        if snapshot:
+            require(os.geteuid() != 0 and args.image and args.image_sha256
+                    and args.stopped_after is None and args.witness_tip is None and args.provisional_at is None)
+            trust = (args.config, args.producer, args.witness, args.receipt, args.auditor)
+            initial = versions(*trust)
         inputs = (load(args.config), args.tenant, (args.manifest, public(args.producer), args.expected),
                   json.loads(read_file(args.receipt, 4096), object_pairs_hook=unique_keys),
                   public(args.auditor), args.checkpoint, (args.outbox, args.journal, args.pins),
                   public(args.witness))
-        bundle = (args.image, args.image_sha256, args.final_tip)
-        if any(value is not None for value in bundle):
-            require(os.geteuid() != 0 and all(bundle) and args.interrupted_at is None
-                    and args.stopped_after is None and args.witness_tip is None and args.provisional_at is None)
+        if snapshot:
             result = review_image(*inputs, captures=args.capture_pins, final_tip=args.final_tip,
-                                  image=args.image, image_sha256=args.image_sha256)
+                                  image=args.image, image_sha256=args.image_sha256,
+                                  interrupted_at=args.interrupted_at, intent_tip=args.intent_tip)
+            require(versions(*trust) == initial)
         else:
             result = review(*inputs, args.interrupted_at, captures=args.capture_pins,
                             stopped_after=args.stopped_after, witness_tip=args.witness_tip,

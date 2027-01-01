@@ -2,23 +2,23 @@
   "evidence_sha256": {
     "evidence/acceptance.csv": "e07afd608831df52e0e6e61f5a2f33336e33d2f62901bf378c41cb4fbb6ab901",
     "evidence/cluster.json": "747ea54fd6b520d705c38c1ce5649ad0157d8af0fd91fd5d3af95d68e7ccc3ff",
-    "evidence/custody.json": "4f922ee371eed8a07153c4c28208a8d69470cd7d870cc03b10915ae4c499178b",
-    "evidence/desk.json": "ee3b8563a2f79eaa5c693949b58aa533afcf5c70b3e475e764e3afd0a6210e7b",
+    "evidence/custody.json": "a3487000c3ace0f1a21f6a17a926a3ed9b036184aa0a9bfb0256fd3edb1cd097",
+    "evidence/desk.json": "b94c43ac0234bdf60a1c575936fcbb5df942e89529995d4437794ae6471da7f2",
     "evidence/enterprise.layer.json": "d479c207c669e2db7ea5045eee3b3b3885ba212b28f01b0e8f74513fc3980181",
     "evidence/financial.json": "9cc598994c80ba3c9911d91c54f824692906121bd922b97684b207d2177cece0",
     "evidence/frameworks.json": "8dd86ec4a1fa418a7a4a336ddbec837716a5603189a4c0ef57475351d1903799",
     "evidence/ics.layer.json": "cc4766a25f5fa558cb15ee3b30373d4cbfb2db15a0ca1c9aea710c6d3bc9490d",
-    "evidence/loopback.json": "3dfab7186e8706f9dc2ac5a7067c3fd66b7eb51d27afcbedc236a7544aa17c25",
+    "evidence/loopback.json": "1dde0aeea9890d2f1aec5c7d911cfadbc524d30b16f3b608ae6f75f5960e8fdb",
     "evidence/mitre.json": "737099bbc29104036d010f1c8503c1d660bdbeba9fb02fe88354c44ba30c04eb",
     "evidence/mobile.layer.json": "d34e623609059d64eb67df4f75920cb27be10ba9887375c92a433d81dd00ac2b",
-    "evidence/providers.json": "e51a30c6e1bda0e034807a27661be7f7ac4988dbbd8e6ddb9f11109cf0486f62",
-    "evidence/regression.txt": "d6e191a5277da62deea07a6ed5a0aa83dc2e167e9a89224ab979ec15942a0b80",
-    "evidence/resilience.json": "4e2672b0a22a3fde464a4a056b32a5ec552841018299691552035e49923b3405",
-    "evidence/services.json": "8ae0f2bc8fab6f202211e819c9c3d98a97698f8e22c0bee2b9e6262a6018df77",
-    "evidence/stream.json": "da8543f274eb5bbe413db4e9012aceaf955bf59d87307607d704b25f20b4288e"
+    "evidence/providers.json": "a51274d1b520c76965eb34e066de983cb9d6f640a6c2f57e00191cb5a1303f7d",
+    "evidence/regression.txt": "15eab2a6126e36fe1a83c3b4d961fcc6fcab35aa25d075dfd0c509bf5798b7f7",
+    "evidence/resilience.json": "f07693adc4a259fde783ab6ea27402686fa876f393c6301d672e03aa59560608",
+    "evidence/services.json": "7b30296b6664ebad6ba18f64293fb9634e483b13ef597f807192fc3ebd4d9ebd",
+    "evidence/stream.json": "0c62c040e9fcaa0838b6b3be8f1d76fcea844368ad969c26f6d547157cdb1f59"
   },
   "scope": "isolated staging",
   "source_files": 256,
-  "source_sha256": "bde68e8b2d07d3b4cee64182ef0f90770f713e218abe6f49dd3bee464d0c1820",
+  "source_sha256": "225ff0a99ff44daed3d500564ff290ec91ac0a1bd3df914f64657ee41d468984",
   "version": 1
 }

@@ -852,7 +852,11 @@ def stop_with_tag(api, ca, config, tenant, token, sender, witness, batches, chan
 
 def lost_reply_drill(lab, blocked):
     """Lose one real HTTPS body and review both stopped senders without replay."""
+    from cyberengine.store import MAX_ARCHIVE
     lab.engine()
+    baseline, _ = lab.checkpoints(None)
+    lab.stop('engine')
+    lab.engine(baseline)
     cfg = load(lab.path)
     peer, = (t for t in TENANTS if t != blocked)
     batches, sources, witnesses, tokens, boxes, stamps = {}, {}, {}, {}, {}, {}
@@ -916,6 +920,8 @@ def lost_reply_drill(lab, blocked):
         else:
             raise RuntimeError('reported a complete delivery window after response loss')
 
+    # Keep both independent witness digests before logout and shutdown.
+    tips = {t: boxes[t].tip for t in TENANTS}
     boxes[blocked].confirm_reservation(1)
     for t in TENANTS:
         for i, stamp in enumerate(stamps[t]):
@@ -925,9 +931,11 @@ def lost_reply_drill(lab, blocked):
         require(reply.status_code == 200 and reply.json()['data']['revoked'] is True,
                 'withdrawal failed')
     shutdown = lab.stop('engine')
-    proofs, _ = lab.checkpoints(None)
-    reviews = {}
-    for t, public, path, pin in proofs:
+    proofs, continuity = lab.checkpoints(baseline)
+    require(continuity == {t:'reviewer_signed' for t in TENANTS}, 'missing withdrawal approval')
+    reviews, images = {}, {}
+    for proof in proofs:
+        t, public, path, pin = proof
         folders = state_paths(lab.root, t)
         captures = lab.root/(t+'.captures')
         args = (*folders, cfg, t, sources[t], witnesses[t])
@@ -947,6 +955,16 @@ def lost_reply_drill(lab, blocked):
         reviews[t] = review_inventory(cfg, t, sources[t], point, auditor, pin, folders,
                                       witnesses[t].public_key(), captures=captures, **options)
         require(not reviews[t]['resume_authorized'], 'offline review authorized delivery')
+        image = lab.root/(t+'.withdrawn')
+        require(snapshot(cfg, t, image) == point['body']['head'], 'withdrawn inventory moved')
+        image_pin = sha256(read_file(image, MAX_ARCHIVE)).hexdigest()
+        images[t] = check_saved_image(lab, t, sources[t], witnesses[t].public_key(), tips[t],
+                                      proof, image, image_pin, interrupted_at=2 if t == blocked else None)
+        expected = dict(reviews[t], reviewer_signed=True, image_verified=True, promoted=False,
+                        pending_operations=0)
+        if t == blocked:
+            expected.update(intent_tip_matched=True, captured_not_attempted=window-2)
+        require(canonical(images[t]) == canonical(expected), 'withdrawn inventory image disagreement')
     require(reviews[blocked]['ledger_status']=='committed' and
             reviews[blocked]['receipt_status']=='unknown' and reviews[blocked]['matched_receipts']==1
             and reviews[peer]['matched_receipts']==window, 'unexpected sender evidence')
@@ -962,7 +980,7 @@ def lost_reply_drill(lab, blocked):
                     'wrong retained event set')
     return dict(blocked=blocked, peer=peer, closed_after_headers=closed[0], shutdown=shutdown,
                 checkpoint_tenants=guarded, revoked_denials=len(TENANTS), retry_blocked=True,
-                peer_batches_after_loss=len(sent[peer])-1, reviews=reviews)
+                peer_batches_after_loss=len(sent[peer])-1, reviews=reviews, images=images)
 
 
 def run_lost_replies():
@@ -1208,7 +1226,7 @@ def interruption_drill(lab, *, partial=False):
     return dict(checkpoint_tenants=guarded, tenants=outcomes)
 
 
-def check_saved_image(lab, tenant, sender, witness, final_tip, proof, image, pin):
+def check_saved_image(lab, tenant, sender, witness, tip, proof, image, pin, *, interrupted_at=None):
     """Run the offline CLI with public verification keys and the pre-loss pins."""
     from cyberengine.stage import write_private
     name, auditor, receipt, checkpoint = proof
@@ -1218,14 +1236,16 @@ def check_saved_image(lab, tenant, sender, witness, final_tip, proof, image, pin
         folder = Path(scratch)
         write_private(folder/'producer', producer.public_bytes_raw())
         write_private(folder/'witness', witness.public_bytes_raw())
+        terminal = (['--final-tip', tip] if interrupted_at is None else
+                    ['--interrupted-at', str(interrupted_at), '--intent-tip', tip])
         result = subprocess.run([
             sys.executable, '-m', 'scripts.inventory_review', lab.path, tenant,
             manifest_path, folder/'producer', receipt, auditor, *state_paths(lab.root, tenant),
             folder/'witness', '--expected', expected, '--checkpoint', checkpoint,
-            '--capture-pins', lab.root/(tenant+'.captures'), '--final-tip', final_tip,
+            '--capture-pins', lab.root/(tenant+'.captures'), *terminal,
             '--image', image, '--image-sha256', pin],
             capture_output=True, timeout=90)
-        require(result.returncode == 0, 'offline inventory image review failed')
+        require(result.returncode == (0 if interrupted_at is None else 3), 'offline inventory image review failed')
         return json.loads(result.stdout, object_pairs_hook=unique_keys)
 
 

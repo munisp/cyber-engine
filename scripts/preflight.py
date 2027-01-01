@@ -364,10 +364,14 @@ def check_stream(report):
                       review_required=True)
     complete = dict(common, matched_batches=6, matched_events=24, matched_receipts=6,
                     verified_witness_records=13, final_tip_matched=True, retention=retained(24,6))
+    verified_image = dict(image_verified=True, reviewer_signed=True, promoted=False, pending_operations=0)
     exact(stream.pop('lost_replies', None), {
         blocked:dict(blocked=blocked, peer=peer, closed_after_headers=200, shutdown='lifespan_complete',
                      checkpoint_tenants=2, revoked_denials=2, retry_blocked=True, peer_batches_after_loss=5,
-                     reviews={blocked:unresolved, peer:complete})
+                     reviews={blocked:unresolved, peer:complete},
+                     images={blocked:dict(unresolved, **verified_image, intent_tip_matched=True,
+                                          captured_not_attempted=4),
+                             peer:dict(complete, **verified_image)})
         for blocked,peer in [('harbor','summit'),('summit','harbor')]})
     interruptions = {}
     for tenant, code, count, status in [('harbor',74,2,'committed'), ('summit',73,1,'absent_at_checkpoint')]:
