@@ -631,6 +631,42 @@ class SourceIntegrity(TestCase):
                     seen.extend(json.loads(line) for line in block.split(b'\n')[:-1])
                 self.assertEqual(seen, rows)
 
+    def test_page_bytes_match_individual_sql_rows_for_every_database_encoding(self):
+        import sqlite3
+        from contextlib import closing
+        from cyberengine.store import _audit_blocks
+        for encoding in ('UTF-8', 'UTF-16le', 'UTF-16be'):
+            with self.subTest(encoding=encoding), closing(sqlite3.connect(':memory:')) as db:
+                db.execute(f"PRAGMA encoding='{encoding}'")
+                db.execute("CREATE TABLE audit(seq INTEGER PRIMARY KEY,at INTEGER,actor,verb,ref,prev,tag)")
+                db.execute('PRAGMA reverse_unordered_selects=ON')
+                self.assertEqual(list(_audit_blocks(db,0)),[])
+                db.executemany('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',
+                    [(i, 1700000000+i, 'alpha-α-𐐀', 'metrics', 'x\x00\t\n"\\'+str(i),
+                      str(i-1), str(i)) for i in range(517,0,-1)])
+                expected = [r[0].encode()+b'\n' for r in db.execute(
+                    'SELECT json_array(seq,at,actor,verb,ref,prev,tag) FROM audit ORDER BY seq')]
+                for cut in (0,1,255,256,257,512,517):
+                    cursor = 0
+                    for count, page in _audit_blocks(db,cut):
+                        self.assertIs(type(page), bytes)
+                        self.assertEqual(page, b''.join(expected[cursor:cursor+count]))
+                        cursor += count
+                    self.assertEqual(cursor,517)
+
+    def test_replayed_pages_reject_mutations_in_every_column_without_advancing(self):
+        from cyberengine.store import verify_sources
+        self.prime_prefix()
+        before = self.cfg['_source_prefixes'].copy()
+        for field, value in [('at',1.5),('actor','unrelated'),('verb','read'),('ref','x\n'),
+                             ('prev','invalid'),('tag','1'*64)]:
+            for seq in (255,256,257,518):
+                with self.subTest(field=field,seq=seq), self.assertRaisesRegex(ValueError,'audit integrity'):
+                    with txn(self.cfg,'harbor') as db:
+                        db.execute('UPDATE audit SET '+field+'=? WHERE seq=?',(value,seq))
+                        verify_sources(db,self.cfg,'harbor')
+                self.assertEqual(self.cfg['_source_prefixes'],before)
+
     def test_cached_pages_reject_nonpositive_keys_and_missing_interior_rows(self):
         from cyberengine.store import verify_sources
         self.prime_prefix()

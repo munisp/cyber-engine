@@ -10,7 +10,7 @@ from uuid import UUID
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from cyberengine.private_files import read_file
+from cyberengine.private_files import read_file, versions
 from cyberengine.store import canonical, digest, now
 from legacy.defense import unique_keys
 from scripts.anchor import save
@@ -26,6 +26,15 @@ class Witness:
     expected: str
     public: str
     source: str
+    identity: str
+
+
+def file_identity(path):
+    """Keep the original private file and directory revision across process boundaries."""
+    try:
+        return digest(versions(Path(path)))
+    except (ValueError, OSError) as exc:
+        raise RuntimeError('MISP input unavailable') from exc
 
 
 def source_id(organization, event, attribute):
@@ -65,11 +74,15 @@ def seal(path, authorized, organization, event, attr, revision):
     public = signer.public_key().public_bytes_raw().hex()
     doc = dict(body=data, signature=signer.sign(canonical(data).encode()).hex())
     expected = save(path, doc)
+    identity = file_identity(path)
     require(binding(authorized(), source, attr) == scope, 'MISP grant changed during capture')
-    return Witness(path, expected, public, source)
+    require(file_identity(path) == identity and read_file(path,4096) == canonical(doc).encode(),
+            'MISP receipt changed during capture')
+    return Witness(path, expected, public, source, identity)
 
 
-def reopen(path, expected, public, source, grant, attr):
+def reopen(path, expected, public, source, grant, attr, identity):
+    require(file_identity(path) == identity, 'MISP receipt replaced')
     scope = binding(grant, source, attr)
     raw = read_file(path, 4096)
     doc = json.loads(raw, object_pairs_hook=unique_keys)
@@ -81,6 +94,7 @@ def reopen(path, expected, public, source, grant, attr):
     key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(public))
     key.verify(bytes.fromhex(doc['signature']), canonical(data).encode())
     require(data == body(scope, data.get('revision'), attr['timestamp']), 'MISP receipt mismatch')
+    require(file_identity(path) == identity, 'MISP receipt replaced')
     return doc
 
 
@@ -88,13 +102,15 @@ def recover(witness, authorized, attr):
     """Reconstruct the revision without passing the signer or the former pin to the child."""
     grant = authorized()
     scope = binding(grant, witness.source, attr)
+    require(file_identity(witness.path) == witness.identity, 'MISP receipt replaced')
     request = dict(asdict(witness), path=str(witness.path), grant=grant, attr=attr)
     result = subprocess.run([sys.executable, '-m', 'scripts.misp_receipt'], cwd=BASE,
                             input=canonical(request).encode(), capture_output=True, timeout=15)
     require(result.returncode == 0, 'MISP receipt unavailable')
     doc = json.loads(result.stdout, object_pairs_hook=unique_keys)
     require(digest(doc) == witness.expected and read_file(witness.path, 4096) == result.stdout
-            and binding(authorized(), witness.source, attr) == scope, 'MISP recovery changed')
+            and binding(authorized(), witness.source, attr) == scope
+            and file_identity(witness.path) == witness.identity, 'MISP recovery changed')
     return Revision(**doc['body']['revision'])
 
 

@@ -321,15 +321,19 @@ def _audit_blocks(db, upto):
     # objects. Reject non-integer timestamps before JSON numeric conversion.
     # Stream bounded, ordered pages by primary key. Include zero and negative
     # keys in the first page. A gap must never shift the prefix boundary.
+    # CAST text AS BLOB uses the database encoding. Preserve the UTF-8
+    # transcript even for a restored database with a different encoding.
+    encoding = db.execute("PRAGMA main.encoding").fetchone()[0]
     start = -(1 << 63)
     seen = 0
     while True:
         limit = min(256, upto-seen) if seen < upto else 256
         count, last, valid, block = db.execute("""
-            SELECT count(*), max(seq), min(typeof(at)='integer'),
-                   group_concat(json_array(seq,at,actor,verb,ref,prev,tag),char(10))
-              FROM (SELECT seq,at,actor,verb,ref,prev,tag FROM audit
-                    WHERE seq>=? ORDER BY seq LIMIT ?)""", (start, limit)).fetchone()
+            SELECT count(*), max(seq), min(valid),
+                   CAST(group_concat(line,char(10)) AS BLOB)
+              FROM (SELECT seq, typeof(at)='integer' AS valid,
+                           json_array(seq,at,actor,verb,ref,prev,tag) AS line
+                    FROM audit WHERE seq>=? ORDER BY seq LIMIT ?)""", (start, limit)).fetchone()
         if not count:
             return
         seen += count
@@ -337,7 +341,9 @@ def _audit_blocks(db, upto):
             raise ValueError('audit integrity')
         # JSON strings escape newlines. Terminate even a partial page so
         # that the authenticated bytes are independent of page boundaries.
-        yield count, (block + '\n').encode()
+        if encoding != 'UTF-8':
+            block = block.decode(encoding).encode()
+        yield count, block + b'\n'
         start = last + 1
 
 

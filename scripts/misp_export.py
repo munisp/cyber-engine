@@ -13,6 +13,7 @@ from cyberengine.private_files import read_file
 from cyberengine.store import canonical, digest
 from legacy.defense import unique_keys
 from scripts import misp_receipt
+from scripts.misp_receipt import file_identity
 from scripts.anchor import save
 from scripts.lab import BASE, require
 
@@ -23,6 +24,7 @@ PURPOSE = 'cyber-engine/misp-export/v1'
 class Archive:
     path: Path
     pin: str
+    identity: str
     key: bytes = field(repr=False)
 
 
@@ -31,7 +33,7 @@ def context(witness, grant):
 
 
 def check(witness, grant, attr):
-    misp_receipt.reopen(witness.path, witness.expected, witness.public, witness.source, grant, attr)
+    misp_receipt.reopen(witness.path, witness.expected, witness.public, witness.source, grant, attr, witness.identity)
 
 
 def retain(path, witness, authorized, attr):
@@ -42,9 +44,11 @@ def retain(path, witness, authorized, attr):
     encrypted = AESGCM(key).encrypt(nonce, canonical(attr).encode(), context(witness, grant))
     packet = dict(purpose=PURPOSE, nonce=nonce.hex(), ciphertext=encrypted.hex())
     pin = save(path, packet)
+    identity = file_identity(path)
     check(witness, authorized(), attr)
     packet_at(path, pin)
-    return Archive(path, pin, key)
+    require(file_identity(path) == identity, 'MISP export changed')
+    return Archive(path, pin, identity, key)
 
 
 def packet_at(path, pin):
@@ -56,7 +60,8 @@ def packet_at(path, pin):
     return packet
 
 
-def decrypt(path, pin, key, receipt, grant):
+def decrypt(path, pin, identity, key, receipt, grant):
+    require(file_identity(path) == identity, 'MISP export changed')
     witness = misp_receipt.Witness(**(receipt | dict(path=Path(receipt['path']))))
     packet = packet_at(Path(path), pin)
     nonce = bytes.fromhex(packet['nonce'])
@@ -66,13 +71,16 @@ def decrypt(path, pin, key, receipt, grant):
     attr = json.loads(raw, object_pairs_hook=unique_keys)
     require(canonical(attr).encode() == raw, 'invalid MISP export')
     check(witness, grant, attr)
+    require(file_identity(path) == identity, 'MISP export changed')
     return attr
 
 
 def restore(archive, witness, authorized):
     """Pass private inputs only over stdin. Recheck both files and authority on return."""
     grant = authorized()
-    request = dict(path=str(archive.path), pin=archive.pin, key=archive.key.hex(),
+    require(file_identity(archive.path) == archive.identity and
+            file_identity(witness.path) == witness.identity, 'MISP recovery inputs changed')
+    request = dict(path=str(archive.path), pin=archive.pin, identity=archive.identity, key=archive.key.hex(),
                    receipt=asdict(witness) | dict(path=str(witness.path)), grant=grant)
     result = subprocess.run([sys.executable, '-m', 'scripts.misp_export'], cwd=BASE,
                             input=canonical(request).encode(), capture_output=True, timeout=30)
@@ -80,6 +88,8 @@ def restore(archive, witness, authorized):
     attr = json.loads(result.stdout, object_pairs_hook=unique_keys)
     check(witness, authorized(), attr)
     packet_at(archive.path, archive.pin)
+    require(file_identity(archive.path) == archive.identity and
+            file_identity(witness.path) == witness.identity, 'MISP export changed')
     return attr
 
 

@@ -392,6 +392,15 @@ After the first paired read, the supervisor signs one private receipt with a dis
 
 For the importer, the supervisor encrypts the selected synthetic attribute once with an ephemeral AES-GCM key. Authenticated context includes the source, signed receipt digest, verification key and exact grant. The supervisor holds the decryption key and archive digest separately and drops the original projection. Each of three import attempts starts with a fresh verifier process that receives private inputs over a pipe. It checks the ciphertext and signed receipt before returning the attribute. The parent checks the grant, receipt and archive again. Each accepted response requires another verified reopen, for five in total. Both the encrypted file and its recovery material are private and disposable.
 
+The MISP supervisor records the local file and parent directory identities when
+it saves the signed receipt and encrypted export. The supervisor and each new
+reader recheck those identities, ownership, permissions, length and revision
+timestamps around recovery. Replacing either file with identical bytes stops
+the handoff. A copy in another directory requires separate review. Keep the
+originals for the duration of the isolated exercise. The local identity checks
+supplement signature and ciphertext verification. They cannot establish
+continuous or independent custody.
+
 Only aggregate counts enter public evidence. Missing, changed or expired evidence stops the drill. Replaying the import cannot create another observation or change the assessment result. The receipt is local to this disposable run. One operator controls fixture setup and the supervisor. Independent source attestation, external custody and recovery after losing the supervisor remain untested.
 
 Only the five fields required by the isolated JSON importer reach that module. All three launches must return an empty list for the empty input. After the first successful import, restart Modules. On the second launch discard the selected response after HTTP headers and stop the disposable process group. A third launch must reproduce the original import from the retained export. Only the local JSON conversion is repeated. The two verified results refer to one observation. A discarded response cannot establish whether the importer finished or justify repeating a customer action. The signed report contains UUID, timestamp, deletion and detection flags. The API receives the assessment projection. The disabled detection flag opens a review.
@@ -1054,6 +1063,13 @@ The scheduled deadline includes time waiting to send. The batch percentile start
 The scorecard separates the next 67 batches after each planned restart into two groups by deadline. The first group was already overdue when restart checks finished. Saved counts how many of those batches had reached local storage by then. Drain time measures the wait from the end of checks to the final stored receipt for that group, or zero for an empty group. Later misses count late receipts whose deadlines fell at or after resumption. A deadline exactly at resumption belongs to the second group. Even a pause longer than 67 intervals cannot charge a batch to two windows. The first 66 batches precede both windows and still count in the overall total. The offline review reconstructs each split from the raw capture, pause and receipt times. This measures timing and cannot establish why a batch was late.
 
 At a guarded restart the API replays both signed ledgers in read-only transactions. After the full replay it reads the audit pages again in the same snapshot to prepare a small in-memory summary for each tenant. The sequence and tail must agree with the signed position. Neither summary is installed until all stores pass and their transactions close. Preliminary screening, workflow checks and writable transactions cannot initialize this state. A normal startup begins with empty summaries.
+
+The source reader requests ordered pages of at most 256 rows. SQLite now
+encodes each row before grouping it and returns the page as bytes. The reader
+preserves the trailing newline and converts UTF-16 pages to UTF-8. Regression
+checks compare the transcript byte for byte with individual ordered SQLite JSON
+rows, including control characters and multibyte text across page boundaries.
+The change leaves the signed row format and checkpoint boundaries intact.
 
 This moves work into startup. The first source request still authenticates every byte of the retained audit prefix, verifies each subsequent link and checks source health and maintenance history. Compare the time to start and the first mixed-batch rejection together. Restart review, API startup, live reads and queued delivery all contribute to missed deadlines.
 

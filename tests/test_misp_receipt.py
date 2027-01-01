@@ -80,7 +80,8 @@ class ReceiptTests(unittest.TestCase):
         doc['body']['revision']['row_id'] = '12'
         self.path.write_text(canonical(doc))
         with self.assertRaises(RuntimeError):
-            receipt.recover(replace(self.w, expected=digest(doc)), self.authorized, self.attr)
+            receipt.recover(replace(self.w, expected=digest(doc), identity=receipt.file_identity(self.path)),
+                            self.authorized, self.attr)
 
     def test_missing_ambiguous_or_exposed_receipt_fails_closed(self):
         raw = self.path.read_text()
@@ -148,7 +149,8 @@ class ReceiptTests(unittest.TestCase):
         packet['ciphertext'] = ('0' if data[0]!='0' else '1') + data[1:]
         archive.path.write_text(canonical(packet))
         with self.assertRaises(RuntimeError):
-            restore(replace(archive,pin=digest(packet)), self.w, self.authorized)
+            restore(replace(archive,pin=digest(packet),identity=receipt.file_identity(archive.path)),
+                    self.w, self.authorized)
 
     def test_export_withdrawal_on_return_prevents_use(self):
         from scripts.misp_export import restore
@@ -167,3 +169,72 @@ class ReceiptTests(unittest.TestCase):
             return self.authorized()
         with self.assertRaisesRegex(RuntimeError,'export changed'):
             restore(archive,self.w,checked)
+
+    @staticmethod
+    def identical_copy(path):
+        new = path.with_suffix('.copy')
+        new.write_bytes(path.read_bytes())
+        new.chmod(0o600)
+        new.replace(path)
+
+    def swap_on_close(self, path):
+        calls = iter([False, True])
+        def authorized():
+            if next(calls):
+                self.identical_copy(path)
+            return self.authorized()
+        return authorized
+
+    def test_receipt_replacement_blocks_new_and_restarted_readers(self):
+        raw = self.path.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, 'recovery changed'):
+            receipt.recover(self.w, self.swap_on_close(self.path), self.attr)
+        self.assertEqual(self.path.read_bytes(), raw)
+        with self.assertRaisesRegex(RuntimeError, 'receipt replaced'):
+            receipt.recover(self.w, self.authorized, self.attr)
+        with self.assertRaisesRegex(RuntimeError, 'receipt replaced'):
+            self.archive()
+
+    def test_replacement_during_capture_never_returns_a_witness(self):
+        path = self.path.with_name('fresh')
+        with self.assertRaisesRegex(RuntimeError, 'changed during capture'):
+            receipt.seal(path, self.swap_on_close(path), self.org, self.event, self.attr, self.rev)
+        self.assertTrue(path.exists())
+
+    def test_export_replacement_during_retention_withholds_key(self):
+        from scripts.misp_export import retain
+        path = self.path.with_name('fresh')
+        with self.assertRaisesRegex(RuntimeError, 'export changed'):
+            retain(path, self.w, self.swap_on_close(path), self.attr)
+        self.assertTrue(path.exists())
+
+    def test_export_replacement_during_recovery_blocks_release_and_reopen(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        raw = archive.path.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, 'export changed'):
+            restore(archive, self.w, self.swap_on_close(archive.path))
+        self.assertEqual(archive.path.read_bytes(), raw)
+        with self.assertRaisesRegex(RuntimeError, 'inputs changed'):
+            restore(archive, self.w, self.authorized)
+
+    def test_recovered_attribute_still_depends_on_original_receipt(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        with self.assertRaisesRegex(RuntimeError, 'receipt replaced'):
+            restore(archive, self.w, self.swap_on_close(self.path))
+
+    def test_unchanged_files_in_a_replaced_parent_are_not_the_same_handoff(self):
+        from scripts.misp_export import restore
+        archive = self.archive()
+        parent = self.path.parent
+        old = parent.with_name(parent.name+'-original')
+        parent.rename(old)
+        try:
+            parent.mkdir(mode=0o700)
+            for file in old.iterdir():
+                file.rename(parent/file.name)
+            with self.assertRaisesRegex(RuntimeError, 'inputs changed'):
+                restore(archive, self.w, self.authorized)
+        finally:
+            old.rmdir()
