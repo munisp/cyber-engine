@@ -166,16 +166,39 @@ def txn(cfg, t, write=True):
 def rows(db, sql, *params):
     return [dict(x) for x in db.execute(sql, params)]
 
-def audit(db, cfg, t, actor, verb, ref):
-    prev = db.execute('SELECT seq,tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
-    seq, prev = (prev[0] + 1, prev[1]) if prev else (1, 'genesis')
-    stamp = now()
-    if type(stamp) is not int or any(type(x) is not str for x in (actor, verb, ref, prev)):
+def _append_audit(db, cfg, t, actor, verb, refs):
+    """Append one ordered group under the tenant write lock. Never reuse a head."""
+    if type(actor) is not str or type(verb) is not str or any(type(x) is not str for x in refs):
         raise ValueError('audit integrity')
-    data = [seq, stamp, actor, verb, ref, prev]
-    tag = hmac.digest(_audit_key(db, cfg, t), canonical([t, data]).encode(), 'sha256').hex()
-    db.execute('INSERT INTO audit VALUES(?,?,?,?,?,?,?)', data + [tag])
-    return tag
+    secret = _audit_key(db, cfg, t)
+    head = db.execute('SELECT seq,tag FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
+    seq, prev = (head[0] + 1, head[1]) if head else (1, 'genesis')
+    if type(prev) is not str:
+        raise ValueError('audit integrity')
+    records = []
+    for number, ref in enumerate(refs, seq):
+        stamp = now()
+        if type(stamp) is not int:
+            raise ValueError('audit integrity')
+        data = [number, stamp, actor, verb, ref, prev]
+        prev = hmac.digest(secret, canonical([t, data]).encode(), 'sha256').hex()
+        records.append(data + [prev])
+    inserted = db.executemany('INSERT INTO audit VALUES(?,?,?,?,?,?,?)', records)
+    if inserted.rowcount != len(records):
+        raise ValueError('incomplete audit append')
+    return prev
+
+
+def audit(db, cfg, t, actor, verb, ref):
+    return _append_audit(db, cfg, t, actor, verb, (ref,))
+
+
+def audit_ingest(db, cfg, t, actor, witnesses):
+    """One receipt per event, before the batch's source-state receipt."""
+    refs = tuple(witnesses)
+    if refs:
+        _append_audit(db, cfg, t, actor, 'ingest', refs)
+
 
 def plan_digest(db):
     """Include retired plans and insertion order, which determines the latest status."""

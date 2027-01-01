@@ -3,7 +3,7 @@ from collections import Counter
 from fastapi import HTTPException
 from .catalog import RULES, PAIRS, ATTESTATIONS, CLEARANCES
 from .assurance import supplier_active
-from .store import now, digest, insert_event, canonical, rows, audit, record_sources
+from .store import now, digest, insert_event, canonical, rows, audit_ingest, record_sources
 
 def check(condition, code=422):
     if not condition:
@@ -104,6 +104,7 @@ def ingest(db, cfg, t, who, source, batch, kev):
     stamp = now()
     scope = cfg['tenants'][t]
     delay = 0
+    witnesses = []
     for item in batch.events:
         e = item.model_dump()
         validate(e, source, scope, stamp)
@@ -123,7 +124,8 @@ def ingest(db, cfg, t, who, source, batch, kev):
         if k=='affected':
             for r in rows(db,"SELECT body FROM event WHERE asset=? AND kind='replacement' AND at>?",e['asset'],e['at']):
                 replacement(db, json.loads(r['body']), scope)
-        audit(db, cfg, t, who, 'ingest', witness)
+        witnesses.append(witness)
+    audit_ingest(db, cfg, t, who, witnesses)
     db.execute("""INSERT INTO health(source,beat,delay,dropped) VALUES(?,?,?,?)
         ON CONFLICT(source) DO UPDATE SET beat=excluded.beat,delay=CASE WHEN ? THEN excluded.delay ELSE health.delay END,dropped=health.dropped+excluded.dropped""",
         (source,stamp,delay,batch.dropped,len(batch.events)))

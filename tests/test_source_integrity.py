@@ -329,6 +329,56 @@ class SourceIntegrity(TestCase):
                 verify_sources(db,self.cfg,'harbor')
         self.sample()
 
+    def test_batched_receipts_match_independent_chain_and_read_head_once(self):
+        import hmac, json
+        from cyberengine import store
+        actor = 'collector-α\n"'
+        refs = [store.digest(i) for i in range(200)]
+        with txn(self.cfg,'harbor') as db:
+            prev = store.audit(db,self.cfg,'harbor',actor,'metrics','prefix')
+            queries = []
+            db.set_trace_callback(queries.append)
+            store.audit_ingest(db,self.cfg,'harbor',actor,refs)
+            db.set_trace_callback(None)
+            self.assertEqual(sum('SELECT seq,tag FROM audit' in sql for sql in queries),1)
+            rows = db.execute('SELECT * FROM audit ORDER BY seq DESC LIMIT 200').fetchall()[::-1]
+            key = store.key(self.cfg,'harbor','audit')
+            for row,ref in zip(rows,refs,strict=True):
+                data = [row['seq'],row['at'],actor,'ingest',ref,prev]
+                raw = json.dumps(['harbor',data],separators=(',',':')).encode()
+                prev = hmac.digest(key,raw,'sha256').hex()
+                self.assertEqual(tuple(row),(*data,prev))
+            store.audit(db,self.cfg,'harbor',actor,'metrics','suffix')
+            self.assertEqual(db.execute('SELECT prev FROM audit ORDER BY seq DESC LIMIT 1').fetchone()[0],prev)
+
+    def test_ignored_middle_receipt_aborts_entire_ingest(self):
+        from cyberengine import engine
+        from cyberengine.types import Batch
+        batch = Batch(events=[base.ev('inventory',str(i)) for i in range(3)])
+        def state():
+            with txn(self.cfg,'harbor',False) as db:
+                return [db.execute('SELECT * FROM '+table).fetchall() for table in ('audit','event','health')]
+        before = state()
+        with self.assertRaisesRegex(ValueError,'incomplete audit append'):
+            with txn(self.cfg,'harbor') as db:
+                db.execute("""CREATE TEMP TRIGGER skip_one BEFORE INSERT ON audit
+                    WHEN NEW.verb='ingest' AND (SELECT count(*) FROM audit WHERE verb='ingest')=1
+                    BEGIN SELECT RAISE(IGNORE); END""")
+                engine.ingest(db,self.cfg,'harbor','collector','inventory',
+                              batch,self.cfg['_kev'])
+        self.assertEqual(state(),before)
+
+    def test_group_requires_one_tenant_and_rejects_invalid_final_reference(self):
+        from cyberengine.store import audit_ingest
+        with txn(self.cfg,'harbor') as db:
+            initial = verify(db,self.cfg,'harbor')
+            with self.assertRaisesRegex(ValueError,'wrong audit transaction'):
+                audit_ingest(db,self.cfg,'summit','collector',['a'])
+            with self.assertRaisesRegex(ValueError,'audit integrity'):
+                audit_ingest(db,self.cfg,'harbor','collector',['a',None])
+            audit_ingest(db,self.cfg,'harbor','collector',[])
+            self.assertEqual(verify(db,self.cfg,'harbor'),initial)
+
     def test_full_batch_reads_signing_material_twice_and_replays(self):
         from cyberengine import store
         events = [base.ev('inventory', str(i)) for i in range(200)]

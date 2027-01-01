@@ -722,7 +722,7 @@ def check_providers(report):
     indexer = checks['wazuh']['provider']
     require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation','rotation','receipt'})
     exact(indexer['receipt'],dict(writer_exits=[73,74],prior_checkpoint_rejections=1,
-                                  role_swap=1,premature_rotation=1,verified_restarts=4,
+                                  role_swap=1,premature_rotation=1,verified_restarts=4,stable_input_checks=5,
                                   closing_checks=1,independent_custody=False))
     # No SCA grant-bearing polls. Two forced stops, three restart
     # checks for the additional restart, four checks around retained

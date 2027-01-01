@@ -49,7 +49,7 @@ def start_indexer(lab,home,*,service_hash=None,restart=False,cti_restart=False,r
     else:
         shutil.copytree(home/'wz/usr/share/wazuh-indexer',install)
         shutil.copytree(home/'indexer-security',install/'plugins/opensearch-security')
-        conf.mkdir()
+        conf.mkdir(mode=0o700)
         (conf/'jvm.options.d').mkdir()
         access.credentials(root,conf)
         (conf/'opensearch.yml').write_text(yaml.safe_dump(config))
@@ -505,6 +505,7 @@ def observe(lab,home,authorized):
     incomplete=lab.root/'unfinished.receipt'
     prior,early=sca_writer.interrupt(incomplete,*args,'before_receipt')
     trusted,late=sca_writer.interrupt(receipt,*args,'after_receipt')
+    recovery=sca_writer.Recovery(receipt,trusted)
     del args
     evidence=Counter()
     try:
@@ -526,8 +527,8 @@ def observe(lab,home,authorized):
 
     def restore():
         del generations['harbor'],pins['harbor']
-        generations['harbor'],pins['harbor']=sca_pins.restart(
-            receipt,*sca_writer.reference(receipt,trusted),authorized,digest(fixtures['harbor']))
+        generations['harbor'],pins['harbor']=recovery.restart(authorized,digest(fixtures['harbor']))
+        evidence['stable_input_checks']+=1
         evidence['verified_restarts']+=1
 
     def restart(*,phase='planned'):
@@ -542,7 +543,8 @@ def observe(lab,home,authorized):
     base=restart()
     result=retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
     rotated=rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replacement)
-    sca_pins.reopen(receipt,*sca_writer.reference(receipt,trusted),authorized(),sca_pins.identities(lab.root),digest(result))
+    recovery.confirm(authorized,digest(result))
+    evidence['stable_input_checks']+=1
     evidence['closing_checks']+=1
     return result,dict(engine=version,rotation=rotated,
         receipt=dict(**evidence,writer_exits=[early,late],independent_custody=False),duplicate=409,agent=False,manager=False,

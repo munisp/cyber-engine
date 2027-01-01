@@ -772,7 +772,8 @@ class PreflightTests(unittest.TestCase):
         path=root+['provider','receipt']
         self.assert_evidence_rejected('providers',[(path,None),(root+['bound_grants'],125)]
             +[(path+[key],bad) for key,bad in [('role_swap',True),('premature_rotation',0),
-              ('verified_restarts',2),('closing_checks',0),('independent_custody',True),
+              ('verified_restarts',2),('stable_input_checks',4),('stable_input_checks',5.0),
+              ('closing_checks',0),('independent_custody',True),
               ('separate_host',True)]])
 
     def test_resealed_rotation_requires_every_phase_and_recovery(self):

@@ -8,7 +8,7 @@ import sys
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from cyberengine.relay import read_file
+from cyberengine.private_files import read_file, versions
 from cyberengine.store import canonical, digest
 from legacy.defense import unique_keys
 from scripts import sca_pins
@@ -42,6 +42,36 @@ def reference(path,trusted):
     if digest(record)!=trusted:
         raise CheckpointChanged('untrusted SCA checkpoint')
     return record['receipt'],Ed25519PublicKey.from_public_bytes(bytes.fromhex(record['verification_key']))
+
+
+class Recovery:
+    """One supervisor's local continuity check, from publication through close."""
+
+    def __init__(self,path,trusted):
+        self.path=path
+        self.trusted=trusted
+        self.files=(path,checkpoint(path),*(path.parent/(role+'.pem') for role in sca_pins.IDENTITIES))
+        self.original=versions(*self.files)
+        reference(path,trusted)
+        self._check()
+
+    def _check(self):
+        if versions(*self.files)!=self.original:
+            raise CheckpointChanged('SCA recovery inputs replaced')
+
+    def restart(self,authorized,projection):
+        self._check()
+        expected,public=reference(self.path,self.trusted)
+        position=sca_pins.restart(self.path,expected,public,authorized,projection)
+        self._check()
+        return position
+
+    def confirm(self,authorized,projection):
+        self._check()
+        expected,public=reference(self.path,self.trusted)
+        sca_pins.reopen(self.path,expected,public,authorized(),
+                        sca_pins.identities(self.path.parent),projection)
+        self._check()
 
 
 def _write_and_exit(path,grant,projection,generation,revision,phase):

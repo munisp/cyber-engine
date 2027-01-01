@@ -125,7 +125,7 @@ class SourceReceipt(unittest.TestCase):
 class InterruptedWriter(unittest.TestCase):
     def setUp(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (self.root/'indexer').mkdir()
+        (self.root/'indexer').mkdir(mode=0o700)
         (self.root/'witness').mkdir(mode=0o700)
         for name in sca_pins.IDENTITIES:
             path=self.root/(name+'.pem')
@@ -155,6 +155,56 @@ class InterruptedWriter(unittest.TestCase):
             sca_writer.reference(self.path,prior)
         self.assertEqual(sca_pins.restart(self.path,*sca_writer.reference(self.path,current),
                                           lambda:self.grant,self.projection),self.position)
+
+    @staticmethod
+    def replace_same(path):
+        other=path.with_suffix('.copy')
+        other.write_bytes(path.read_bytes())
+        other.chmod(0o600)
+        other.replace(path)
+
+    def test_recovery_pins_each_file_through_restart_and_close(self):
+        trusted,_=self.publish()
+        guard=sca_writer.Recovery(self.path,trusted)
+        self.assertEqual(guard.restart(lambda:self.grant,self.projection),self.position)
+        guard.confirm(lambda:self.grant,self.projection)
+        for target in (self.path,sca_writer.checkpoint(self.path),
+                       *(self.root/(role+'.pem') for role in sca_pins.IDENTITIES)):
+            with self.subTest(role=target.name):
+                guard=sca_writer.Recovery(self.path,trusted)
+                self.replace_same(target)
+                with self.assertRaises(sca_writer.CheckpointChanged):
+                    guard.restart(lambda:self.fail('used changed input'),self.projection)
+                with self.assertRaises(sca_writer.CheckpointChanged):
+                    guard.confirm(lambda:self.grant,self.projection)
+
+    def test_replacement_during_return_from_child_discards_valid_result(self):
+        trusted,_=self.publish()
+        guard=sca_writer.Recovery(self.path,trusted)
+        def grants():
+            yield self.grant
+            self.replace_same(sca_writer.checkpoint(self.path))
+            yield self.grant
+        it=grants()
+        with self.assertRaises(sca_writer.CheckpointChanged):
+            guard.restart(lambda:next(it),self.projection)
+
+    def test_close_catches_change_during_grant_and_parent_replacement(self):
+        trusted,_=self.publish()
+        guard=sca_writer.Recovery(self.path,trusted)
+        def change():
+            self.replace_same(self.path)
+            return self.grant
+        with self.assertRaises(sca_writer.CheckpointChanged):
+            guard.confirm(change,self.projection)
+        guard=sca_writer.Recovery(self.path,trusted)
+        witness=sca_writer.checkpoint(self.path)
+        old=self.root/'saved'
+        witness.parent.rename(old)
+        witness.parent.mkdir(mode=0o700)
+        (old/witness.name).rename(witness)
+        with self.assertRaises(sca_writer.CheckpointChanged):
+            guard.confirm(lambda:self.grant,self.projection)
 
     def test_repeated_signer_cannot_replace_committed_pair(self):
         trusted,_=self.publish()

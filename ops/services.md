@@ -2,6 +2,23 @@
 
 These are short-lived local service tests with two invented tenants. The native suite uses the actual upstream binaries and libraries. None of the commands require customer addresses, accounts, mounts, cluster access or API keys. The loaded test issuer, development servers and plaintext internal listeners are unsuitable for shared machines.
 
+## Recovery and ingestion checks
+
+After the interrupted signer publishes its pair, the Wazuh Indexer drill takes
+a local snapshot of the receipt, checkpoint and six certificate file revisions
+and their private parent directories. The supervisor compares these identities
+before and after each of four fresh verifier runs and the closing read. A
+byte-identical replacement invalidates the run. The five completed checks count
+separately from signature, scope and revision checks. These samples cover this
+supervisor's lifetime only. Independent custody and manager or agent operation
+remain unverified.
+
+Within one tenant write transaction, ingestion now reads the last audit tag once
+for the event group. Each accepted event still has its own timestamp, ordered
+witness and chained tag. A short insert aborts the transaction before recording
+source health. The source and request receipts still use fresh head reads. The
+restart verifier continues to check individual rows.
+
 ## Rechecking extracted inputs during local restarts
 
 Use the existing pinned provisioners in new private directories. The cluster and provider
