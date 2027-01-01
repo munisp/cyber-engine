@@ -419,14 +419,42 @@ def interrupted_scope(lab,previous,api,actor,report):
                 peer='disabled',ledger_unchanged=True,restored_grant=403,restored_report=404)
 
 
-def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end,*,trail=None):
+@contextmanager
+def grant_channel(lab):
+    """Only scoped grant reads, with no provider pool, redirects or transport retries."""
+    origin = httpx.URL(lab.api)
+    require(origin.scheme == 'https' and origin.host == '127.0.0.1' and origin.port
+            and str(origin) == f'https://127.0.0.1:{origin.port}', 'expected disposable API')
+    target = origin.join('/v1/harbor/assessment-grant')
+    streams = set()
+
+    def restrict(request):
+        require(request.method == 'GET' and request.url == target, 'unexpected grant request')
+
+    def observed(response):
+        stream = response.extensions.get('network_stream')
+        require(stream is not None and stream not in streams
+                and stream.get_extra_info('ssl_object') is not None
+                and stream.get_extra_info('server_addr') == ('127.0.0.1', origin.port),
+                'missing or reused grant connection')
+        streams.add(stream)
+
+    limits = httpx.Limits(max_connections=1, max_keepalive_connections=0)
+    transport = httpx.HTTPTransport(verify=ssl.create_default_context(cafile=str(lab.ca)),
+                                    limits=limits, retries=0, trust_env=False)
+    with httpx.Client(transport=transport, trust_env=False, timeout=10, follow_redirects=False,
+                      event_hooks={'request':[restrict], 'response':[observed]}) as client:
+        yield client, lambda: len(streams)
+
+
+def observe_bound(lab,home,service,token,enrollment,control,asset,collector_end,*,grants,trail=None):
     """Require a new scoped HTTPS grant before and after provider work and at each read fence."""
     expected = dict(enrollment=enrollment,bindings=[[control,asset]],expires=collector_end)
     tags = []
 
     def authorized():
         nonce = secrets.token_hex(32)
-        response = lab.client.get(lab.api+'/v1/harbor/assessment-grant',
+        response = grants.get(lab.api+'/v1/harbor/assessment-grant',
                                   headers={'Authorization':'Bearer '+token,rb.REQUEST:nonce})
         data,tag = response_data(response,'harbor')
         confirm(response,'harbor','assessment-grant',nonce,None,data,tag)
@@ -530,8 +558,11 @@ def exercise(lab,home,service,control,asset,expected):
         gap,=api('analyst','assessment-status')['results']
         require(gap['reason']=='missing' and gap['result']=='unknown','missing initial gap')
     trail=[]
-    (raw,facts),grant_checks = observe_bound(lab,home,service,tokens[actor],enrollment,
-                                             control,asset,collector_end,trail=trail)
+    with grant_channel(lab) as (grants, count):
+        (raw,facts),grant_checks = observe_bound(lab,home,service,tokens[actor],enrollment,
+                                                 control,asset,collector_end,grants=grants,trail=trail)
+        connections = count()
+        require(connections == grant_checks, 'grant connection count')
     stamp = now()
     report = project(control,asset,raw,stamp,enrollment)
     token = lab.root/'source.token'
@@ -967,7 +998,7 @@ def exercise(lab,home,service,control,asset,expected):
     replay['snapshot'] = replay_image(lab, binding, bundle, bundle_pin, cadence, grant_checks, expected)
     cadence['offline_replay'] = replay
     return dict(provider=facts,cadence=cadence | dict(guard=guard),drained_recovery=dict(after_withdrawal=True,rejected=rejected_proofs),
-                bound_grants=grant_checks,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
+                bound_grants=grant_checks,grant_tls_connections=connections,grant_rejections=blocked,chain=chain,quarantine=recovery,scope_fault=scope_fault,case_fault=case_fault,scheduled=True,
                 control=control,result=report['result'],review_cases=len(cases),
                 enrollment_check=dict(signed_replay='duplicate',prior_rejected=denied,
                                       new_rows=new_rows,revoked_before_read=True),

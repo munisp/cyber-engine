@@ -56,6 +56,75 @@ class CollectorReview(unittest.TestCase):
         proof = ('harbor', self.auditor.public_key(), path, pin)
         return proof, self.packet['body']['entries'], self.tags
 
+    def test_restart_rebuilds_each_batch_independently_of_row_order(self):
+        from scripts.stream import verified_prefix
+        with txn(self.cfg, 'harbor') as db:
+            db.execute('UPDATE event SET rowid=-rowid')
+        point, rebuilt = verified_prefix(self.cfg, 'harbor', *self.restart_inputs())
+        self.assertEqual(rebuilt, dict(batches=2, events=3))
+        self.assertEqual(point['tag'], self.tags[-1])
+        self.assertEqual(self.retained()['retention']['reverified_batches'], rebuilt['batches'])
+
+    def test_restart_rejects_redistributed_counts_even_with_correct_tags(self):
+        from scripts.stream import match_prefix
+        proof, entries, tags = self.restart_inputs()
+        for left, right in ((1,2), (2.0,1), (2,True), (3,0), (0,3)):
+            with self.subTest(counts=(left,right)), self.assertRaises(RuntimeError):
+                match_prefix(self.cfg,'harbor',proof,[(left,entries[0][1]),(right,entries[1][1])],tags)
+
+    def test_restart_cannot_rebuild_a_retired_batch_from_its_digest(self):
+        from scripts.stream import match_prefix
+        with patch('cyberengine.api.retention_cutoff', return_value=base.now()+1):
+            self.assertEqual(self.request('custodian','expire',dict(enabled=True))['pruned'], 3)
+        later = dict(events=[base.ev('inventory','post-expiry')])
+        self.batches.append(later)
+        self.tags.append(self.submit(later['events'])[1])
+        self.packet = self.sign(self.batches)
+        self.receipt = seal(self.cfg,'harbor',self.auditor)
+        self.assertEqual(self.retained()['retention']['fully_retired_batches'],2)
+        with self.assertRaisesRegex(RuntimeError, 'prefix could not be verified'):
+            match_prefix(self.cfg, 'harbor', *self.restart_inputs())
+
+    def test_restart_requires_current_collector_assignment(self):
+        from scripts.stream import match_prefix
+        actor = self.cfg['tenants']['harbor']['access']['harbor-inventory']
+        for changes in [dict(source='identity'),dict(role='analyst')]:
+            with patch.dict(actor, changes), self.assertRaisesRegex(RuntimeError,'inactive inventory'):
+                match_prefix(self.cfg, 'harbor', *self.restart_inputs())
+
+    def test_inventory_replay_requires_a_read_only_snapshot(self):
+        from cyberengine.store import verify_inventory_cut
+        _, entries, tags = self.restart_inputs()
+        with txn(self.cfg,'harbor') as db, self.assertRaisesRegex(ValueError,'read-only'):
+            verify_inventory_cut(db,self.cfg,'harbor',self.receipt['body']['seq'],entries,tags)
+
+    def test_inventory_cut_requires_exact_order_even_for_intact_events(self):
+        from cyberengine.store import _InventoryCut
+        _, entries, tags = self.restart_inputs()
+        with txn(self.cfg, 'harbor', False) as db:
+            audit = [tuple(r) for r in db.execute('SELECT seq,actor,verb,ref,tag FROM audit ORDER BY seq')]
+        refs = [r[3] for r in audit if r[2]=='ingest']
+        bodies = [canonical(e.model_dump()) for batch in self.batches for e in Batch.model_validate(batch).events]
+        for order in ((1,0,2),(0,2,1),(2,1,0)):
+            cut = _InventoryCut('harbor',self.receipt['body']['seq'],entries,tags)
+            for row in audit:
+                cut.observe(*row)
+            for ref,index in zip(refs,order,strict=True):
+                cut.retain(ref,'inventory',bodies[index])
+            with self.assertRaisesRegex(ValueError,'payload mismatch'):
+                cut.finish()
+
+    def test_inventory_cut_rejects_wrong_source_or_repeated_witness(self):
+        from cyberengine.store import _InventoryCut
+        _, entries, tags = self.restart_inputs()
+        cut = _InventoryCut('harbor',self.receipt['body']['seq'],entries,tags)
+        first = (1,'harbor-inventory','ingest','sample','tag')
+        cut.observe(*first)
+        with self.assertRaisesRegex(ValueError,'unexpected inventory source'):
+            cut.retain('sample','network','{}')
+        with self.assertRaisesRegex(ValueError,'unexpected inventory witness'):
+            cut.observe(*first)
+
     def test_first_live_audit_read_matches_exact_sender_cut(self):
         from scripts.stream import match_prefix, match_live_tail
         point = match_prefix(self.cfg, 'harbor', *self.restart_inputs())

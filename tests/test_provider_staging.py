@@ -742,7 +742,7 @@ class ProviderScope(unittest.TestCase):
         from scripts.providers import observe_bound
         options = dict(token=self.token,enrollment=self.plan,control=self.pair[0],
                        asset=self.pair[1],collector_end=self.end)
-        return observe_bound(self.lab,None,self,**(options|changes))
+        return observe_bound(self.lab,None,self,grants=self.client,**(options|changes))
 
     def test_scoped_checks_bracket_producer_and_each_read(self):
         trail=[]
@@ -780,6 +780,64 @@ class ProviderScope(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.collect(trail=trail)
         self.assertEqual(trail,[])
+
+    def test_lost_grant_response_never_retries_or_publishes_partial_trail(self):
+        import httpx
+        from unittest.mock import patch
+        get = self.client.get
+        for lost in (1,2,3):
+            calls, trail = [], []
+            def interrupt(*args,**kwargs):
+                response = get(*args,**kwargs)
+                calls.append(response.status_code)
+                if len(calls) == lost:
+                    raise httpx.RemoteProtocolError('synthetic response loss')
+                return response
+            with patch.object(self.client,'get',interrupt), self.assertRaises(httpx.RemoteProtocolError):
+                self.collect(trail=trail)
+            self.assertEqual(calls, [200]*lost)
+            self.assertEqual(trail, [])
+
+    def test_grant_channel_rejects_other_origins_before_transport(self):
+        from scripts.providers import grant_channel
+        for url in ('http://127.0.0.1:9000','https://example.invalid:9000',
+                    'https://127.0.0.1:9000/other','https://127.0.0.1'):
+            self.lab.api = url
+            with self.assertRaisesRegex(RuntimeError,'disposable API'), grant_channel(self.lab):
+                self.fail('unexpected grant channel')
+
+    def test_native_grant_channel_counts_distinct_tls_streams_and_limits_routes(self):
+        import os
+        from unittest.mock import patch
+        from scripts.lab import Lab
+        from scripts.providers import grant_channel, observe_bound
+        from cyberengine.reports import POLICIES
+        from cyberengine.stage import issue
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'SVC':folder}):
+            lab = Lab(Path(folder))
+            try:
+                from contextlib import redirect_stderr
+                from io import StringIO
+                with redirect_stderr(StringIO()):
+                    lab.engine()
+                control, asset = self.pair
+                plan = lab.client.post(lab.api+'/v1/harbor/assessment-plan',
+                    headers={'Authorization':'Bearer '+issue(lab.path,'harbor','owner')},
+                    json=dict(bindings=[dict(control=control,asset=asset)],interval_seconds=300,
+                              expires=self.end+100)).raise_for_status().json()['data']
+                token = issue(lab.path,'harbor',POLICIES[control]['source'],exp=self.end)
+                with grant_channel(lab) as (grants,count):
+                    with self.assertRaisesRegex(RuntimeError,'unexpected grant request'):
+                        grants.get(lab.api+'/v1/summit/assessment-grant')
+                    with self.assertRaisesRegex(RuntimeError,'unexpected grant request'):
+                        grants.post(lab.api+'/v1/harbor/assessment-grant')
+                    self.assertEqual(count(),0)
+                    result = observe_bound(lab,None,self,token,plan['enrollment'],control,asset,
+                                           self.end,grants=grants)
+                    self.assertEqual(result,('synthetic',3))
+                    self.assertEqual(count(),3)
+            finally:
+                lab.close()
 
     def test_skipping_every_provider_check_blocks_export(self):
         self.observe = lambda *args: 'discard'

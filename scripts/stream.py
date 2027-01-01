@@ -24,6 +24,7 @@ from cyberengine.relay import read_file
 from cyberengine.private_files import versions
 from legacy.defense import unique_keys
 from cyberengine.stage import issue
+from cyberengine.store import verify_inventory_cut
 from cyberengine.store import canonical,digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
 from scripts import metric_evidence, stream_restart, stream_archive, review_journal
@@ -146,7 +147,7 @@ def pause_senders(boxes, first):
     return {t: boxes[t].restart_boundary() for t in TENANTS}
 
 
-def match_prefix(cfg, tenant, proof, entries, tags):
+def verified_prefix(cfg, tenant, proof, entries, tags):
     """Join the reopened sender to the same ledger the guarded API must serve.
 
     The supervisor retained the checkpoint digest and the sender boundary.
@@ -161,15 +162,21 @@ def match_prefix(cfg, tenant, proof, entries, tags):
     require(type(seq) is int and seq > 0 and 0 < len(tags) == len(entries)
             and tags[-1] == head, 'sender did not stop at checkpoint')
     actor = tenant + '-inventory'
+    profile = cfg['tenants'][tenant]['access'].get(actor, {})
+    require(profile.get('role') == 'collector' and profile.get('source') == 'inventory'
+            and 'inventory' in cfg['tenants'][tenant]['sources'], 'inactive inventory source')
     with txn(cfg, tenant, False) as db:
         db.execute('PRAGMA query_only=ON')
-        require(verify(db, cfg, tenant) == head, 'ledger changed after shutdown')
-        rows = db.execute("SELECT seq,ref,tag FROM audit WHERE actor=? AND verb='events' ORDER BY seq",
-                          (actor,)).fetchall()
-        require(len(rows) == len(tags) and rows[-1]['seq'] == seq, 'wrong receipt count or position')
-        for row, (_, ref), tag in zip(rows, entries, tags, strict=True):
-            require(row['ref'] == ref and row['tag'] == tag, 'different inventory receipt')
-    return dict(seq=seq, actor=actor, verb='events', ref=entries[-1][1], tag=head)
+        try:
+            actual, rebuilt = verify_inventory_cut(db, cfg, tenant, seq, entries, tags)
+        except ValueError as exc:
+            raise RuntimeError('inventory prefix could not be verified') from exc
+        require(actual == head, 'ledger changed after shutdown')
+    return dict(seq=seq, actor=actor, verb='events', ref=entries[-1][1], tag=head), rebuilt
+
+
+def match_prefix(cfg, tenant, proof, entries, tags):
+    return verified_prefix(cfg, tenant, proof, entries, tags)[0]
 
 
 def match_live_tail(expected, data):
@@ -1629,8 +1636,8 @@ def exercise(lab, archive):
 
                     def reconcile(t, box):
                         tags = read_tags([box.box.folder/f'{i}.tag' for i in range(n)])
-                        tails[t] = match_prefix(config, t, proofs[t], box.box.entries[:n], tags)
-                        matches[t] = dict(receipts=len(tags), original_deliveries=origins[t],
+                        tails[t], rebuilt = verified_prefix(config, t, proofs[t], box.box.entries[:n], tags)
+                        matches[t] = dict(receipts=len(tags), original_deliveries=origins[t], rebuilt=rebuilt,
                                           events=sum(row[0] for row in box.box.entries[:n]))
 
                     launch = clock() if stale_exit else signed

@@ -407,7 +407,8 @@ def check_stream(report):
                              unverified_batches=1, witness_tip_matched=True)
     exact(stream.pop('partial_senders', None), dict(checkpoint_tenants=2, tenants=interruptions))
     def prefix(batches):
-        return {t:dict(receipts=batches, original_deliveries=batches, events=batches*50, live_tail=True) for t in ('harbor','summit')}
+        return {t:dict(receipts=batches, original_deliveries=batches, events=batches*50, live_tail=True,
+                       rebuilt=dict(batches=batches,events=batches*50)) for t in ('harbor','summit')}
 
     expected_stream=dict(crash_recovery=recovery,scope='isolated synthetic API',tenants=2,verified_ledgers=2,
                          batches=400,batch_size=50,rows_per_tenant=10000,missing_or_extra_rows=0,
@@ -608,7 +609,8 @@ def check_providers(report):
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
         exact(row.get('inputs'),native_inputs.expected_inputs(name))
-        require(set(row)=={'inputs','provider','cadence','drained_recovery','bound_grants','grant_rejections','chain','control','result','review_cases','audit_verified','scheduled',
+        exact(row.get('grant_tls_connections'), row['bound_grants'])
+        require(set(row)=={'inputs','provider','cadence','drained_recovery','bound_grants','grant_tls_connections','grant_rejections','chain','control','result','review_cases','audit_verified','scheduled',
                            'before_opt_in','cross_tenant','relay_blocked_before_read','replay_after_restart',
                            'revoked_grant','revoked_report','signed_queue','enrollment_check','quarantine','scope_fault','case_fault'})
         require(integers(row[k] for k in ('before_opt_in','cross_tenant','revoked_grant','revoked_report')))

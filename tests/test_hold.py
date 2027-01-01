@@ -325,7 +325,7 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['opencti']
-        row['bound_grants']=126
+        row['bound_grants']=row['grant_tls_connections']=126
         row['cadence']['offline_replay']['provenance']['matched_grants']=126
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
             item['grant_history']['matched_grants']=126
@@ -480,6 +480,13 @@ class PreflightTests(unittest.TestCase):
             for name in ('misp','opencti','wazuh','velero')
             for v in (True,2,30.0,None,6601)])
 
+    def test_grant_tls_counts_must_match_authenticated_results(self):
+        rows=json.loads(self.data['evidence/providers.json'])['checks']
+        self.assert_evidence_rejected('providers',[
+            (['checks',name,'grant_tls_connections'],bad)
+            for name,row in rows.items() for n in [row['bound_grants']]
+            for bad in (True,n-1,n+1,float(n),None)])
+
     def test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree(self):
         from scripts.preflight import inspect
         path='evidence/providers.json'
@@ -487,7 +494,7 @@ class PreflightTests(unittest.TestCase):
         for count in (113,173,174,175,187,188,189,200,202):
             report=json.loads(original)
             row=report['checks']['misp']
-            row['bound_grants']=count
+            row['bound_grants']=row['grant_tls_connections']=count
             row['cadence']['offline_replay']['provenance']['matched_grants']=count
             for item in [row['chain'],*row['signed_queue']['interruptions']]:
                 item['grant_history']['matched_grants']=count
@@ -593,7 +600,7 @@ class PreflightTests(unittest.TestCase):
         report=json.loads(self.data[path])
         row=report['checks']['velero']
         short=245+2*(row['provider']['audit']['http_receipts']+16)+1+2+14+4
-        row['bound_grants']=short
+        row['bound_grants']=row['grant_tls_connections']=short
         row['cadence']['offline_replay']['provenance']['matched_grants']=short
         for item in [row['chain'],*row['signed_queue']['interruptions']]:
             item['grant_history']['matched_grants']=short
@@ -1896,7 +1903,11 @@ class PreflightTests(unittest.TestCase):
             changes.append((path, {}))
             for t in ('harbor','summit'):
                 row = path+[t]
-                changes.extend([(row+['receipts'], (133,66)[i]),
+                changes.extend([(row+['rebuilt'],None),
+                                (row+['rebuilt','batches'],(133,66)[i]),
+                                (row+['rebuilt','events'],(3300.0,6650.0)[i]),
+                                (row+['rebuilt','events'],(3299,6651)[i]),
+                                (row+['receipts'], (133,66)[i]),
                                 (row+['original_deliveries'], (133,66)[i]),
                                 (row+['original_deliveries'], (66.0,133.0)[i]),
                                 (row+['events'], (3300.0,6650.0)[i]),

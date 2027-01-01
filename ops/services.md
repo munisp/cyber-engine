@@ -19,6 +19,21 @@ witness and chained tag. A short insert aborts the transaction before recording
 source health. The source and request receipts still use fresh head reads. The
 restart verifier continues to check individual rows.
 
+## Provider grant connections
+
+The four native observers use a separate HTTPS client for the local assessment
+grant. Each read opens a new connection to the disposable API with its own
+request nonce. A request hook limits the client to the exact synthetic grant
+route. A response hook checks the loopback peer and TLS stream identity.
+Preflight requires the distinct stream count to match the number of confirmed
+grant responses for each adapter. Multiple connections do not establish
+independent identities.
+
+A disconnected or otherwise uncertain grant read stops the exercise. Never
+repeat it within the run or publish a partial grant history. Discard the
+disposable state and start a new exercise. This costs additional TLS setup
+time and does not extend the plan or collector deadline.
+
 ## Rechecking extracted inputs during local restarts
 
 Use the existing pinned provisioners in new private directories. The cluster and provider
@@ -816,6 +831,24 @@ replay still checks the complete saved envelope, signed manifest reference
 and capture signature.
 
 After verified shutdown the supervisor compares the private configuration with the expected stopped state. Two workers use this frozen copy to replay local files after both checkpoints have been signed. On renewal, replay may overlap the deliberate reviewer refusal. The workers share a lock for local file replay and ledger comparison. Each releases the lock while waiting for the supervisor to confirm the same configuration again after the reviewer trial. Before ledger access each worker compares the file identities and signed position with the retained boundary again. A mismatch blocks resumption for both tenants. Capture and normal delivery still run concurrently.
+
+Before releasing either inventory sender, the supervisor reconstructs every
+acknowledged batch for each tenant in the same read-only snapshot as the ledger
+replay. Each authenticated inventory ingestion reference has one position in
+the collector's sequence. The corresponding receipt must have the exact
+manifest count, digest and saved response tag. The last receipt must end at
+the signed checkpoint. The verifier locates the canonical event bodies by their
+authenticated references, then rebuilds the request and zero-drop result in
+ingestion order. Moving rows in storage does not change that order.
+
+The private working set includes one prefix of retained bodies per replay.
+No body or identifier enters the timing report. The two planned pauses check
+66 batches and then 133 batches per tenant. The second check includes the first
+66 again. The scorecard reports each separately. The counts in
+`matched_prefix.rebuilt` measure reconstructed payloads, not new deliveries.
+If even one required body has been retired, keep both senders stopped and
+use offline retention review. A verified retirement can explain a missing
+body but cannot reconstruct it or authorize a retry.
 
 The sender timings record when each worker joins the queue (`queued_us`), begins file replay (`first_us`), finishes replay (`replayed_us`), obtains review clearance (`permitted_us`), begins ledger comparison (`joining_us`) and finishes (`last_us`). The two waits for the shared lock include scheduling delay. Their sum (`turn_wait_us`) excludes time waiting for review. Release review recomputes the sum and checks that none of the four working intervals intersect.
 

@@ -483,6 +483,18 @@ The notification alone cannot release a sender. Both rows are included in the st
             html_out += f"<td>{(right-left)/1000:.2f}</td>"
         html_out += "</tr>"
     html_out += "</tbody></table>"
+    html_out += """<h3>Inventory verified before resuming delivery</h3>
+<p>Each restart checks the full history up to that pause. The second row includes the first.
+These are repeated checks of existing deliveries.</p>
+<table><thead><tr><th>After batch</th><th>Harbor batches</th><th>Harbor events</th>
+<th>Summit batches</th><th>Summit events</th></tr></thead><tbody>"""
+    for batch, restart in zip((66,133), stream['guarded_restarts'], strict=True):
+        html_out += f"<tr><td>{batch}</td>"
+        for tenant in ('harbor','summit'):
+            counts = restart['matched_prefix'][tenant]['rebuilt']
+            html_out += f"<td>{counts['batches']}</td><td>{counts['events']:,}</td>"
+        html_out += "</tr>"
+    html_out += "</tbody></table>"
     html_out += """<h3>Live checks before delivery resumes</h3>
 <p>HTTPS checks ran one tenant at a time. One ledger replay could overlap the other tenant’s HTTPS checks. Overlap is included in both durations. The supervisor rechecked both stores and sealed receipts on every review pass. It matched each audit response and both metrics responses to consecutive ledger entries after the checkpoint. A rejected mixed batch between the metrics reads added no receipt. For each tenant, the supervisor also verified the signed batches due but unsent through the final decision. A new slot during review required checking both queues again. These checks did not issue delivery receipts. Times below are part of validation.</p>
 <table><thead><tr><th>After batch</th><th>First tenant</th><th>Harbor HTTPS (ms)</th><th>Summit HTTPS (ms)</th><th>Harbor replay (ms)</th><th>Summit replay (ms)</th><th>Final review (ms)</th><th>Verified reads</th><th>Extra queue checks</th><th>Unsent batches checked per tenant</th></tr></thead><tbody>"""

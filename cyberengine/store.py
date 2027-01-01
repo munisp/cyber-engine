@@ -446,8 +446,83 @@ def _event_shape(body, uid, at, asset, principal):
             return (at, asset, principal), left + '"uid":"', '"' + right
 
 
+class _InventoryCut:
+    """Bind a stopped sender to complete retained batches in one read snapshot."""
+
+    def __init__(self, tenant, seq, entries, tags):
+        self.actor = tenant + '-inventory'
+        self.seq = seq
+        self.entries = tuple((size, ref) for size, ref in entries)
+        self.tags = tuple(tags)
+        if (type(seq) is not int or seq <= 0 or not 0 < len(self.entries) <= 1000
+                or len(self.tags) != len(self.entries)
+                or any(type(size) is not int or not 1 <= size <= 200 or type(ref) is not str
+                       for size, ref in self.entries)
+                or len({ref for _, ref in self.entries}) != len(self.entries)):
+            raise ValueError('invalid inventory prefix')
+        self.positions = {}
+        self.bodies = []
+        self.batch = self.pending = 0
+
+    def observe(self, number, actor, verb, ref, tag):
+        if actor != self.actor or verb not in ('ingest', 'events'):
+            return
+        if self.batch >= len(self.entries):
+            raise ValueError('extra inventory history')
+        size, expected = self.entries[self.batch]
+        if verb == 'ingest':
+            if self.pending >= size or ref in self.positions:
+                raise ValueError('unexpected inventory witness')
+            self.positions[ref] = len(self.bodies)
+            self.bodies.append(None)
+            self.pending += 1
+            return
+        if (self.pending != size or ref != expected or tag != self.tags[self.batch]
+                or (self.batch == len(self.entries)-1 and number != self.seq)):
+            raise ValueError('inventory receipt mismatch')
+        self.batch += 1
+        self.pending = 0
+
+    def retain(self, witness, source, body):
+        # Only canonical bytes already checked against the authenticated
+        # witness reach this point. SQLite storage order has no significance.
+        if witness in self.positions:
+            if source != 'inventory':
+                raise ValueError('unexpected inventory source')
+            self.bodies[self.positions.pop(witness)] = body
+
+    def finish(self):
+        if self.positions or self.pending or self.batch != len(self.entries):
+            raise ValueError('incomplete retained inventory')
+        offset = 0
+        for size, expected in self.entries:
+            # Canonical [{}, Batch, result] with sorted keys and zero drops.
+            group = ','.join(self.bodies[offset:offset+size])
+            encoded = ('[{},{"dropped":0,"events":[' + group + ']},{"accepted":'
+                       + str(size) + ',"dropped":0}]')
+            if digest_canonical(encoded) != expected:
+                raise ValueError('inventory payload mismatch')
+            offset += size
+        return dict(batches=self.batch, events=offset)
+
+
+def verify_inventory_cut(db, cfg, tenant, seq, entries, tags):
+    """Stricter replay for a paused collector. Retired payloads require offline review."""
+    if not db.in_transaction or not db.execute('PRAGMA query_only').fetchone()[0]:
+        raise ValueError('read-only inventory replay required')
+    cut = _InventoryCut(tenant, seq, entries, tags)
+    head = _replay(db, cfg, tenant, inventory=cut)
+    if head != cut.tags[-1]:
+        raise ValueError('inventory sender is not at ledger head')
+    return head, cut.finish()
+
+
 def verify(db, cfg, t, *, workflow_only=False, restart_prefixes=None):
     """Only a complete replay in a pinned read transaction may prepare a restart."""
+    return _replay(db, cfg, t, workflow_only=workflow_only, restart_prefixes=restart_prefixes)
+
+
+def _replay(db, cfg, t, *, workflow_only=False, restart_prefixes=None, inventory=None):
     if restart_prefixes is not None and (
             workflow_only or not db.in_transaction or not db.execute('PRAGMA query_only').fetchone()[0]):
         raise ValueError('read-only restart replay required')
@@ -478,6 +553,8 @@ def verify(db, cfg, t, *, workflow_only=False, restart_prefixes=None):
     for i, values in enumerate(ledger, 1):
         tag = replay.check(values, i, prev)
         actor,verb,ref = values[2:5]
+        if inventory is not None:
+            inventory.observe(i, actor, verb, ref, tag)
         if retired and (verb not in ('retire_event','expire') or actor!=retiring_actor):
             raise ValueError('unfinished retention batch')
         if verb == 'ingest':
@@ -644,6 +721,8 @@ def verify(db, cfg, t, *, workflow_only=False, restart_prefixes=None):
         if witness not in signed_events:
             raise ValueError('event integrity')
         signed_events.remove(witness)
+        if inventory is not None:
+            inventory.retain(witness, source, body)
     if signed_events:
         raise ValueError('missing unretired event')
     if db.execute('SELECT 1 FROM incident i, json_each(i.ids) j WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.uid=j.value)').fetchone():
