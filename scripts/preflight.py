@@ -804,6 +804,14 @@ def check_custody(report):
     # vary, but the restart must split those fifteen between both states.
     require(type(report) is dict and type(report.get('tenants')) is dict
             and set(report['tenants']) == set(expected['tenants']))
+    window=report.get('contention')
+    require(type(window) is dict)
+    submitted,confirmed=(window.get(k) for k in ('submitted_after_due_ms','confirmed_after_due_ms'))
+    require(integers([submitted,confirmed]) and 1000<=submitted<confirmed<5000 and
+            confirmed//1000>=submitted//1000+2)
+    expected['contention']=dict(blocked='harbor',peer='summit',submitted_after_due_ms=submitted,
+        confirmed_after_due_ms=confirmed,peer_result='unknown',recovered_result='fail',
+        matched_reports=2,withdrawals=2,shutdown='lifespan_complete')
     for name, row in expected['tenants'].items():
         measured = report['tenants'][name]
         require(type(measured) is dict and type(measured.get('assessments')) is dict)

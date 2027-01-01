@@ -73,6 +73,7 @@ test_offline_replay_distinguishes_stale_repeat_and_skipped_gap (tests.test_asses
 test_offline_replay_does_not_consume_during_maintenance (tests.test_assessment.ScanSuite.test_offline_replay_does_not_consume_during_maintenance) ... ok
 test_offline_replay_pins_binding_and_preserves_revoked_backlog (tests.test_assessment.ScanSuite.test_offline_replay_pins_binding_and_preserves_revoked_backlog) ... ok
 test_offline_replay_requires_original_policy_and_report_control (tests.test_assessment.ScanSuite.test_offline_replay_requires_original_policy_and_report_control) ... ok
+test_offline_store_retry_honors_withdrawal_and_peer_continues (tests.test_assessment.ScanSuite.test_offline_store_retry_honors_withdrawal_and_peer_continues) ... ok
 test_overdue_generation_cannot_clear_verified_case_by_requesting_a_run (tests.test_assessment.ScanSuite.test_overdue_generation_cannot_clear_verified_case_by_requesting_a_run) ... ok
 test_owner_close_rolls_back_when_review_becomes_overdue_during_audit (tests.test_assessment.ScanSuite.test_owner_close_rolls_back_when_review_becomes_overdue_during_audit) ... ok
 test_pass_at_exact_freshness_limit_and_stale_next_tick (tests.test_assessment.ScanSuite.test_pass_at_exact_freshness_limit_and_stale_next_tick) ... ok
@@ -86,6 +87,7 @@ test_passive_staleness_replaces_missing_evidence_once (tests.test_assessment.Sca
 test_pause_resume_revoke_expiry (tests.test_assessment.ScanSuite.test_pause_resume_revoke_expiry) ... ok
 test_paused_queue_tracks_only_unconsumed_source_verdicts (tests.test_assessment.ScanSuite.test_paused_queue_tracks_only_unconsumed_source_verdicts) ... ok
 test_paused_review_preserves_outstanding_gaps_for_each_binding (tests.test_assessment.ScanSuite.test_paused_review_preserves_outstanding_gaps_for_each_binding) ... ok
+test_peer_progress_and_shutdown_drains_writer (tests.test_assessment.ScanSuite.test_peer_progress_and_shutdown_drains_writer) ... ok
 test_pending_controls_are_bound_to_asset_and_active_plan (tests.test_assessment.ScanSuite.test_pending_controls_are_bound_to_asset_and_active_plan) ... ok
 test_plan_change_disables_collection (tests.test_assessment.ScanSuite.test_plan_change_disables_collection) ... ok
 test_profiles_and_metrics (tests.test_assessment.ScanSuite.test_profiles_and_metrics) ... ok
@@ -120,6 +122,7 @@ test_source_freshness (tests.test_assessment.ScanSuite.test_source_freshness) ..
 test_stale_and_missing_are_unknown (tests.test_assessment.ScanSuite.test_stale_and_missing_are_unknown) ... ok
 test_stale_failure_does_not_consume_newer_adverse_reports (tests.test_assessment.ScanSuite.test_stale_failure_does_not_consume_newer_adverse_reports) ... ok
 test_stale_source_pass_remains_an_open_gap_after_restore_review (tests.test_assessment.ScanSuite.test_stale_source_pass_remains_an_open_gap_after_restore_review) ... ok
+test_stopped_scheduler_never_polls (tests.test_assessment.ScanSuite.test_stopped_scheduler_never_polls) ... ok
 test_tenant_binding (tests.test_assessment.ScanSuite.test_tenant_binding) ... ok
 test_tied_events_use_all_witnesses_in_stable_order (tests.test_assessment.ScanSuite.test_tied_events_use_all_witnesses_in_stable_order) ... ok
 test_transaction_recovery (tests.test_assessment.ScanSuite.test_transaction_recovery) ... ok
@@ -128,6 +131,7 @@ test_unchanged_signal_keeps_review_across_restart (tests.test_assessment.ScanSui
 test_unknown_before_pass_survives_maintenance_and_restart (tests.test_assessment.ScanSuite.test_unknown_before_pass_survives_maintenance_and_restart) ... ok
 test_unknown_report_replaces_missing_proof_without_granting_a_pass (tests.test_assessment.ScanSuite.test_unknown_report_replaces_missing_proof_without_granting_a_pass) ... ok
 test_verification_rejects_unbound_query_fields (tests.test_assessment.ScanSuite.test_verification_rejects_unbound_query_fields) ... ok
+test_waiting_writer_rechecks_owner_before_assessment (tests.test_assessment.ScanSuite.test_waiting_writer_rechecks_owner_before_assessment) ... ok
 test_ack_requires_current_evidence_and_reopen_requires_fresh_review (tests.test_case_integrity.AssessmentCaseIntegrity.test_ack_requires_current_evidence_and_reopen_requires_fresh_review) ... ok
 test_binding_case_and_review_edits_fail_closed (tests.test_case_integrity.AssessmentCaseIntegrity.test_binding_case_and_review_edits_fail_closed) ... ok
 test_damaged_case_blocks_renewal_writes_and_snapshot_only_for_its_tenant (tests.test_case_integrity.AssessmentCaseIntegrity.test_damaged_case_blocks_renewal_writes_and_snapshot_only_for_its_tenant) ... ok
@@ -548,6 +552,7 @@ test_conflicting_provider_keys_are_rejected (tests.test_hold.PreflightTests.test
 test_console_grant_history_requires_interruption_and_recovery (tests.test_hold.PreflightTests.test_console_grant_history_requires_interruption_and_recovery) ... ok
 test_custody_overclaims_do_not_release (tests.test_hold.PreflightTests.test_custody_overclaims_do_not_release) ... ok
 test_custody_queue_must_match_source_order_even_if_total_is_unchanged (tests.test_hold.PreflightTests.test_custody_queue_must_match_source_order_even_if_total_is_unchanged) ... ok
+test_custody_requires_progress_before_lock_timeout_and_bound_verdicts (tests.test_hold.PreflightTests.test_custody_requires_progress_before_lock_timeout_and_bound_verdicts) ... ok
 test_custody_restart_requires_two_paused_histories_and_refusals (tests.test_hold.PreflightTests.test_custody_restart_requires_two_paused_histories_and_refusals) ... ok
 test_deadlines_include_checkpoint_time_and_unresolved_backlog (tests.test_hold.PreflightTests.test_deadlines_include_checkpoint_time_and_unresolved_backlog) ... ok
 test_delivery_phases_reject_incomplete_or_shifted_evidence (tests.test_hold.PreflightTests.test_delivery_phases_reject_incomplete_or_shifted_evidence) ... ok
@@ -1260,6 +1265,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1260 tests in 316.440s
+Ran 1265 tests in 247.186s
 
 OK

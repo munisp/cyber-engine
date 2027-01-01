@@ -840,6 +840,15 @@ class PreflightTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         inspect(self.data)
 
+    def test_custody_requires_progress_before_lock_timeout_and_bound_verdicts(self):
+        self.assert_evidence_rejected('custody', [(['contention'],None)]+[
+            (['contention',key],bad) for key,bad in [
+                ('submitted_after_due_ms',999),('submitted_after_due_ms',4900),
+                ('confirmed_after_due_ms',2999),('confirmed_after_due_ms',5000),
+                ('confirmed_after_due_ms',3500.0),('blocked','summit'),('peer','harbor'),
+                ('peer_result','pass'),('recovered_result','unknown'),('matched_reports',True),
+                ('withdrawals',1),('shutdown','forced')]])
+
     def test_resealed_custody_cannot_count_superseded_or_stale_evidence_as_fresh(self):
         for tenant in ('harbor','summit'):
             prefix=['tenants',tenant,'quality']

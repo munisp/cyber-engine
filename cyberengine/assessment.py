@@ -339,27 +339,34 @@ def cycle(cfg, t, clock=now):
               and at <= finished < boundary and not invalid(plan, active_scope, finished), 409)
         return results
 
-async def scheduler(cfg, status, stop):
-    """Back off on a failed tenant independently. No provider or remote network access."""
-    failures = Counter()
-    retries = {}
+async def _poll_tenant(cfg, tenant, status, stop):
+    """One outstanding cycle at most, including while waiting for a writer."""
+    delay = 1
     while not stop.is_set():
-        for t in cfg['tenants']:
-            if stop.is_set() or retries.get(t,0)>now():
-                continue
-            try:
-                await asyncio.to_thread(cycle, cfg, t)
-                failures[t] = 0
-                status[t] = {'checked':now(), 'retry_after':None}
-            except Exception:
-                failures[t]+=1
-                retries[t]=now()+min(60,2**min(failures[t],6))
-                status[t]={'checked':now(),'retry_after':retries[t]}
-                LOG.warning('Local assessment deferred. Check the scoped scheduler health.')
         try:
-            await asyncio.wait_for(stop.wait(),timeout=1)
-        except asyncio.TimeoutError:
+            await asyncio.to_thread(cycle, cfg, tenant)
+        except Exception:
+            delay = min(60, 2 * delay)
+            stamp = now()
+            status[tenant] = {'checked':stamp, 'retry_after':stamp + delay}
+            LOG.warning('Local assessment deferred. Check the scoped scheduler health.')
+        else:
+            delay = 1
+            status[tenant] = {'checked':now(), 'retry_after':None}
+        # The retry timer uses the event loop's monotonic clock. The
+        # published wall-clock deadline is informational only.
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=delay)
+        except TimeoutError:
             pass
+
+
+async def scheduler(cfg, status, stop):
+    """Poll configured tenants independently and drain all cycles on normal stop."""
+    async with asyncio.TaskGroup() as workers:
+        for tenant in tuple(cfg['tenants']):
+            workers.create_task(_poll_tenant(cfg, tenant, status, stop))
+
 
 def report_backlog(db, plan, results):
     """Read only the active enrollment. A sequence of passes needs one evaluation."""

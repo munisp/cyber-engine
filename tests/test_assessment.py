@@ -1,4 +1,5 @@
 """Assessment contract and scheduling acceptance tests with disposable synthetic tenants."""
+import asyncio
 import concurrent.futures
 import json
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import patch
 
 from scripts.assessment_review import review,replay
 from cyberengine.api import create
-from cyberengine.assessment import cycle
+from cyberengine.assessment import cycle, scheduler
 from cyberengine.reports import POLICIES, project
 from cyberengine.store import digest, now, txn, verify
 from tests import test_service as base
@@ -505,6 +506,101 @@ class ScanSuite(unittest.TestCase):
         self.emit(base.ev('flow_ok','two',asset='app',peer='db'))
         self.assertEqual(self.run_due(a)[0]['result'],'pass')
         self.assertEqual(cycle(self.cfg,'harbor',lambda:now()+610)[0]['result'],'unknown')
+
+    def due_pair(self):
+        plan=self.enroll()
+        self.report(plan)
+        self.act(plan,'run')
+        peer=self.enroll(tenant='summit')
+        self.report(peer,'unknown',t='summit')
+        self.request('owner','assessment-command',dict(enrollment=peer,command='run'),t='summit')
+        return plan
+
+    async def wait_until(self,condition):
+        async with asyncio.timeout(3):
+            while not condition():
+                await asyncio.sleep(.01)
+
+    def contended_stop(self,expire=False):
+        self.due_pair()
+
+        async def exercise():
+            stop=asyncio.Event()
+            status={}
+            with txn(self.cfg,'harbor') as db:
+                task=asyncio.create_task(scheduler(self.cfg,status,stop))
+                try:
+                    await self.wait_until(lambda:'summit' in status)
+                    self.assertIsNone(status['summit']['retry_after'])
+                    self.assertEqual(self.status('summit')['generation'],1)
+                    self.assertNotIn('harbor',status)
+                    self.assertEqual(db.execute('SELECT generation FROM plan').fetchone()[0],0)
+                    if expire:
+                        self.scope['access']['harbor-owner']['until']=now()-1
+                finally:
+                    stop.set()
+                await asyncio.sleep(.05)
+                self.assertFalse(task.done())
+            await asyncio.wait_for(task,3)
+            self.assertIsNone(status['harbor']['retry_after'])
+        asyncio.run(exercise())
+        self.assertEqual(len(self.cases('summit')),1)
+        self.assertEqual(self.status('summit')['generation'],1)
+
+    def test_peer_progress_and_shutdown_drains_writer(self):
+        self.contended_stop()
+        self.assertEqual(self.status()['generation'],1)
+        self.assertEqual(len(self.cases()),1)
+
+    def test_waiting_writer_rechecks_owner_before_assessment(self):
+        self.contended_stop(expire=True)
+        self.assertEqual(self.status()['state'],'authorization_lost')
+        self.assertEqual(self.cases(),[])
+        with txn(self.cfg,'harbor',False) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM assessment').fetchone())
+
+    def test_offline_store_retry_honors_withdrawal_and_peer_continues(self):
+        plan=self.due_pair()
+
+        async def exercise():
+            stop=asyncio.Event()
+            status={}
+            folder=self.cfg['_root']/'harbor'
+            offline=folder.rename(folder.with_name('offline'))
+            task=asyncio.create_task(scheduler(self.cfg,status,stop))
+            try:
+                try:
+                    await self.wait_until(lambda:len(status)==2)
+                    failed=status['harbor']
+                    self.assertEqual(failed['retry_after']-failed['checked'],2)
+                    self.assertIsNone(status['summit']['retry_after'])
+                    self.assertEqual(self.status('summit')['generation'],1)
+                    peer=status['summit']
+                finally:
+                    offline.rename(folder)
+                self.act(plan,'revoke')
+                await self.wait_until(lambda:status['harbor'] is not failed)
+                self.assertIsNone(status['harbor']['retry_after'])
+                self.assertIsNot(status['summit'],peer)
+            finally:
+                stop.set()
+                await asyncio.wait_for(task,1)
+        with self.assertLogs('cyberengine.assessment',level='WARNING') as warnings:
+            asyncio.run(exercise())
+        self.assertEqual(len(warnings.records),1)
+        self.assertEqual(self.status()['state'],'revoked')
+        self.assertFalse(self.cases())
+        self.assertEqual(self.status('summit')['generation'],1)
+
+    def test_stopped_scheduler_never_polls(self):
+        self.due_pair()
+        stop=asyncio.Event()
+        stop.set()
+        status={}
+        asyncio.run(scheduler(self.cfg,status,stop))
+        self.assertEqual(status,{})
+        for tenant in ('harbor','summit'):
+            self.assertEqual(self.status(tenant)['generation'],0)
 
     def test_concurrent_ticks_and_restart(self):
         a=self.enroll()

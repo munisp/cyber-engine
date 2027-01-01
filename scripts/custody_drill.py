@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 import tempfile
+import time
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -563,6 +564,73 @@ def aging(lab):
     return results
 
 
+def contention(lab):
+    """Hold one real tenant writer while the peer ingests and evaluates a signed gap."""
+    lab.engine()
+    lab.client.base_url = lab.api
+    cfg = load(lab.path)
+    blocked,peer = (Source(lab,t) for t in TENANTS)
+
+    def submit(feed,value):
+        raw = canonical(dict(tenant=feed.tenant,enrollment=feed.binding[1],control='access-policy',
+                             asset='app',sequence=1,previous=GENESIS,observed_at=now(),
+                             report={'result':value})).encode()
+        feed.stage(1,raw,feed.source.sign(raw))
+        require(feed.send()==dict(state='accepted',sequence=1),'contention report refused')
+
+    def evaluated(feed,expected):
+        with txn(cfg,feed.tenant,False) as db:
+            rows = db.execute('SELECT generation,results FROM assessment').fetchall()
+            if not rows:
+                return False
+            verify(db,cfg,feed.tenant)
+            (generation,body), = rows
+            item, = json.loads(body)
+            (report,), = db.execute('SELECT body FROM report_history WHERE plan=?',(feed.binding[1],))
+            require(generation==1 and item['report_ref']==digest(json.loads(report))
+                    and item['reason']=='reported' and item['result']==expected
+                    and item['evidence'] and item['incident'],'wrong contended evaluation')
+            return True
+
+    submit(blocked,False)
+    with txn(cfg,blocked.tenant) as held:
+        due,generation = held.execute("SELECT due,generation FROM plan WHERE state='active'").fetchone()
+        require(generation==0 and now()<due,'missed lock window')
+        head = verify(held,cfg,blocked.tenant)
+        # Allow a full polling interval before the peer's report exists.
+        # The stalled writer waits up to five seconds in store.txn.
+        time.sleep(max(0,due+1.1-time.time()))
+        start = time.time_ns()
+        submit(peer,None)
+        wait(lambda:evaluated(peer,'unknown'),'peer assessment',seconds=8)
+        end = time.time_ns()
+        submitted_ms = (start-due*10**9)//10**6
+        confirmed_ms = (end-due*10**9)//10**6
+        require(1000<=submitted_ms<confirmed_ms<5000 and
+                confirmed_ms//1000>=submitted_ms//1000+2,'peer missed tenant lock window')
+        require(verify(held,cfg,blocked.tenant)==head and
+                not held.execute('SELECT 1 FROM assessment').fetchone(),'blocked history changed')
+    wait(lambda:evaluated(blocked,'fail'),'stalled tenant recovery',seconds=15)
+    for feed in (blocked,peer):
+        result = feed.call('assessment-command',dict(command='revoke',enrollment=feed.binding[1]))
+        require(result==dict(state='revoked'),'contention withdrawal failed')
+        feed.check_pause()
+    shutdown = lab.stop('engine')
+    require(evaluated(blocked,'fail') and evaluated(peer,'unknown'),'lost contended evaluation')
+    return dict(blocked=blocked.tenant,peer=peer.tenant,submitted_after_due_ms=submitted_ms,
+                confirmed_after_due_ms=confirmed_ms,peer_result='unknown',recovered_result='fail',
+                matched_reports=2,withdrawals=2,shutdown=shutdown)
+
+
+def run_contention():
+    with tempfile.TemporaryDirectory() as directory:
+        lab = Lab(Path(directory))
+        try:
+            return contention(lab)
+        finally:
+            lab.close()
+
+
 def run_aging():
     with tempfile.TemporaryDirectory() as directory:
         lab = Lab(Path(directory))
@@ -583,4 +651,5 @@ if __name__=='__main__':
         finally:
             lab.close()
     result['aging'] = run_aging()
+    result['contention'] = run_contention()
     print(json.dumps(result,indent=2,sort_keys=True))
