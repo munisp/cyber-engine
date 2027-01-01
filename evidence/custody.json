@@ -46,7 +46,7 @@
   "api_restarts": 1,
   "contention": {
     "blocked": "harbor",
-    "confirmed_after_due_ms": 3871,
+    "confirmed_after_due_ms": 4126,
     "matched_reports": 2,
     "peer": "summit",
     "peer_result": "unknown",
@@ -85,13 +85,13 @@
         "ordered_references": 31,
         "partial_restart": true,
         "paused_queue": {
-          "failures": 8,
+          "failures": 9,
           "latest_pass_pending": true,
-          "next_report": "fail",
-          "unknowns": 4
+          "next_report": "unknown",
+          "unknowns": 5
         },
-        "restart_consumed": 3,
-        "restart_pending": 12,
+        "restart_consumed": 1,
+        "restart_pending": 14,
         "unknowns": 10
       },
       "case_history": {
@@ -208,13 +208,13 @@
         "ordered_references": 31,
         "partial_restart": true,
         "paused_queue": {
-          "failures": 8,
+          "failures": 9,
           "latest_pass_pending": true,
-          "next_report": "fail",
-          "unknowns": 4
+          "next_report": "unknown",
+          "unknowns": 5
         },
-        "restart_consumed": 3,
-        "restart_pending": 12,
+        "restart_consumed": 1,
+        "restart_pending": 14,
         "unknowns": 10
       },
       "case_history": {

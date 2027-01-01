@@ -1933,6 +1933,54 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_stream(baseline | result)
 
+    def test_lost_reply_requires_separate_receipt_and_commit_evidence(self):
+        for blocked,peer in [('harbor','summit'),('summit','harbor')]:
+            prefix=['lost_replies',blocked]
+            missing=['reviews',blocked]
+            complete=['reviews',peer]
+            self.assert_evidence_rejected('stream',[(prefix+path,bad) for path,bad in [
+                (['peer'],blocked), (['closed_after_headers'],503), (['retry_blocked'],1),
+                (['peer_batches_after_loss'],4), (['revoked_denials'],1),
+                (missing+['receipt_status'],'confirmed'),(missing+['matched_receipts'],2),
+                (missing+['ledger_status'],'unknown'),(missing+['committed_events'],4),
+                (missing+['review_required'],False),(missing+['resume_authorized'],True),
+                (complete+['retention','reverified_batches'],5),(complete+['matched_receipts'],6.0),
+                (complete+['final_tip_matched'],False),(complete+['resume_authorized'],True)]])
+
+    def test_lost_reply_only_drains_current_peer_window(self):
+        from scripts.stream import LostReply, publish_window
+        for blocked,peer in [('harbor','summit'),('summit','harbor')]:
+            calls={blocked:[],peer:[]}
+            def send(t,n):
+                calls[t].append(n)
+                if t==blocked and n==4:
+                    raise LostReply(t,n)
+            # A single executor slot forces one entire sender before its peer.
+            with concurrent.futures.ThreadPoolExecutor(1) as pool, self.assertRaises(LostReply) as outcome:
+                publish_window(pool,send,3,8,lambda:100,1)
+            self.assertEqual((outcome.exception.tenant,outcome.exception.index),(blocked,4))
+            self.assertEqual(calls,{blocked:[3,4],peer:[3,4,5,6,7]})
+
+    def test_both_missing_replies_require_review(self):
+        from scripts.stream import LostReply, publish_window
+        def send(t,n):
+            raise LostReply(t,n)
+        with concurrent.futures.ThreadPoolExecutor(2) as pool, self.assertRaises(ExceptionGroup) as caught:
+            publish_window(pool,send,0,3,lambda:100,1)
+        self.assertEqual([(e.tenant,e.index) for e in caught.exception.exceptions],[('harbor',0),('summit',0)])
+
+    def test_misbound_or_unexpected_sender_failure_stops_both(self):
+        from scripts.stream import LostReply, publish_window
+        for problem in (LostReply('summit',0), LostReply('harbor',True), LostReply('harbor',1),
+                        ValueError('changed receipt'),PermissionError('withdrawn')):
+            calls=[]
+            def send(t,n):
+                calls.append((t,n))
+                raise problem
+            with concurrent.futures.ThreadPoolExecutor(1) as pool, self.assertRaises((ValueError,PermissionError)):
+                publish_window(pool,send,0,3,lambda:100,1)
+            self.assertEqual(calls,[('harbor',0)])
+
     def test_sender_saves_peer_receipts_without_waiting_for_slow_tenant(self):
         from threading import Event
         from scripts.stream import publish_window

@@ -27,7 +27,7 @@ from cyberengine.stage import issue
 from cyberengine.store import canonical,digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
 from scripts import metric_evidence, stream_restart, stream_archive, review_journal
-from scripts.event_spool import WitnessedOutbox, ReviewRequired, capture_windows
+from scripts.event_spool import CaptureStamp, WitnessedOutbox, ReviewRequired, capture_windows
 
 TENANTS = ('harbor','summit')
 SIZE = 50
@@ -60,13 +60,28 @@ def latency_summary(timings):
                 interval_ms=INTERVAL_MS, latency_windows=windows)
 
 
+class LostReply(ReviewRequired):
+    """A single witnessed attempt needs offline review. Never retry it."""
+    def __init__(self, tenant, index):
+        super().__init__('Unconfirmed inventory submission. Stop for review.')
+        self.tenant = tenant
+        self.index = index
+
+
 def deliver_capture(box, index, stamp, submit):
     """A changed file after intent leaves an unresolved send for offline review."""
     box.confirm_capture(index, stamp)
     events = box.reserve(index)
     box.confirm_capture(index, stamp)
     box.confirm_reservation(index)
-    result, tag = submit(events)
+    try:
+        result, tag = submit(events)
+    except (httpx.StreamClosed, httpx.ReadError, httpx.ReadTimeout) as exc:
+        # Only a response loss with the same signed input and intact intent
+        # is local to this sender. A file or reservation change stops both.
+        box.confirm_capture(index, stamp)
+        box.confirm_reservation(index)
+        raise LostReply(box.tenant, index) from exc
     require(result == dict(accepted=len(events), dropped=0), 'batch delivery')
     box.confirm_capture(index, stamp)
     box.record(index, tag)
@@ -88,17 +103,39 @@ def publish_window(pool, publish, first, end, clock, interval_us, ready=None):
                     return samples
                 if ready is not None:
                     ready[tenant][n].result(timeout=30)
+                if stop.is_set():
+                    return samples
                 start = clock()
-                publish(tenant, n)
+                try:
+                    publish(tenant, n)
+                except LostReply as exc:
+                    if exc.tenant != tenant or type(exc.index) is not int or exc.index != n:
+                        raise ValueError('wrong pending delivery') from exc
+                    # End this sender without cancelling an independent peer.
+                    # The supervisor still fails the entire window after drain.
+                    return exc
                 samples.append([start, clock()])
         except BaseException:
             stop.set()
             raise
         return samples
 
-    jobs = {t: pool.submit(send, t) for t in TENANTS}
-    wait(jobs.values())
-    return {t: job.result() for t, job in jobs.items()}
+    jobs = {}
+    try:
+        for t in TENANTS:
+            jobs[t] = pool.submit(send, t)
+    except BaseException:
+        stop.set()
+        raise
+    finally:
+        wait(jobs.values())
+    results = {t: job.result() for t, job in jobs.items()}
+    lost = [row for row in results.values() if isinstance(row, LostReply)]
+    if len(lost) == 1:
+        raise lost[0]
+    if lost:
+        raise ExceptionGroup('Unconfirmed inventory submissions', lost)
+    return results
 
 
 def pause_senders(boxes, first):
@@ -811,6 +848,133 @@ def stop_with_tag(api, ca, config, tenant, token, sender, witness, batches, chan
                 box.box.record(index, tag)
                 os._exit(78)
             box.record(index, tag)
+
+
+def lost_reply_drill(lab, blocked):
+    """Lose one real HTTPS body and review both stopped senders without replay."""
+    lab.engine()
+    cfg = load(lab.path)
+    peer, = (t for t in TENANTS if t != blocked)
+    batches, sources, witnesses, tokens, boxes, stamps = {}, {}, {}, {}, {}, {}
+    window = 6
+    for t in TENANTS:
+        batches[t] = [dict(events=[dict(schema_version='1.0', uid=digest([t, i, j]),
+                                       asset='app', at=now(), kind='inventory') for j in range(4)])
+                      for i in range(window)]
+        sources[t] = prepare(lab, t, batches[t])
+        witnesses[t] = Ed25519PrivateKey.generate()
+        tokens[t] = issue(lab.path, t, 'inventory')
+        box = WitnessedOutbox(*state_paths(lab.root, t, create=True), cfg, t, sources[t],
+                              witnesses[t], create=True, captures=lab.root/(t+'.captures'))
+        boxes[t] = box
+        stamps[t] = []
+        for i, batch in enumerate(batches[t]):
+            identity = box.capture(i, batch)
+            stamps[t].append(CaptureStamp(time.monotonic_ns()//1000, identity))
+
+    failed, peer_started = Event(), Event()
+    sent = {t:[] for t in TENANTS}
+    closed = []
+    def lose_body(response):
+        if len(sent[blocked]) == 2:
+            require(response.status_code == 200 and not response.is_stream_consumed,
+                    'expected unread accepted response')
+            response.close()
+            closed.append(response.status_code)
+
+    def publish(t, i):
+        if i == 1:
+            gate = failed if t == peer else peer_started
+            require(gate.wait(10), 'missing first peer receipt or interruption')
+
+        def submit(events):
+            client = interrupted if t == blocked else lab.client
+            sent[t].append(i)
+            return submit_batch(client, f'{lab.api}/v1/{t}/events', tokens[t], events)
+
+        try:
+            deliver_capture(boxes[t], i, stamps[t][i], submit)
+            if t == peer and i == 0:
+                peer_started.set()
+        except LostReply:
+            if t == blocked:
+                failed.set()
+            raise
+
+    context = ssl.create_default_context(cafile=str(lab.ca))
+    with httpx.Client(verify=context, trust_env=False, timeout=5,
+                      event_hooks={'response':[lose_body]}) as interrupted, ThreadPoolExecutor(2) as pool:
+        try:
+            origin = time.monotonic_ns()
+            publish_window(pool, publish, 0, window, lambda: (time.monotonic_ns()-origin)//1000, 20_000)
+        except LostReply as error:
+            require(closed == [200] and sent[blocked] == [0,1] and boxes[blocked].pending,
+                    'wrong response lost or uncertain batch retried')
+            require(sent[peer] == list(range(window)), 'peer stopped early')
+            require(isinstance(error.__cause__, httpx.StreamClosed)
+                    and error.tenant == blocked and error.index == 1, 'wrong unresolved delivery')
+        else:
+            raise RuntimeError('reported a complete delivery window after response loss')
+
+    boxes[blocked].confirm_reservation(1)
+    for t in TENANTS:
+        for i, stamp in enumerate(stamps[t]):
+            boxes[t].confirm_capture(i, stamp)
+        reply = lab.client.post(f'{lab.api}/v1/{t}/logout', json={},
+                                headers={'Authorization':'Bearer '+tokens[t]})
+        require(reply.status_code == 200 and reply.json()['data']['revoked'] is True,
+                'withdrawal failed')
+    shutdown = lab.stop('engine')
+    proofs, _ = lab.checkpoints(None)
+    reviews = {}
+    for t, public, path, pin in proofs:
+        folders = state_paths(lab.root, t)
+        captures = lab.root/(t+'.captures')
+        args = (*folders, cfg, t, sources[t], witnesses[t])
+        if t == blocked:
+            try:
+                WitnessedOutbox(*args, captures=captures)
+            except ReviewRequired:
+                pass
+            else:
+                raise RuntimeError('pending intent reopened')
+        else:
+            restored = WitnessedOutbox(*args, captures=captures)
+            restored.confirm_restart(boxes[t].restart_boundary())
+        point = json.loads(read_file(path,4096), object_pairs_hook=unique_keys)
+        auditor = Ed25519PublicKey.from_public_bytes(read_file(public,32))
+        options = dict(interrupted_at=2) if t == blocked else dict(final_tip=boxes[t].tip)
+        reviews[t] = review_inventory(cfg, t, sources[t], point, auditor, pin, folders,
+                                      witnesses[t].public_key(), captures=captures, **options)
+        require(not reviews[t]['resume_authorized'], 'offline review authorized delivery')
+    require(reviews[blocked]['ledger_status']=='committed' and
+            reviews[blocked]['receipt_status']=='unknown' and reviews[blocked]['matched_receipts']==1
+            and reviews[peer]['matched_receipts']==window, 'unexpected sender evidence')
+    guarded = lab.engine(proofs)
+    for t in TENANTS:
+        denied = lab.client.post(f'{lab.api}/v1/{t}/events', json=dict(events=[]),
+                                 headers={'Authorization':'Bearer '+tokens[t]})
+        require(denied.status_code == 401, 'withdrawal lost at restart')
+        with txn(cfg,t,False) as db:
+            verify(db,cfg,t)
+            expected = {event['uid'] for i in sent[t] for event in batches[t][i]['events']}
+            require({row[0] for row in db.execute('SELECT uid FROM event')} == expected,
+                    'wrong retained event set')
+    return dict(blocked=blocked, peer=peer, closed_after_headers=closed[0], shutdown=shutdown,
+                checkpoint_tenants=guarded, revoked_denials=len(TENANTS), retry_blocked=True,
+                peer_batches_after_loss=len(sent[peer])-1, reviews=reviews)
+
+
+def run_lost_replies():
+    results = {}
+    for t in TENANTS:
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Lab(Path(directory))
+            try:
+                results[t] = lost_reply_drill(lab, t)
+            finally:
+                lab.close()
+    return results
 
 
 def provisional_drill(lab):
@@ -1635,6 +1799,7 @@ if __name__=='__main__':
     os.umask(0o077)
     os.environ.setdefault('SVC',str(Path.cwd()))
     result = after_supervisor()
+    result['lost_replies'] = run_lost_replies()
     with tempfile.TemporaryDirectory() as d:
         lab = Lab(Path(d))
         try:

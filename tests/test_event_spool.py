@@ -762,6 +762,55 @@ class CaptureRecovery(unittest.TestCase):
         self.assertEqual(restored.position, box.position)
         self.assertEqual(restored.capture_floor, 3)
 
+    def test_missing_reply_keeps_intent_and_never_retries(self):
+        import httpx
+        from scripts.stream import deliver_capture, LostReply
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        calls = []
+        def lose(events):
+            calls.append(len(events))
+            raise httpx.ReadTimeout('no response')
+        with self.assertRaises(LostReply) as caught:
+            deliver_capture(box, 1, stamp, lose)
+        self.assertEqual((caught.exception.tenant,caught.exception.index),('harbor',1))
+        self.assertIsInstance(caught.exception.__cause__,httpx.ReadTimeout)
+        box.confirm_reservation(1)
+        with self.assertRaises(ValueError):
+            deliver_capture(box, 1, stamp, lose)
+        with self.assertRaises(ReviewRequired):
+            self.open()
+        self.assertEqual(calls, [1])
+        self.assertFalse((self.data/'1.tag').exists())
+
+    def test_changed_capture_during_lost_read_stops_shared_window(self):
+        import httpx
+        from scripts.stream import deliver_capture, LostReply
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        def lose(events):
+            self.replace_capture_file(self.data/'1.batch')
+            raise httpx.ReadError('no response')
+        with self.assertRaises(ValueError) as caught:
+            deliver_capture(box, 1, stamp, lose)
+        self.assertNotIsInstance(caught.exception,LostReply)
+        self.assertTrue(box.pending)
+        self.assertFalse((self.data/'1.tag').exists())
+
+    def test_lost_read_with_changed_claim_is_not_isolated(self):
+        import httpx
+        from scripts.stream import deliver_capture, LostReply
+        box = self.open()
+        stamp = CaptureStamp(10, box.capture_identity(1))
+        def lose(events):
+            self.replace_capture_file(self.data/'1.claim')
+            raise httpx.ReadTimeout('no response')
+        with self.assertRaises(ValueError) as caught:
+            deliver_capture(box, 1, stamp, lose)
+        self.assertNotIsInstance(caught.exception,LostReply)
+        with self.assertRaises(ReviewRequired):
+            self.open()
+
     def test_changed_capture_while_waiting_for_reply_requires_review(self):
         from scripts.stream import deliver_capture
         box = self.open()

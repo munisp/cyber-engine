@@ -608,6 +608,28 @@ After a reply, the sender checks those files again before writing the tag. A tag
 
 The file checks sample device, inode, size and timestamps at specific points. They cannot establish custody or exclude every change between samples. On reopen the sender still checks every signature, batch, claim and receipt. It encodes each normalized request once for both the manifest comparison and the stored envelope check. No validation result is reused across restarts.
 
+### When one inventory sender loses a reply
+
+In the two-tenant stream exercise, a read timeout, read error or closed response
+during submission leaves the signed intent open. The sender checks the original
+capture and reservation again. If both still match, only the affected sender
+stops immediately. The peer can finish the current window under its own scope.
+The supervisor waits for both workers and fails the window. It never schedules
+the next window or retries the ambiguous request. A changed capture, invalid
+receipt, rejected request or other unexpected error signals both senders to
+stop and drains outstanding work. Joint restart checks still apply to both.
+
+The separate `lost_replies` trials repeat the interruption in each direction
+with six sealed four-event batches per tenant. After both first receipts, the
+client closes the affected second response after successful HTTPS headers and
+before reading the body. The peer completes five more batches. Each trial
+withdraws both identities, checks both stopped histories against the signed
+checkpoints and checks retained event IDs and withdrawal after guarded restart.
+The interrupted sender has one receipt, one unresolved attempt and four unsent
+captures. A committed ledger entry cannot turn the missing receipt into an
+acknowledgement or authorize resumption. Preserve the stores for offline review.
+These trials are excluded from paced throughput and availability measurements.
+
 ### Audit continuity within one transaction
 
 On the first ledger check or append, the local store reads the tenant’s private audit key. The transaction reuses that material for the batch and checks the file again immediately before commit. This compares its identity, modification and change timestamps, and bytes. A new file with identical content still causes rollback. After a failure, preserve the original evidence and reconcile the tenant ledger before authorizing a retry. Do not rotate files while the service is running.
