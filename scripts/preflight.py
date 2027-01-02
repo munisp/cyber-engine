@@ -337,6 +337,12 @@ def check_stream(report):
     recovery['retained_reads'] = {
         tenant:[dict(after_batch=n, verified_reads=3) for n in (66,133)]
         for tenant in ('harbor','summit')}
+    recovery['publication'] = {
+        t:dict(exits=dict(partial=71, synced=72, linked=73, published=74), incomplete_rejected=2,
+               reconstructed={phase:dict(batches=200, events=10000, receipts=200)
+                              for phase in ('linked','published')},
+               replacement_rejected=True, resume_authorized=False)
+        for t in ('harbor','summit')}
     recovery['supervisor'] = dict(exit_code=75, original_removed=True, tenants={
         t:dict(tenant=t, events=10000, windows=recovery['retained_reads'][t],
                rebuilt=dict(batches=200, events=10000, receipts=200),

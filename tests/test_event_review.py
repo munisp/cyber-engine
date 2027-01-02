@@ -288,6 +288,89 @@ class CollectorReview(unittest.TestCase):
         self.archive_pin = stream_archive.retain(*args)
         return args
 
+    def publication_inputs(self):
+        args = self.archive_fixture()
+        data, trust = (args[0].parent/name for name in ('copies','private'))
+        for path in (data, trust):
+            path.mkdir(mode=0o700)
+        return (data,trust,*args[2:])
+
+    def test_interrupted_archive_publication_uses_real_worker_exits(self):
+        from scripts import stream_archive
+        result = stream_archive.publication_drill(*self.archive_fixture()[2:])
+        self.assertEqual(result, dict(exits=dict(partial=71,synced=72,linked=73,published=74),
+                                     incomplete_rejected=2, replacement_rejected=True,
+                                     reconstructed={phase:dict(events=3,batches=2,receipts=2)
+                                                    for phase in ('linked','published')},
+                                     resume_authorized=False))
+
+    def test_archive_publication_digest_is_distinct_and_read_only(self):
+        from scripts import stream_archive
+        from cyberengine.private_files import versions
+        args = self.publication_inputs()
+        marker = args[1]/'harbor'/'anchor.pin'
+        pins = []
+        def accept(pin):
+            self.assertFalse(marker.exists())
+            pins.append(pin)
+        anchor = stream_archive.retain(*args, prepared=accept)
+        publication, = pins
+        self.assertNotEqual(publication, anchor)
+        review = (*args[:3], (2,))
+        before = versions(marker)
+        result = stream_archive.confirm_publication(*review, publication)
+        self.assertEqual(result, stream_archive.review(*review, anchor))
+        self.assertFalse(result['resume_authorized'])
+        with self.assertRaises(ValueError):
+            stream_archive.confirm_publication(*review, anchor)
+        with self.assertRaises(ValueError):
+            stream_archive.review(*review, publication)
+        self.assertEqual(versions(marker), before)
+
+    def test_archive_publication_requires_original_file_revisions(self):
+        from scripts import stream_archive
+        args = self.publication_inputs()
+        pins = []
+        stream_archive.retain(*args, prepared=pins.append)
+        self.substitute(args[0]/'harbor'/'scope.receipt')
+        with patch.object(stream_archive, 'recover') as recover, self.assertRaises(ValueError):
+            stream_archive.confirm_publication(*args[:3], (2,), pins[0])
+        recover.assert_not_called()
+
+    def test_archive_publication_refusal_leaves_no_anchor_or_staging_name(self):
+        from scripts import stream_archive
+        args = self.publication_inputs()
+        def refuse(pin):
+            raise RuntimeError('unavailable witness')
+        with self.assertRaisesRegex(RuntimeError, 'unavailable witness'):
+            stream_archive.retain(*args, prepared=refuse)
+        self.assertEqual(sorted(p.name for p in (args[1]/'harbor').iterdir()), ['audit.key','backup.key'])
+        with self.assertRaises(FileExistsError):
+            stream_archive.retain(*args)
+
+    def test_archive_publication_change_before_link_blocks_commit(self):
+        from scripts import stream_archive
+        args = self.publication_inputs()
+        def replace(pin):
+            self.substitute(args[-1][0][0])
+        with self.assertRaises(ValueError):
+            stream_archive.retain(*args, prepared=replace)
+        self.assertFalse((args[1]/'harbor'/'anchor.pin').exists())
+
+    def test_archive_publication_rechecks_marker_after_recovery(self):
+        from scripts import stream_archive
+        args = self.publication_inputs()
+        pins = []
+        stream_archive.retain(*args, prepared=pins.append)
+        original = stream_archive.review
+        def replace(*inputs):
+            result = original(*inputs)
+            self.substitute(args[1]/'harbor'/'anchor.pin')
+            return result
+        with patch.object(stream_archive, 'review', side_effect=replace) as run, self.assertRaises(ValueError):
+            stream_archive.confirm_publication(*args[:3], (2,), pins[0])
+        run.assert_called_once()
+
     def test_recovery_refuses_another_genuine_anchor_for_the_same_ledger(self):
         from cyberengine.store import snapshot
         from hashlib import sha256

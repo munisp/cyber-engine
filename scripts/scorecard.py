@@ -532,6 +532,19 @@ One lab operator controlled all inputs. Independent custody remains pending.</p>
                 prior = row[name]
             html_out += f"<td>{recovered['verified_reads']}</td></tr>"
     html_out += "</tbody></table>"
+    html_out += """<h3>Interrupted archive publication</h3>
+<p>Each tenant used four separate copies. Two stopped before the trust record appeared.
+The other writers stopped just before and after directory sync. Read-only confirmation
+used a digest retained by the parent. No recovery authorized delivery or demonstrated
+power-loss durability.</p>
+<table><thead><tr><th>Tenant</th><th>Incomplete copies refused</th><th>Receipts before directory sync</th><th>Receipts after directory sync</th>
+<th>Replacement refused</th></tr></thead><tbody>"""
+    for tenant, result in sorted(stream['crash_recovery']['publication'].items()):
+        html_out += (f"<tr><td>{escape(tenant)}</td><td>{result['incomplete_rejected']}</td>"
+                     f"<td>{result['reconstructed']['linked']['receipts']}</td>"
+                     f"<td>{result['reconstructed']['published']['receipts']}</td>"
+                     f"<td>{result['replacement_rejected']}</td></tr>")
+    html_out += "</tbody></table>"
     html_out += """<h3>Inventory reconstructed after supervisor exit</h3>
 <p>These are the original deliveries. Offline review grants no permission to resume.</p>
 <table><thead><tr><th>Tenant</th><th>Batches</th><th>Events</th><th>Matched receipts</th></tr></thead><tbody>"""

@@ -1111,7 +1111,37 @@ receipt and manifest in separate trials and supplies the peer's anchor digest. I
 archive. All replays cover the same 12 reads. The reviewer authorizes no resumption.
 Keep both directories private and quiescent. One lab operator controls
 both. This exercises process loss after a completed handoff. Host loss,
-independent custody, and interruption during publication remain unproven.
+independent custody and loss of power remain unproven.
+
+#### Interrupted publication of the final trust record
+
+On Linux the writer opens an unnamed private file and publishes it with
+a single link that cannot overwrite a previous record. Before the first
+write, the optional `prepared` callback receives a separate digest covering
+the tenant, ordered restart counts, file revisions, new file identity and
+expected anchor digest. Retain this digest outside both trees before returning
+from the callback. Stop on failure. After an uncertain writer exit, keep the
+original directories private and quiescent. Use the original publication
+digest only for read-only confirmation on the same filesystem.
+
+```sh
+python -m scripts.stream_archive "$COPIES" "$TRUST" harbor --publication-pin "$PUBLICATION_PIN"
+```
+
+This option excludes journal operations. It requires the original linked
+record and a full version 2 replay. It cannot repair an incomplete export,
+authorize resumption or substitute for the normal anchor pin. Never derive a
+missing digest from local files. Preserve incomplete copies for investigation.
+
+The stream drill uses four extra exports per tenant. The parent acknowledges
+the digest before each final writer starts writing. A process exit during the
+write or after file sync leaves no named record. An exit after linking but
+before directory sync permits confirmation of the surviving record. The fourth writer stops after directory sync but before
+returning the anchor digest. The same checks apply to both records. Replacing
+that record with an identical copy blocks confirmation. The counts describe
+the same deliveries. File identities cannot rule out inode reuse, coordinated
+rollback or every transient change. The parent retains the digest in memory
+under the same operator. This drill does not cover loss of that parent.
 
 Audit replay starts a fresh HMAC context for each tenant and verification.
 Every link copies the tenant prefix and authenticates the complete row.

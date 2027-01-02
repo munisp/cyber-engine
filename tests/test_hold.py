@@ -1708,6 +1708,17 @@ class PreflightTests(unittest.TestCase):
                                   ('incomplete_rejected',False),('confirmed_without_rewrite',1),
                                   ('resume_authorized',True)]])
 
+    def test_resealed_archive_publication_requires_each_writer_exit_and_read_only_rebuild(self):
+        root = ['crash_recovery', 'publication']
+        changes = [(root, {})]
+        for tenant in ('harbor', 'summit'):
+            path = root + [tenant]
+            changes.extend((path + ['exits', point], 0) for point in ('partial','synced','linked','published'))
+            changes.extend([(path + ['replacement_rejected'], 1), (path + ['resume_authorized'], True),
+                            (path + ['incomplete_rejected'], 1), (path + ['reconstructed','linked','events'], 9999),
+                            (path + ['reconstructed','published','receipts'], 200.0)])
+        self.assert_evidence_rejected('stream', changes)
+
     def test_resealed_supervisor_recovery_requires_both_offline_histories(self):
         root = ['crash_recovery','supervisor']
         changes = [(root, {}), (root+['exit_code'], 0), (root+['original_removed'], 1)]

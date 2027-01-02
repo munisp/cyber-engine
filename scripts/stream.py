@@ -1320,13 +1320,13 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,hi
         saved[t] = proof, image, sha256(read_file(image, MAX_ARCHIVE)).hexdigest(), head
     require(set(saved) == set(TENANTS) and len(proofs) == 2, 'incomplete inventory copies')
     history.confirm('before_archive')
-    anchor_pins = {}
+    anchor_pins, publication = {}, {}
     for t in TENANTS:
         _, image, pin, head = saved[t]
-        anchor_pins[t] = stream_archive.retain(*destinations, t, cfg, image, pin, head,
-                                                read_signer, RESTARTS, senders[t],
-                                                [lab.root/t/f'{i}.tag' for i in range(ROUNDS)],
-                                                history.records(t))
+        inputs = (t, cfg, image, pin, head, read_signer, RESTARTS, senders[t],
+                  [lab.root/t/f'{i}.tag' for i in range(ROUNDS)], history.records(t))
+        publication[t] = stream_archive.publication_drill(*inputs)
+        anchor_pins[t] = stream_archive.retain(*destinations, *inputs)
     history.confirm('after_archive')
     read_key = read_signer.public_key()
     lab.interrupt_engine()
@@ -1395,7 +1395,7 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,hi
     require(call('harbor','custodian','hold',dict(enabled=False))==dict(hold=False),'hold release')
     require(call('harbor','custodian','expire',enabled)==unchanged,'premature retirement')
     return dict(termination='after_ack',continuity=continuity,checkpoint_tenants=checked,stale_exit=stale_exit,reviewer_exit=reviewer_exit,sender_history=histories,pre_loss_images=comparisons,recovered=recovered,offline_deletions_rejected=2,
-                anchor_pins=anchor_pins, retained_reads=retained_reads, source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
+                publication=publication, anchor_pins=anchor_pins, retained_reads=retained_reads, source_edits_rejected=source_edits,hold_edits_rejected=2,hold_denials=2,peer_expiry='no_pruning',
                 cross_tenant_release=403,authorized_release=True),proofs
 
 
