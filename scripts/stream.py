@@ -28,7 +28,7 @@ from cyberengine.store import verify_inventory_cut
 from cyberengine.store import canonical,digest,now,load,snapshot,recover,verify,txn
 from scripts.lab import Lab,require
 from scripts import metric_evidence, stream_restart, stream_archive, review_journal
-from scripts.event_spool import CaptureStamp, WitnessedOutbox, ReviewRequired, capture_windows
+from scripts.event_spool import CaptureStamp, DeliveryOrigins, WitnessedOutbox, ReviewRequired, capture_windows
 
 TENANTS = ('harbor','summit')
 SIZE = 50
@@ -69,8 +69,10 @@ class LostReply(ReviewRequired):
         self.index = index
 
 
-def deliver_capture(box, index, stamp, submit):
+def deliver_capture(box, index, stamp, submit, *, origins=None):
     """A changed file after intent leaves an unresolved send for offline review."""
+    if origins is not None:
+        origins.ready(box, index)
     box.confirm_capture(index, stamp)
     events = box.reserve(index)
     box.confirm_capture(index, stamp)
@@ -85,7 +87,7 @@ def deliver_capture(box, index, stamp, submit):
         raise LostReply(box.tenant, index) from exc
     require(result == dict(accepted=len(events), dropped=0), 'batch delivery')
     box.confirm_capture(index, stamp)
-    box.record(index, tag)
+    box.record(index, tag, origins=origins)
 
 
 def publish_window(pool, publish, first, end, clock, interval_us, ready=None):
@@ -1609,6 +1611,8 @@ def exercise(lab, archive):
                                captures=lab.root/(t+'.captures'))
 
     boxes={t:reopen(t,create=True) for t in TENANTS}
+    deliveries={t:DeliveryOrigins(boxes[t]) for t in TENANTS}
+    origin_checks={t:{} for t in TENANTS}
     verified={t:[] for t in TENANTS}
     calls = {t: [] for t in TENANTS}
 
@@ -1620,7 +1624,7 @@ def exercise(lab, archive):
             response = submit_batch(lab.client, f'{lab.api}/v1/{t}/events', tokens[t,'inventory'], events)
             calls[t].append([sent, clock()])
             return response
-        deliver_capture(boxes[t], n, staged[t][n].result(timeout=30), submit)
+        deliver_capture(boxes[t], n, staged[t][n].result(timeout=30), submit, origins=deliveries[t])
 
     timings = {t:[] for t in TENANTS}
     restart_rows=[]
@@ -1669,6 +1673,7 @@ def exercise(lab, archive):
                     # the pause must never become the new trusted file identity.
                     captured = [slot.result(timeout=30) for slot in staged[t][:box.capture_floor]]
                     origins[t] = box.confirm_origins(boundary[t], captured)
+                    origin_checks[t][f'pause_{n}'] = deliveries[t].confirm(boundary[t])
                 boxes.clear()
                 stopped_cfg = dict(lab.cfg)
                 if previous:
@@ -1842,7 +1847,11 @@ def exercise(lab, archive):
             captures[t].append(stamp.at)
     for t in TENANTS:
         require(boxes[t].position[0]==ROUNDS,'incomplete outbox')
+        cut = boxes[t].restart_boundary()
+        origin_checks[t]['before_reopen'] = deliveries[t].confirm(cut)
         checked=reopen(t)
+        checked.confirm_restart(cut)
+        origin_checks[t]['reopened'] = deliveries[t].confirm(checked.restart_boundary())
         require(checked.position == boxes[t].position, 'final witness mismatch')
         verified[t].append(checked.sequence)
     witnesses = {t:key.public_key() for t,key in keys.items()}
@@ -1862,8 +1871,12 @@ def exercise(lab, archive):
     assessed={t:loaded_assessment(lab,call,t) for t in TENANTS}
     metrics = loaded_metrics(lab,tokens,proofs)
     history.confirm('closing')
+    for t in TENANTS:
+        cut = boxes[t].restart_boundary()
+        boxes[t].confirm_origins(cut, [slot.result() for slot in staged[t]])
+        origin_checks[t]['closing'] = deliveries[t].confirm(cut)
     return dict(read_file_checks=history.evidence,loaded_metrics=metrics,loaded_assessments=assessed,crash_recovery=recovery,tenants=2,scope='isolated synthetic API',batch_size=SIZE,**pacing_summary(timings,pauses,elapsed,phases,replays),
-        witness=dict(verified_records=verified, independent_custody=False,
+        witness=dict(verified_records=verified, delivery_origins=origin_checks, independent_custody=False,
                      original_captures={t:len(times) for t,times in captures.items()}),
         delivery_phases=delivery_phases(timings, calls),
         capture=capture_summary(captures,timings,pauses),rows_per_tenant=SIZE*ROUNDS,

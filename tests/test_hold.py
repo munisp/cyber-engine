@@ -1945,6 +1945,19 @@ class PreflightTests(unittest.TestCase):
             dict(last_receipt_us=80_000_000, gap_us=100_000, before_due_us=0,
                  first_slot_us=300_000, beyond_first_slot_us=100_000)])
 
+    def test_delivery_origin_counts_require_every_cut_and_both_tenants(self):
+        path = ['witness','delivery_origins']
+        changes = [(path,None),(path,{})]
+        for tenant in ('harbor','summit'):
+            changes.append((path+[tenant],{}))
+            for phase,n in [('pause_66',66),('pause_133',133),('before_reopen',200),
+                            ('reopened',200),('closing',200)]:
+                cut = path+[tenant,phase]
+                changes.extend([(cut,None),(cut+['batches'],n-1),
+                                (cut+['manifest_files'],3.0),(cut+['delivery_files'],n),
+                                (cut+['journal_files'],4*n),(cut+['independent_custody'],True)])
+        self.assert_evidence_rejected('stream',changes)
+
     def test_resealed_restart_schedule_cannot_shift_or_omit_either_window(self):
         path = ['pacing','restart_schedule']
         changes = [(path, [])]

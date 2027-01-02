@@ -370,6 +370,73 @@ class CaptureRecovery(unittest.TestCase):
         return WitnessedOutbox(self.data, self.journal, self.pins, self.cfg,
                                'harbor', self.sender, self.key, **options)
 
+    def delivery_fixture(self):
+        from scripts.event_spool import DeliveryOrigins, WitnessedOutbox
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        folders = [root/name for name in ('data','journal','pins','captures')]
+        for folder in folders:
+            folder.mkdir(mode=0o700)
+        def reopen(create=False):
+            return WitnessedOutbox(*folders[:3],self.cfg,'harbor',self.sender,self.key,
+                                   create=create,captures=folders[3])
+        writer = reopen(True)
+        history = DeliveryOrigins(writer)
+        for i in range(2):
+            writer.capture(i,self.export[i])
+        history.ready(writer,0)
+        writer.reserve(0)
+        writer.record(0,digest('receipt'),origins=history)
+        return history,reopen,folders
+
+    def test_original_delivery_files_survive_sender_change_and_new_capture(self):
+        history,reopen,folders = self.delivery_fixture()
+        box = reopen()
+        self.assertEqual(history.confirm(box.restart_boundary()),
+                         dict(batches=1,delivery_files=2,journal_files=6,manifest_files=3))
+        box.capture(2,self.export[2])
+        history.ready(box,1)
+        box.reserve(1)
+        box.record(1,digest('second'),origins=history)
+        self.assertEqual(history.confirm(reopen().restart_boundary()),
+                         dict(batches=2,delivery_files=4,journal_files=10,manifest_files=3))
+
+    def test_identical_replacement_before_first_pause_cannot_become_the_anchor(self):
+        paths = [(0,'manifest.pin'),(3,'manifest.pin'),(0,'0.claim'),(0,'0.tag')]
+        for i in range(3):
+            paths.extend([(1,f'{i}.witness'),(2,f'{i}.pin')])
+        for folder,name in paths:
+            with self.subTest(folder=folder,name=name):
+                history,reopen,folders = self.delivery_fixture()
+                self.replace_capture_file(folders[folder]/name)
+                cut = reopen().restart_boundary()
+                with self.assertRaises(ValueError):
+                    history.confirm(cut)
+                self.assertFalse((folders[0]/'1.claim').exists())
+
+    def test_manifest_replacement_before_final_verification_is_rejected(self):
+        history,reopen,_ = self.delivery_fixture()
+        self.replace_capture_file(self.sender[0])
+        with self.assertRaises(ValueError):
+            history.confirm(reopen().restart_boundary())
+
+    def test_new_sender_cannot_reset_or_borrow_delivery_origins(self):
+        from scripts.event_spool import DeliveryOrigins
+        history,reopen,_ = self.delivery_fixture()
+        _,other,_ = self.delivery_fixture()
+        with self.assertRaises(ValueError):
+            DeliveryOrigins(reopen())
+        with self.assertRaises(ValueError):
+            history.ready(other(),1)
+        with self.assertRaises(ValueError):
+            history.confirm(other().restart_boundary())
+        box = reopen()
+        box.reserve(1)
+        box.record(1,digest('untracked'))
+        with self.assertRaises(ValueError):
+            history.ready(box,2)
+        with self.assertRaises(ValueError):
+            history.confirm(box.restart_boundary())
+
     def test_capture_origins_bind_delivered_and_unsent_revisions_before_pause(self):
         for root, suffix in ((self.data,'batch'), (self.captures,'pin'), (self.pins,'seal')):
             for i in (0,1):

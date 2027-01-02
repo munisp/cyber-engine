@@ -372,7 +372,13 @@ def check_stream(report):
     recovery['pre_loss_images'] = {
         t: dict(row, final_tip_matched=True, reviewer_signed=True, image_verified=True,
                 pending_operations=0, promoted=False) for t, row in histories.items()}
+    # One claim and tag per batch, two signed journal entries with pins
+    # per batch, a pinned genesis entry and three manifest files.
+    delivery_origins = {phase:dict(batches=n, delivery_files=2*n, journal_files=4*n+2, manifest_files=3)
+                        for phase,n in (('pause_66',66),('pause_133',133),('before_reopen',200),
+                                        ('reopened',200),('closing',200))}
     exact(stream.pop('witness', None), dict(verified_records={t:[133,267,401] for t in ('harbor','summit')},
+                                            delivery_origins={t:delivery_origins for t in ('harbor','summit')},
                                             original_captures=dict(harbor=200, summit=200),
                                             independent_custody=False))
     provisional = dict(interrupted_at=2, planned_batches=2, committed_batches=2, committed_events=2,

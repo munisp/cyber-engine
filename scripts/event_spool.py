@@ -273,6 +273,53 @@ def prefix_digest(boundary):
     return digest(['cyber-engine/stopped-prefix/v1', boundary])
 
 
+class DeliveryOrigins:
+    """Supervisor memory only. Never rebuild this record from a recovered prefix."""
+    def __init__(self, box):
+        require(box.created_here and box.sequence == 1 and box.capture_floor == 0)
+        tenant, pin, tip, position, floor, owners, files = box.restart_boundary()
+        require(len(files) == 5 and position == (0, pin))
+        self.scope = tenant, pin, tuple(owners)
+        self.markers = files[:3]
+        self.journal = list(files[3:])
+        self.deliveries = []
+        self.tip = tip
+        self.position = position
+
+    def ready(self, box, index):
+        require((box.tenant, box.pin, tuple(box.identities)) == self.scope)
+        require(index == len(self.deliveries) // 2 and self.position == box.position
+                and self.tip == box.tip and len(self.journal) == 2*box.sequence)
+
+    def completed(self, box, index):
+        # Keep the claim, intent and provisional tag revisions from the
+        # original reservation. Do not resample those files as new anchors.
+        _, intent, claim = box.reservation
+        _, _, tag = box.provisional_tag
+        require(box.position[0] == index+1 and box.sequence == 2*index+3 and not box.pending)
+        number = box.sequence-1
+        witness, pin = box.journal/f'{number}.witness', box.pins/f'{number}.pin'
+        pair = revision(witness), revision(pin)
+        require(sha256(read_file(witness, 2048)).hexdigest() == box.tip
+                and read_file(pin, 64) == box.tip.encode()
+                and pair == (revision(witness), revision(pin)))
+        self.deliveries.extend((claim, tag))
+        self.journal.extend((*intent, *pair))
+        self.tip, self.position = box.tip, box.position
+
+    def confirm(self, boundary):
+        tenant, pin, tip, position, floor, owners, files = boundary
+        require((tenant, pin, tuple(owners)) == self.scope and position == self.position
+                and tip == self.tip and type(floor) is int and floor >= position[0])
+        # The producer checks the intervening capture triples independently.
+        start = 3 + floor*3
+        end = start + len(self.deliveries)
+        require(files[:3] == self.markers and files[start:end] == tuple(self.deliveries)
+                and files[end:] == tuple(self.journal))
+        return dict(batches=position[0], delivery_files=len(self.deliveries),
+                    journal_files=len(self.journal), manifest_files=len(self.markers))
+
+
 class WitnessedOutbox:
     """One sender, separate trusted pin directory and externally retained signing key.
 
@@ -280,6 +327,7 @@ class WitnessedOutbox:
     stops recovery. A signed intent must precede any attempt to send.
     """
     def __init__(self, folder, journal, pins, cfg, tenant, sender, key, *, create=False, captures=None):
+        self.created_here = create
         self.journal, self.pins, self.key = journal, pins, key
         self.tenant = tenant
         self.manifest = sender[0]
@@ -467,12 +515,12 @@ class WitnessedOutbox:
         folder = self.box.folder
         # Do not fingerprint directory timestamps. An independent capture
         # legitimately adds batches, pins and signatures during this interval.
-        require({p.name for p in self.journal.iterdir()} ==
+        require(set(os.listdir(self.journal)) ==
                 {f'{i}.witness' for i in range(self.sequence)})
-        require({p.name for p in folder.iterdir() if p.suffix in ('.claim','.tag')} ==
+        require({name for name in os.listdir(folder) if name.endswith(('.claim','.tag'))} ==
                 {f'{i}.{suffix}' for i in range(n) for suffix in ('claim','tag')})
         seals = {f'{i}.seal' for i in range(len(self.box.entries))}
-        require({p.name for p in self.pins.iterdir()} - seals ==
+        require(set(os.listdir(self.pins)) - seals ==
                 {f'{i}.pin' for i in range(self.sequence)})
 
         files = prefix_revisions(self.manifest, self.directories, n, self.capture_floor)
@@ -625,12 +673,14 @@ class WitnessedOutbox:
         self.confirm_reservation(index)
         return events
 
-    def record(self, index, tag):
+    def record(self, index, tag, *, origins=None):
         self.confirm_reservation(index)
         path = self.box.record(index, tag)
         # Check the same files after publishing the tag, before signing it.
         # An interrupted publication stays pending for offline review.
         self.provisional_tag = path, tag, revision(path)
         self._append('receipt', self.box.position)
+        if origins is not None:
+            origins.completed(self, index)
         self.provisional_tag = self.reservation = None
         return path
