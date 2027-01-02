@@ -22,7 +22,7 @@ from cyberengine import exports
 from cyberengine.reports import timestamp
 from cyberengine.relay import read_file
 from cyberengine.store import digest
-from scripts import restore_archive, restore_audit, restore_pins, restore_recovery
+from scripts import restore_archive, restore_audit, restore_pins, restore_recovery, restore_snapshot
 from scripts.restore_pins import BACKUP, validate_pin
 from cyberengine.stage import write_private
 from scripts.lab import HOST,address,require,wait
@@ -195,8 +195,8 @@ def observe(lab,home,authorized):
     peer,kv = 'http://'+address(),'http://'+address()
     endpoint = address()
     audit = restore_audit.Audit(root)
-    def boot():
-        lab.start('etcd',[lab.inputs.check('etcd',lab.home/'bin/etcd'),'--name=only','--data-dir=kv','--listen-client-urls='+kv,
+    def boot(peer=peer, kv=kv, endpoint=endpoint, directory="kv", flags=None):
+        lab.start('etcd',[lab.inputs.check('etcd',lab.home/'bin/etcd'),'--name=only','--data-dir='+str(directory),'--listen-client-urls='+kv,
             '--advertise-client-urls='+kv,'--listen-peer-urls='+peer,
             '--initial-advertise-peer-urls='+peer,'--initial-cluster=only='+peer])
         lab.ready('etcd',lambda:lab.client.get(kv+'/health').is_success)
@@ -205,13 +205,14 @@ def observe(lab,home,authorized):
             '--authorization-mode=RBAC','--client-ca-file=clients.pem','--tls-cert-file='+str(lab.ca),
             '--tls-private-key-file='+str(lab.key),'--service-cluster-ip-range=10.250.0.0/24',
             '--service-account-issuer=https://localhost','--service-account-signing-key-file=account.key',
-            '--service-account-key-file=account.key',*audit.flags()])
+            '--service-account-key-file=account.key',*(audit.flags() if flags is None else flags)])
+        return "https://"+endpoint
     boot()
     base = 'https://'+endpoint
-    def client(who):
+    def client(who, server=base):
         ctx = ssl.create_default_context(cafile=str(lab.ca))
         ctx.load_cert_chain(root/(who+'.pem'),root/(who+'.key'))
-        return httpx.Client(base_url=base,verify=ctx,trust_env=False,timeout=10)
+        return httpx.Client(base_url=server,verify=ctx,trust_env=False,timeout=10)
     velero = home/'velero'
     with client('initializer') as owner,client('reader') as reader,client('peer') as peer_reader:
         lab.ready('kubernetes',lambda:owner.get('/readyz').is_success)
@@ -655,8 +656,14 @@ def observe(lab,home,authorized):
         withdrawn('default',pins['default'],backup_pins['default'])
         authorized()
         require(failure_reads==[0,1] and 'status' not in result,'control isolation')
+        # Both reader grants have been withdrawn. Compare with the signed
+        # default pair and the deliberately replaced control, never the old
+        # peer receipt or metadata first seen after recovery.
+        check_receipt('default')
+        pairs = {'default':restore_pins.pair(pins['default'],backup_pins['default'],'default'),
+                 'control':restore_pins.pair(replacement,new_backup,'control')}
         lab.stop('kubernetes')
-        lab.stop('etcd')
+        copy_peer, directory, identity, timings = restore_snapshot.recover(lab, kv, authorized)
         recorder.close_boot()
         summary, replay = recorder.finish()
         retained, origin = recorder.pin, recorder.source
@@ -664,6 +671,11 @@ def observe(lab,home,authorized):
         audit.boots.clear()
         del recorder
         replay['handoff'] = restore_recovery.replacement_drill(root, authorized, origin, retained, expected)
+        started = time.monotonic_ns()
+        snapshot = restore_snapshot.inspect_copy(lab, boot, client, copy_peer, directory, identity, pairs,
+                                                 authorized, METADATA, verify_metadata)
+        snapshot.update(timings)
+        snapshot['startup_and_review_ms'] = (time.monotonic_ns()-started)//1_000_000
         # The plane is stopped and the reader retired. Check only local files.
         # Verify the signed original first so an unrelated refusal cannot count.
         check_receipt('default')
@@ -683,7 +695,7 @@ def observe(lab,home,authorized):
                            before_restart=failure_reads.count(0),after_restart=failure_reads.count(1)),
                            phase='unreported',controller=False,crds=len(crds['items']),workloads=0,
                            list_denied=403,other_resource=403,restored_data=False,
-                           interruption=interruption,
+                           interruption=interruption,snapshot=snapshot,
                            receipts=dict(independent_custody=False,**recovery),
                            backup=dict(metadata_only=True,revision_rejected=True,replacement_rejected=True,
                                        **lineage),

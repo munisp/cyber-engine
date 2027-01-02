@@ -47,6 +47,88 @@ class RestoreAuditTests(unittest.TestCase):
         self.withdraw('default')
         self.boots = self.audit.boots
 
+    def test_copy_audit_requires_four_distinct_ordered_withdrawn_reads(self):
+        from scripts.restore_snapshot import reconcile as check
+        ids = [self.event(ns, resource, 403) for ns in ('default','control')
+               for resource in ('backups','restores')]
+        rows = self.files[-1][-4:]
+        def encode(items):
+            return ''.join(json.dumps(item)+'\n' for item in items).encode()
+        self.assertEqual(check(encode(rows), ids), 4)
+        for records, receipts in ((rows[:-1],ids[:-1]), (rows,ids[::-1]),
+                                  (rows[::-1],ids[::-1]), (rows+[rows[0]],ids+[ids[0]])):
+            with self.assertRaises((RuntimeError,ValueError)):
+                check(encode(records),receipts)
+        for change in (dict(user=dict(username='peer')),dict(responseStatus=dict(code=200)),
+                       dict(requestObject={}),dict(auditID=ids[-1])):
+            with self.assertRaises((RuntimeError,ValueError)):
+                check(encode([rows[0]|change,*rows[1:]]),ids)
+
+    def test_snapshot_fingerprint_binds_bytes_and_private_revision(self):
+        from hashlib import sha256
+        from scripts.restore_snapshot import fingerprint
+        from cyberengine.stage import write_private
+        path = self.root/'synthetic.db'
+        data = b'synthetic metadata'
+        raw = data + sha256(data).digest()
+        write_private(path, raw)
+        expected = fingerprint(path)
+        self.assertEqual(fingerprint(path), expected)
+        copy = self.root/'copy.db'
+        write_private(copy, raw)
+        copy.replace(path)
+        self.assertNotEqual(fingerprint(path), expected)
+        for bad in (raw[:-1], b'', sha256(b'').digest(), b'x'+raw[1:]):
+            path.write_bytes(bad)
+            with self.assertRaises(RuntimeError):
+                fingerprint(path)
+        path.write_bytes(raw)
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            fingerprint(path)
+
+    def test_recovered_member_identity_rejects_byte_identical_replacement(self):
+        from scripts.restore_snapshot import recovered_identity
+        from cyberengine.stage import write_private
+        directory = self.root/'copy'
+        for d in (directory, directory/'member', directory/'member/snap'):
+            d.mkdir(mode=0o700)
+        db = directory/'member/snap/db'
+        fresh = directory/'member/snap/other'
+        write_private(db, b'synthetic')
+        pin = recovered_identity(directory)
+        self.assertEqual(pin, recovered_identity(directory))
+        write_private(fresh, db.read_bytes())
+        fresh.replace(db)
+        self.assertNotEqual(pin, recovered_identity(directory))
+        db.rename(fresh)
+        db.symlink_to(fresh)
+        with self.assertRaises(ValueError):
+            recovered_identity(directory)
+
+    def test_snapshot_source_requires_exact_live_local_session(self):
+        import sys
+        import subprocess
+        from scripts.restore_snapshot import check_source
+        endpoint = 'http://127.0.0.1:8443'
+        for owned in (True,False):
+            with subprocess.Popen([sys.executable,'-c','import time; time.sleep(15)',
+                                   '--listen-client-urls='+endpoint],start_new_session=owned) as proc:
+                try:
+                    if owned:
+                        check_source(proc,endpoint)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            check_source(proc,endpoint)
+                    for other in ('http://127.0.0.1:8444',endpoint+'/','http://example.invalid:8443'):
+                        with self.assertRaises(RuntimeError):
+                            check_source(proc,other)
+                finally:
+                    proc.terminate()
+                    proc.wait(5)
+                with self.assertRaises(RuntimeError):
+                    check_source(proc,endpoint)
+
     def close_boot(self):
         path = self.audit.boots[-1][0]
         path.write_text(''.join(json.dumps(row)+'\n' for row in self.files[-1]))

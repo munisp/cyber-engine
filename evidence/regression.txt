@@ -779,6 +779,7 @@ test_velero_requires_complete_metadata_audit (tests.test_hold.PreflightTests.tes
 test_velero_requires_http_receipts_and_corresponding_grants (tests.test_hold.PreflightTests.test_velero_requires_http_receipts_and_corresponding_grants) ... ok
 test_velero_requires_paired_metadata_and_scope_checks (tests.test_hold.PreflightTests.test_velero_requires_paired_metadata_and_scope_checks) ... ok
 test_velero_requires_recovery_after_interrupted_publication (tests.test_hold.PreflightTests.test_velero_requires_recovery_after_interrupted_publication) ... ok
+test_velero_snapshot_recovery_cannot_imply_restored_data_or_access (tests.test_hold.PreflightTests.test_velero_snapshot_recovery_cannot_imply_restored_data_or_access) ... ok
 test_wrong_test_class_cannot_back_a_task (tests.test_hold.PreflightTests.test_wrong_test_class_cannot_back_a_task) ... ok
 test_changed_topic_blocks_reader_reopen (tests.test_inbox.PrefixRecovery.test_changed_topic_blocks_reader_reopen) ... ok
 test_leader_change_cannot_renew_the_watermark_retry_budget (tests.test_inbox.PrefixRecovery.test_leader_change_cannot_renew_the_watermark_retry_budget) ... ok
@@ -1123,6 +1124,7 @@ test_cli_identity_and_request_must_match_the_surrounding_backup_reads (tests.tes
 test_closed_files_and_policy_are_pinned_through_review (tests.test_restore_audit.RestoreAuditTests.test_closed_files_and_policy_are_pinned_through_review) ... ok
 test_collections_require_exact_denials_even_with_a_corresponding_client_entry (tests.test_restore_audit.RestoreAuditTests.test_collections_require_exact_denials_even_with_a_corresponding_client_entry) ... ok
 test_control_cli_calls_are_matched_in_order_with_http_receipts (tests.test_restore_audit.RestoreAuditTests.test_control_cli_calls_are_matched_in_order_with_http_receipts) ... ok
+test_copy_audit_requires_four_distinct_ordered_withdrawn_reads (tests.test_restore_audit.RestoreAuditTests.test_copy_audit_requires_four_distinct_ordered_withdrawn_reads) ... ok
 test_denials_cannot_be_replaced_by_another_actor_or_positive (tests.test_restore_audit.RestoreAuditTests.test_denials_cannot_be_replaced_by_another_actor_or_positive) ... ok
 test_earlier_boot_change_stops_next_start (tests.test_restore_audit.RestoreAuditTests.test_earlier_boot_change_stops_next_start) ... ok
 test_existing_handoff_cannot_be_republished (tests.test_restore_audit.RestoreAuditTests.test_existing_handoff_cannot_be_republished) ... ok
@@ -1141,6 +1143,7 @@ test_outer_confirmation_is_required_after_nested_withdrawal (tests.test_restore_
 test_private_handoff_fields_do_not_enter_public_release (tests.test_restore_audit.RestoreAuditTests.test_private_handoff_fields_do_not_enter_public_release) ... ok
 test_readiness_and_control_traffic_cannot_disappear_or_move (tests.test_restore_audit.RestoreAuditTests.test_readiness_and_control_traffic_cannot_disappear_or_move) ... ok
 test_receipt_must_be_unique_on_wire (tests.test_restore_audit.RestoreAuditTests.test_receipt_must_be_unique_on_wire) ... ok
+test_recovered_member_identity_rejects_byte_identical_replacement (tests.test_restore_audit.RestoreAuditTests.test_recovered_member_identity_rejects_byte_identical_replacement) ... ok
 test_rehashed_handoff_requires_the_original_signature (tests.test_restore_audit.RestoreAuditTests.test_rehashed_handoff_requires_the_original_signature) ... ok
 test_rehashed_trace_cannot_replace_signature_or_server_observations (tests.test_restore_audit.RestoreAuditTests.test_rehashed_trace_cannot_replace_signature_or_server_observations) ... ok
 test_replaced_policy_stops_review (tests.test_restore_audit.RestoreAuditTests.test_replaced_policy_stops_review) ... ok
@@ -1150,6 +1153,8 @@ test_resigned_reordered_receipts_still_need_matching_server_ids (tests.test_rest
 test_reviewer_rechecks_signed_log_instead_of_trusting_counts (tests.test_restore_audit.RestoreAuditTests.test_reviewer_rechecks_signed_log_instead_of_trusting_counts) ... ok
 test_reviewer_requires_original_content_scope_and_file_revision (tests.test_restore_audit.RestoreAuditTests.test_reviewer_requires_original_content_scope_and_file_revision) ... ok
 test_shutdown_prefix_cannot_lose_or_gain_a_confirmation (tests.test_restore_audit.RestoreAuditTests.test_shutdown_prefix_cannot_lose_or_gain_a_confirmation) ... ok
+test_snapshot_fingerprint_binds_bytes_and_private_revision (tests.test_restore_audit.RestoreAuditTests.test_snapshot_fingerprint_binds_bytes_and_private_revision) ... ok
+test_snapshot_source_requires_exact_live_local_session (tests.test_restore_audit.RestoreAuditTests.test_snapshot_source_requires_exact_live_local_session) ... ok
 test_summary_separates_completed_reads_from_interrupted_read (tests.test_restore_audit.RestoreAuditTests.test_summary_separates_completed_reads_from_interrupted_read) ... ok
 test_swapped_http_ids_and_cross_boot_reuse_rejected (tests.test_restore_audit.RestoreAuditTests.test_swapped_http_ids_and_cross_boot_reuse_rejected) ... ok
 test_trace_material_stays_private_even_without_purpose_or_extension (tests.test_restore_audit.RestoreAuditTests.test_trace_material_stays_private_even_without_purpose_or_extension) ... ok
@@ -1399,6 +1404,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1399 tests in 321.479s
+Ran 1404 tests in 302.935s
 
 OK

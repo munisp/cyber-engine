@@ -784,7 +784,7 @@ def check_providers(report):
             type(indexer['duplicate']) is int and indexer['duplicate']==409 and indexer['engine']=='2.19.8')
     restore = checks['velero']['provider']
     require(set(restore)=={'controller','crds','list_denied','other_resource','phase','restored_data',
-                           'workloads','isolation','backup','receipts','failure_control','interruption','audit','audit_replay'})
+                           'workloads','isolation','backup','receipts','failure_control','interruption','snapshot','audit','audit_replay'})
     # 73 HTTP receipts in the scheduled windows, six readiness responses,
     # 17 further control responses and nine control CLI reads.
     require(type(restore['audit']) is dict)
@@ -796,7 +796,17 @@ def check_providers(report):
     # Two offline grant checks bracket the identical receipt replacement.
     # Bind the observer once and fence four publications, live reconciliation and three offline checks.
     # One closing check after publisher loss and four around recovery and substitution.
-    require(checks['velero']['bound_grants']>=245+2*(http+16)+1+2+14+5)
+    # One signed-pair recheck and 14 operations bracketed by independent grants
+    # for snapshot export, refusal, recovery, launch, empty check, eight GETs and audit.
+    require(checks['velero']['bound_grants']>=245+2*(http+16)+1+2+14+5+29)
+    snapshot = restore['snapshot']
+    require(type(snapshot) is dict)
+    elapsed = {k:snapshot.get(k) for k in ('export_ms','restore_ms','startup_and_review_ms')}
+    require(integers(elapsed.values()) and min(elapsed.values()) > 0 and sum(elapsed.values()) < 600000)
+    exact(snapshot,dict(metadata_revisions=4,withdrawn_denials=4,matched_audit_ids=4,
+                        damaged_snapshot_rejected=True,nodes=0,workloads=0,controller=False,
+                        scope='synthetic etcd metadata',resume_authorized=False,
+                        **elapsed))
     handoff = dict(publisher_exit=86,recovered_boots=4,matched_pairs=6,replacement_rejected=True,
                    independent_custody=False,resume_authorized=False)
     exact(restore['audit_replay'],dict(handoff=handoff,signed_boots=4,verified_http=http,verified_cli=16,

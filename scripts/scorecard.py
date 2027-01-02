@@ -277,6 +277,15 @@ def main(target):
     and {providers['checks']['wazuh']['provider']['rotation']['restart_ms']} ms to verify the new roles after forced process loss.
     After withdrawal and a second forced stop, checking both retained revisions and all six access denials took
     {providers['checks']['wazuh']['provider']['rotation']['withdrawn_ms']} ms including recovery. Only one synthetic SCA observation entered assessment.</p>
+    <p>After both readers were withdrawn, the lab restored an etcd snapshot into a new directory.
+    The recovered API matched {providers['checks']['velero']['provider']['snapshot']['metadata_revisions']}
+    synthetic Velero object revisions and
+    {providers['checks']['velero']['provider']['snapshot']['matched_audit_ids']} audited access denials.
+    Snapshot export took {providers['checks']['velero']['provider']['snapshot']['export_ms']} ms.
+    Restore took {providers['checks']['velero']['provider']['snapshot']['restore_ms']} ms.
+    Starting, checking and stopping the copy took
+    {providers['checks']['velero']['provider']['snapshot']['startup_and_review_ms']} ms.
+    The Velero controller did not run. Workload recovery remains unknown.</p>
     <p>Fresh local processes recovered signed Velero object identities {providers['checks']['velero']['provider']['receipts']['fresh_process_reads']} times. A changed reader binding and a swapped namespace were rejected. The parent retained the original verification key and digests. The lab rejected byte-identical replacements of the reader configuration and the signed receipt. Velero recorded {providers['checks']['velero']['provider']['backup']['metadata_reads']} named Backup metadata reads across {providers['checks']['velero']['provider']['backup']['verified_pairs']} restore reads.
     The CLI classified the separate synthetic control as {providers['checks']['velero']['provider']['failure_control']['result']} before and after restart. Only the default record reached assessment. Its outcome stayed unknown.
     The lab discarded a CLI result when both local servers stopped before confirmation. Recovery and a fresh verified read took {providers['checks']['velero']['provider']['interruption']['recovery_ms']} ms including checks that the retired reader still lacked access to both objects.

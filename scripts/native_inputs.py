@@ -12,7 +12,7 @@ PLANE = {'etcd': 1, 'kube-apiserver': 1}
 INDEXER = ('launcher', 'engine', 'security', 'securityadmin')
 CHECKS = {
     'cluster': {**PLANE, 'falco': 2, 'k8saudit': 2, 'audit_rule': 2},
-    'velero': {key: 4 for key in PLANE} | {'velero': 17},
+    'velero': {key: 5 for key in PLANE} | {'velero': 17, 'etcdctl': 1, 'etcdutl': 2},
     'wazuh': dict.fromkeys(INDEXER, 5),
     'opencti': dict.fromkeys(INDEXER, 3) | {'securityadmin': 5, 'graphql': 3, 'loopback': 3},
     'misp': {'database': 4, 'php': 7, 'console': 1, 'front': 5,

@@ -101,6 +101,6 @@ class NativeInputs(unittest.TestCase):
         restore=native.expected_inputs('velero')
         for key in ('etcd','kube-apiserver'):
             self.assertEqual(cluster[key]['sha256'],restore[key]['sha256'])
-            self.assertEqual((cluster[key]['before_use'],restore[key]['before_use']),(1,4))
+            self.assertEqual((cluster[key]['before_use'],restore[key]['before_use']),(1,5))
         self.assertEqual(set(native.FILES)-{'fixture'},set().union(
             *(set(v) for k,v in native.CHECKS.items() if k!='sample')))

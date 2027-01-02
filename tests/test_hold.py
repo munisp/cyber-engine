@@ -524,6 +524,15 @@ class PreflightTests(unittest.TestCase):
                 ('receipt_reopens',3),('receipt_reopens',4.0),('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
                 ('setup_reads',6),('ownership_checks',26.0)]])
 
+    def test_velero_snapshot_recovery_cannot_imply_restored_data_or_access(self):
+        path=['checks','velero','provider','snapshot']
+        self.assert_evidence_rejected('providers',[(path,None)]+[
+            (path+[key],bad) for key in ('metadata_revisions','matched_audit_ids','withdrawn_denials')
+            for bad in (3,5,4.0,True)]+[
+            (path+[key],bad) for key,bad in [('controller',True),('resume_authorized',True),
+            ('damaged_snapshot_rejected',False),('nodes',1),('workloads',1),('scope','data'),
+            ('restore_ms',0),('export_ms',1.0),('startup_and_review_ms',True),('startup_and_review_ms',0),('startup_and_review_ms',600000)]])
+
     def test_velero_requires_complete_metadata_audit(self):
         path=['checks','velero','provider','audit']
         self.assert_evidence_rejected('providers',[(path,None),(path+['level'],'RequestResponse'),
@@ -610,7 +619,7 @@ class PreflightTests(unittest.TestCase):
         path='evidence/providers.json'
         report=json.loads(self.data[path])
         row=report['checks']['velero']
-        short=245+2*(row['provider']['audit']['http_receipts']+16)+1+2+14+4
+        short=245+2*(row['provider']['audit']['http_receipts']+16)+1+2+14+4+29
         row['bound_grants']=row['grant_tls_connections']=short
         row['cadence']['offline_replay']['provenance']['matched_grants']=short
         for item in [row['chain'],*row['signed_queue']['interruptions']]:

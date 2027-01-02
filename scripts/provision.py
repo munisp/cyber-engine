@@ -60,6 +60,10 @@ def extract(root,item,path):
                 member, = [n for n in names if not n.endswith('/') and Path(n).name==tool]
                 subprocess.run(['tar','xOf',path,member],check=True,stdout=f)
         dest.chmod(0o700)
+        if tool == 'etcd':
+            # All three binaries come from the same digest-checked archive.
+            for companion in ('etcdctl', 'etcdutl'):
+                extract(root, item | dict(tool=companion), path)
     else:
         subprocess.run(['tar','xf',path,'--no-same-owner','-C',root],check=True)
 

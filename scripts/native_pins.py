@@ -12,6 +12,8 @@ LOCKS = {
 # Extracted byte length and SHA-256
 FILES = {
     'etcd': (26079416, 'e3d7d2950b4efbebb7c585a5876c2dc7db4a0c4b8ed95939121be853e0c55a27'),
+    'etcdctl': (17207480, 'a2ba61c41f98defc6cca6ecfdf17bf6595965e799b24be46250f344f40427ae9'),
+    'etcdutl': (17248440, 'f60e5660a6d973c46a0aa21e7d505038961b12445c2018e98635d6f33c21dae3'),
     'kube-apiserver': (84046008, '3f676e71f2c933bc7cabb771f7c8d1c07803fcf1475affc9844587d780baee24'),
     'falco': (21681712, '702900ebeee85e03823f817af99a19fcc0389bfc8f9cacab251bcaac0981d02e'),
     'k8saudit': (10990488, '4c28b1bd3b12c5743d70d824055ed147cf3ab355c6d9b4b166959b3b28881acd'),

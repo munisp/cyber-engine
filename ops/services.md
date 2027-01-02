@@ -2,6 +2,43 @@
 
 These are short-lived local service tests with two invented tenants. The native suite uses the actual upstream binaries and libraries. None of the commands require customer addresses, accounts, mounts, cluster access or API keys. The loaded test issuer, development servers and plaintext internal listeners are unsuitable for shared machines.
 
+## Restoring the synthetic Kubernetes metadata store
+
+Rebuild the local runtime with the current provisioner before running
+`make providers`. Both provisioning modes extract etcdctl and etcdutl from
+the same hash-checked etcd 3.6.6 archive as the server. The Velero drill checks
+the extracted files before each use and after shutdown. No external endpoint,
+kubeconfig, backup location or storage plugin is required.
+
+The drill first completes the four original API lifetimes. After both reader
+bindings have been removed it rechecks the signed default object pair and
+keeps the final replacement revisions for the separate control namespace.
+It stops the API server, checks the exact running etcd child and its loopback
+listener, saves a snapshot with etcdctl, verifies its SHA-256 trailer and stops
+the source. All snapshot files stay inside the disposable lab.
+
+The negative control changes one checksum byte in a private copy. The drill
+requires etcdutl to report a checksum error and never starts the resulting
+partial directory. It checks the original file identity and digest before and
+after restoring into another new directory. The supervisor checks the recovered
+database digest, revision and parent identities again before launch. This is
+local continuity under one operator. Independent custody remains unverified.
+
+A fifth API server uses only the restored member. The initializer verifies
+that there are no nodes or pods and checks four named Backup and Restore
+revisions through the metadata API. The two withdrawn readers must each
+receive two denials. The four response IDs must match the closed Metadata
+audit file in order, including actor, namespace, resource, name and status.
+This file is checked separately from the original four signed traces. These
+requests cannot contribute another assessment or authorize resumed delivery.
+
+The scorecard separates snapshot export, restore and copy startup through
+shutdown and audit review. Each duration includes the associated local
+verification work. They exclude the damaged-copy exercise and do not measure
+a production recovery objective. This demonstrates recovery of Kubernetes
+metadata using etcd. The Velero controller, workload data and volume
+restoration remain untested. The assessed restore remains unknown.
+
 ## Indexer continuity during recovery
 
 The Wazuh and OpenCTI drills run separate disposable Indexers. Each supervisor
@@ -67,7 +104,7 @@ run even if the replacement has the same bytes.
 | Local drill | Files checked |
 | --- | --- |
 | Kubernetes audit | etcd, API server, Falco, k8saudit plugin and local rule |
-| Velero | etcd and API server at four starts, CLI for dry-run CRDs and 16 reads |
+| Velero | etcd and API server at five starts, etcdctl once, etcdutl twice, Velero CLI for dry-run CRDs and 16 reads |
 | Wazuh Indexer | Launcher, engine JAR and security plugin JAR at each start, administration script before each role update |
 | OpenCTI | The same Indexer checks plus the GraphQL bundle and loopback preload before each platform start |
 | MISP | MariaDB server, PHP interpreter, initialization script, web entry point, attribute and event controllers, and offline JSON import module |
@@ -485,7 +522,7 @@ At all three control-plane restarts, the lab clears its cached object identities
 
 The drill tests loss of the reader's cached identity state while the parent retains trusted inputs. It does not establish independent custody or recovery after loss of the parent or host. Immediately before and after each of the 16 named CLI reads, including negative controls, the reader verifies its original receipt against current authorization and file identity. After withdrawing the control binding, setup replaces its configuration with identical bytes. An offline receipt check must reject it before any further CLI use. These checks detect changes at observation time. The shared local account remains a trust assumption. The local files are destroyed with the lab. The public report includes counts only.
 
-The disposable API server writes a separate blocking Metadata audit file on each of four starts. The policy selects Velero Backup and Restore GET and LIST operations for the two synthetic readers. Before each start the lab checks the original policy and all previously closed files. It records each new file's identity before launch and pins its revision after both processes exit, including after the forced shutdown. The lab rechecks those revisions and policy before and after reconciling all four files. These samples cannot prove continuous custody.
+The original delivery drill writes a separate blocking Metadata audit file on each of four starts. The snapshot copy uses a fifth file for its own denial checks. The policy selects Velero Backup and Restore GET and LIST operations for the two synthetic readers. Before each start the lab checks the original policy and all previously closed files. It records each new file's identity before launch and pins its revision after both processes exit, including after the forced shutdown. The lab rechecks those revisions and policy before and after reconciling all four files. These samples cannot prove continuous custody.
 
 After both local processes exit at each stop, the observer writes one private,
 signed trace exclusively. Each trace binds the client requests and receipt
