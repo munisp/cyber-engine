@@ -438,6 +438,18 @@ Later misses include deadlines at or after resumption. These client timings cann
                          f"<td>{row['saved']}</td><td>{row['drain_us']/1000:.2f}</td>"
                          f"<td>{row['later_misses']}</td></tr>")
     html_out += "</tbody></table>"
+    html_out += """<h3>When restart checks used the delivery window (ms)</h3>
+<p>The gap starts at the later of the two preceding receipts and ends when checks begin.
+The next three columns divide each pause at the next batch’s original due time and deadline.
+They describe the same pause as the phase table below. Neither capture nor delivery starts early.</p>
+<table><thead><tr><th>After batch</th><th>Gap before checks</th><th>Before next batch due</th>
+<th>During next slot</th><th>After next deadline</th></tr></thead><tbody>"""
+    for batch, row in zip((66,133), stream['pacing']['restart_schedule'], strict=True):
+        html_out += f"<tr><td>{batch}</td>"
+        for field in ('gap_us','before_due_us','first_slot_us','beyond_first_slot_us'):
+            html_out += f"<td>{row[field]/1000:.2f}</td>"
+        html_out += "</tr>"
+    html_out += "</tbody></table>"
     html_out += f"""<h3>Planned restart timing (ms)</h3>
 <p>The replacement interpreters loaded code during ingestion in
 {(stream['planned_imports_us'][0][1]-stream['planned_imports_us'][0][0])/1000:.2f} and

@@ -524,6 +524,39 @@ def delivery_phases(timings, calls):
     return report
 
 
+def finish_window(tracks, count, clock, sleep):
+    """Join both durable receipt histories before restart. Only wait at the final boundary."""
+    require(type(count) is int and count in (*RESTARTS, ROUNDS) and set(tracks) == set(TENANTS),
+            'wrong delivery boundary')
+    now_us = clock()
+    due = (count-1) * INTERVAL_MS * 1000
+    for rows in tracks.values():
+        require(len(rows) == count, 'incomplete delivery window')
+        start, finish = rows[-1]
+        require(type(start) is int and type(finish) is int and due <= start < finish <= now_us,
+                'invalid terminal receipt timing')
+    if count == ROUNDS:
+        deadline = ROUNDS * INTERVAL_MS * 1000
+        while now_us < deadline:
+            sleep((deadline - now_us) / 1_000_000)
+            now_us = clock()
+
+
+def restart_schedule(samples, pauses):
+    """Account for the pause relative to the next unchanged capture and receipt deadline."""
+    interval = INTERVAL_MS * 1000
+    rows = []
+    for count, (begin, end) in zip(RESTARTS, pauses, strict=True):
+        last = max(samples[t][count-1][1] for t in TENANTS)
+        require(last <= begin < end, 'restart before both receipts')
+        due = count * interval
+        before = max(0, min(end, due) - begin)
+        after = max(0, end - max(begin, due + interval))
+        rows.append(dict(last_receipt_us=last, gap_us=begin-last, before_due_us=before,
+                         first_slot_us=end-begin-before-after, beyond_first_slot_us=after))
+    return rows
+
+
 def pacing_summary(samples, pauses, elapsed, phases, replays):
     """All times are relative microseconds. A deadline is the next scheduled slot."""
     interval = INTERVAL_MS * 1000
@@ -543,7 +576,8 @@ def pacing_summary(samples, pauses, elapsed, phases, replays):
                              missed_slots=sum(v > interval for v in ages),
                              first_on_time_after_restart=after)
     return dict(**latency_summary(durations), duration_seconds=round(elapsed/1_000_000, 2),
-                pacing=dict(elapsed_us=elapsed, restart_checks_us=pauses, restart_phases_us=phases, sender_replay=replays,
+                pacing=dict(elapsed_us=elapsed, restart_schedule=restart_schedule(samples, pauses),
+                            restart_checks_us=pauses, restart_phases_us=phases, sender_replay=replays,
                             send_and_receipt_us=samples, tenants=stats))
 
 
@@ -1744,10 +1778,7 @@ def exercise(lab, archive):
             for t in TENANTS:
                 timings[t].extend(window[t])
             n = end
-            # Keep the original schedule across downtime, including the final slot.
-            target = n*INTERVAL_MS*1000
-            while (remaining := target-clock()) > 0:
-                time.sleep(remaining/1_000_000)
+            finish_window(timings, n, clock, time.sleep)
     elapsed = clock()
     captures = {}
     for t in TENANTS:

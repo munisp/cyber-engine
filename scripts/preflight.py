@@ -36,7 +36,8 @@ def retained(events, batches, held=False):
 def check_pacing(pacing, duration, windows, latency):
     """Recompute the published observations without importing the sender."""
     require(type(pacing) is dict and set(pacing) == {
-        'elapsed_us','restart_checks_us','restart_phases_us','sender_replay','send_and_receipt_us','tenants'})
+        'elapsed_us','restart_checks_us','restart_phases_us','sender_replay','send_and_receipt_us','tenants',
+        'restart_schedule'})
     elapsed = pacing['elapsed_us']
     require(type(elapsed) is int and 120_000_000 <= elapsed < 2**63
             and round(elapsed / 1_000_000, 2) == duration)
@@ -96,7 +97,9 @@ def check_pacing(pacing, duration, windows, latency):
         catches = []
         for index, (start, end) in enumerate(((0,66),(66,133),(133,200))):
             if index:
-                _, last = pair(pauses[index-1], max(last, start * 600_000))
+                # Each track must finish before the shared pause. The next
+                # batch still cannot start before its original due time.
+                _, last = pair(pauses[index-1], last)
                 catches.append(None)
             durations = []
             for i in range(start, end):
@@ -114,6 +117,17 @@ def check_pacing(pacing, duration, windows, latency):
                          worst_due_to_receipt_us=max(ages),
                          missed_slots=sum(v > 600_000 for v in ages),
                          first_on_time_after_restart=catches)
+    schedule = []
+    for count, (start, end) in zip((66, 133), pauses, strict=True):
+        latest = max(track[count-1][1] for track in tracks.values())
+        due = count * 600_000
+        # Clamp both slot edges to the measured interval. A late preceding
+        # receipt can place even the first deadline before the pause.
+        left = min(end, max(start, due))
+        right = min(end, max(start, due + 600_000))
+        schedule.append(dict(last_receipt_us=latest, gap_us=start-latest, before_due_us=left-start,
+                             first_slot_us=right-left, beyond_first_slot_us=end-right))
+    exact(pacing['restart_schedule'], schedule)
     exact(pacing['tenants'], totals)
     exact(latency, sorted(pooled)[379])
 

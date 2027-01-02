@@ -792,7 +792,24 @@ The previous lab could count a forced stop as clean when an idle HTTPS connectio
 
 Each provider run records six planned API stops. Two follow sender interruptions. The other four bracket the case and enrollment fault exercises. These are Cyber Engine lifecycle checks. The underlying upstream services have their own recovery evidence.
 
-During a planned pause the supervisor waits for both delivery threads, then retains a private snapshot of the tenant, manifest digest, signed journal tip, delivery position, signed capture count and file identities. This includes unsent batches already covered by the last signed receipt. The capture writer may continue adding later batches. No delivery claims or receipts may be added while paused.
+After batches 66 and 133 the supervisor joins both delivery threads. It requires
+both durable receipt histories to reach the same boundary and starts the planned
+checks immediately. It can use the rest of the preceding slot without sending a
+batch early. Capture and delivery still follow the original monotonic schedule.
+The final wait keeps the full 120-second observation window even if both last
+receipts arrive early. An unresolved response still prevents entry to the next
+window.
+
+For each restart, `pacing.restart_schedule` records the later receipt time and
+the gap until checks begin. Three non-overlapping durations divide the pause
+into time before the next batch is due, time inside that batch’s 600 ms slot
+and time beyond its deadline. A delayed previous delivery can exhaust the slot
+before checks start. Only the overlap with the pause counts in this breakdown.
+Preflight independently checks both receipt histories, reconstructed durations,
+scheduled capture times and actual delivery times. These measurements do not
+establish an availability objective.
+
+During a planned pause the supervisor retains a private snapshot of the tenant, manifest digest, signed journal tip, delivery position, signed capture count and file identities. This includes unsent batches already covered by the last signed receipt. The capture writer may continue adding later batches. No delivery claims or receipts may be added while paused.
 
 The lab keeps the original file identities, revisions and digests of both
 checkpoint receipts and their public keys between renewals. Use the exact

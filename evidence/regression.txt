@@ -618,9 +618,12 @@ test_delivery_phases_reject_incomplete_or_shifted_evidence (tests.test_hold.Pref
 test_delivery_rejects_conflicting_pauses_and_malformed_phases (tests.test_hold.PreflightTests.test_delivery_rejects_conflicting_pauses_and_malformed_phases) ... ok
 test_detached_reviews_require_both_input_counts_and_sidecar_refusals (tests.test_hold.PreflightTests.test_detached_reviews_require_both_input_counts_and_sidecar_refusals) ... ok
 test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt (tests.test_hold.PreflightTests.test_each_provider_recovery_requires_reconciled_withdrawals_and_receipt) ... ok
+test_early_checks_preserve_due_times_backlog_and_later_deadlines (tests.test_hold.PreflightTests.test_early_checks_preserve_due_times_backlog_and_later_deadlines) ... ok
+test_early_restart_does_not_permit_early_or_overlapping_delivery (tests.test_hold.PreflightTests.test_early_restart_does_not_permit_early_or_overlapping_delivery) ... ok
 test_every_recovery_boundary_requires_both_original_receipt_pairs (tests.test_hold.PreflightTests.test_every_recovery_boundary_requires_both_original_receipt_pairs) ... ok
 test_final_deadline_partitions_captures_sends_and_receipts (tests.test_hold.PreflightTests.test_final_deadline_partitions_captures_sends_and_receipts) ... ok
 test_final_deadline_rejects_missing_or_incoherent_timestamps (tests.test_hold.PreflightTests.test_final_deadline_rejects_missing_or_incoherent_timestamps) ... ok
+test_final_window_preserves_whole_interval_even_with_early_wakeup (tests.test_hold.PreflightTests.test_final_window_preserves_whole_interval_even_with_early_wakeup) ... ok
 test_fixture_verdicts_cannot_be_replaced_by_native_verdicts (tests.test_hold.PreflightTests.test_fixture_verdicts_cannot_be_replaced_by_native_verdicts) ... ok
 test_grant_history_must_reconcile_all_provider_checks (tests.test_hold.PreflightTests.test_grant_history_must_reconcile_all_provider_checks) ... ok
 test_grant_tls_counts_must_match_authenticated_results (tests.test_hold.PreflightTests.test_grant_tls_counts_must_match_authenticated_results) ... ok
@@ -654,6 +657,7 @@ test_phase_percentiles_use_individual_batch_durations (tests.test_hold.Preflight
 test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api (tests.test_hold.PreflightTests.test_planned_shutdown_drains_idle_tls_and_refuses_an_exited_api) ... ok
 test_pre_loss_inventory_requires_exact_review_and_no_promotion (tests.test_hold.PreflightTests.test_pre_loss_inventory_requires_exact_review_and_no_promotion) ... ok
 test_preparation_belongs_to_the_prior_delivery_window (tests.test_hold.PreflightTests.test_preparation_belongs_to_the_prior_delivery_window) ... ok
+test_prior_backlog_cannot_be_charged_to_restart_checks (tests.test_hold.PreflightTests.test_prior_backlog_cannot_be_charged_to_restart_checks) ... ok
 test_production_check_never_approves (tests.test_hold.PreflightTests.test_production_check_never_approves) ... ok
 test_provider_publication_cannot_claim_early_delivery (tests.test_hold.PreflightTests.test_provider_publication_cannot_claim_early_delivery) ... ok
 test_provider_read_lags_must_fit_signed_schedule (tests.test_hold.PreflightTests.test_provider_read_lags_must_fit_signed_schedule) ... ok
@@ -727,6 +731,7 @@ test_resealed_recovery_requires_rejection_and_safe_retry_for_each_prefix (tests.
 test_resealed_reference_and_acceptance_substitutions_are_rejected (tests.test_hold.PreflightTests.test_resealed_reference_and_acceptance_substitutions_are_rejected) ... ok
 test_resealed_restart_needs_both_exact_ledger_prefixes (tests.test_hold.PreflightTests.test_resealed_restart_needs_both_exact_ledger_prefixes) ... ok
 test_resealed_restart_read_evidence_requires_both_checks_before_review (tests.test_hold.PreflightTests.test_resealed_restart_read_evidence_requires_both_checks_before_review) ... ok
+test_resealed_restart_schedule_cannot_shift_or_omit_either_window (tests.test_hold.PreflightTests.test_resealed_restart_schedule_cannot_shift_or_omit_either_window) ... ok
 test_resealed_restart_split_needs_both_tenants_and_both_windows (tests.test_hold.PreflightTests.test_resealed_restart_split_needs_both_tenants_and_both_windows) ... ok
 test_resealed_rollback_needs_both_key_changes_and_no_provisional_rows (tests.test_hold.PreflightTests.test_resealed_rollback_needs_both_key_changes_and_no_provisional_rows) ... ok
 test_resealed_rotation_requires_every_phase_and_recovery (tests.test_hold.PreflightTests.test_resealed_rotation_requires_every_phase_and_recovery) ... ok
@@ -747,6 +752,7 @@ test_restart_requires_replay_after_own_reads_before_joint_release (tests.test_ho
 test_restart_split_counts_only_strictly_overdue_deadlines (tests.test_hold.PreflightTests.test_restart_split_counts_only_strictly_overdue_deadlines) ... ok
 test_restart_split_preserves_uncaptured_and_never_counts_the_next_window (tests.test_hold.PreflightTests.test_restart_split_preserves_uncaptured_and_never_counts_the_next_window) ... ok
 test_restart_step_order_and_retention_survive_resealing (tests.test_hold.PreflightTests.test_restart_step_order_and_retention_survive_resealing) ... ok
+test_restart_uses_remaining_time_only_after_both_receipts (tests.test_hold.PreflightTests.test_restart_uses_remaining_time_only_after_both_receipts) ... ok
 test_restored_cases_must_match_both_live_tenant_histories (tests.test_hold.PreflightTests.test_restored_cases_must_match_both_live_tenant_histories) ... ok
 test_retention_claims_bind_each_sender_and_checkpoint (tests.test_hold.PreflightTests.test_retention_claims_bind_each_sender_and_checkpoint) ... ok
 test_rollover_cannot_hide_copy_or_rebuilds_in_ready_time (tests.test_hold.PreflightTests.test_rollover_cannot_hide_copy_or_rebuilds_in_ready_time) ... ok
@@ -1387,6 +1393,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1387 tests in 316.582s
+Ran 1393 tests in 271.239s
 
 OK

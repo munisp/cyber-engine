@@ -1732,17 +1732,18 @@ class PreflightTests(unittest.TestCase):
                             (path+['resume_authorized'], True), (path+['rejected'], ['missing_anchor'])])
         self.assert_evidence_rejected('stream', changes)
 
-    def paced(self, samples, pauses=(25,27)):
+    def paced(self, samples, pauses=(25,27), *, after_receipts=False):
         from scripts.stream import capture_summary, pacing_summary, delivery_phases
         tracks = {t: [] for t in samples}
         barriers = []
         for i in range(200):
             due = i*600_000
             if i in (66,133):
-                start = max(due, *(v[-1][1] for v in tracks.values()))
+                last = max(v[-1][1] for v in tracks.values())
+                start = last if after_receipts else max(last, due)
                 barriers.append([start, start+pauses[len(barriers)]])
                 # Two distinct one-microsecond launches precede batch 67.
-                due = barriers[-1][1] + (2 if i == 66 else 0)
+                due = max(due, barriers[-1][1] + (2 if i == 66 else 0))
             for t, track in tracks.items():
                 start = max(due, track[-1][1] if track else 0)
                 track.append([start, start+round(samples[t][i]*1_000_000)])
@@ -1783,6 +1784,101 @@ class PreflightTests(unittest.TestCase):
                             for first,(_,end) in zip((66,133),barriers)
                             for n in [max(0,min(200,end//600_000+1)-first)]],
             capture=capture_summary(stored,tracks,barriers))
+
+    def test_restart_uses_remaining_time_only_after_both_receipts(self):
+        from scripts.stream import finish_window
+        for count in (66, 133):
+            rows = {t:[[i*600_000, i*600_000+delay] for i in range(count)]
+                    for t,delay in [('harbor',100_000),('summit',200_000)]}
+            at = rows['summit'][-1][1]
+            finish_window(rows, count, lambda: at, self.fail)
+            with self.assertRaises(RuntimeError):
+                finish_window(rows, count, lambda: at-1, self.fail)
+            with self.assertRaises(RuntimeError):
+                finish_window({'harbor':rows['harbor']}, count, lambda: at, self.fail)
+            due = (count-1)*600_000
+            for stamp in ([due-1,at], [due,due], [due,True], [due,float(at)]):
+                rows['summit'][-1] = stamp
+                with self.assertRaises(RuntimeError):
+                    finish_window(rows, count, lambda: at, self.fail)
+            rows['summit'].pop()
+            with self.assertRaises(RuntimeError):
+                finish_window(rows, count, lambda: at, self.fail)
+
+    def test_final_window_preserves_whole_interval_even_with_early_wakeup(self):
+        from scripts.stream import finish_window
+        rows = {t:[[i*600_000, i*600_000+100_000] for i in range(200)]
+                for t in ('harbor','summit')}
+        times = iter((119_500_000,119_900_000,120_000_000))
+        waits = []
+        finish_window(rows, 200, lambda: next(times), waits.append)
+        self.assertEqual(waits,[.5,.1])
+        finish_window(rows, 200, lambda: 120_100_000, self.fail)
+
+    def test_early_checks_preserve_due_times_backlog_and_later_deadlines(self):
+        from scripts.preflight import check_stream
+        baseline = json.loads(self.data['evidence/stream.json'])
+        result = self.paced({'harbor':[.1]*200,'summit':[.2]*200},
+                            (1_230_000,100_000), after_receipts=True)
+        check_stream(baseline | result)
+        timing = result['pacing']
+        self.assertEqual(timing['restart_schedule'], [
+            dict(last_receipt_us=39_200_000, gap_us=0, before_due_us=400_000,
+                 first_slot_us=600_000, beyond_first_slot_us=230_000),
+            dict(last_receipt_us=79_400_000, gap_us=0, before_due_us=100_000,
+                 first_slot_us=0, beyond_first_slot_us=0)])
+        for tenant, track in timing['send_and_receipt_us'].items():
+            self.assertEqual(track[133][0],79_800_000)
+            # The two 200 ms sends at Summit finish 30,002 us after the
+            # second deadline. Harbor catches up on its second send.
+            self.assertEqual(timing['tenants'][tenant]['missed_slots'], {'harbor':1,'summit':2}[tenant])
+            self.assertEqual(track[67][1], {'harbor':40_630_002,'summit':40_830_002}[tenant])
+            self.assertEqual(result['release_checks'][1]['verified_backlog'][tenant]['batches'],0)
+        # Recomputing the schedule cannot legitimize pausing before the slower receipt.
+        timing['send_and_receipt_us']['summit'][65][1] += 1
+        timing['restart_schedule'][0].update(last_receipt_us=39_200_001, gap_us=-1)
+        with self.assertRaises(ValueError):
+            check_stream(baseline | result)
+
+    def test_early_restart_does_not_permit_early_or_overlapping_delivery(self):
+        from scripts.preflight import check_pacing
+        for delay, invalid in ((100_000, 39_599_999), (800_000, 39_899_999)):
+            sample = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (delay,100_000),
+                                after_receipts=True)
+            timing = sample['pacing']
+            def validate():
+                check_pacing(timing, sample['duration_seconds'], sample['latency_windows'],
+                             sample['p95_batch_ms'])
+            validate()
+            # Start one microsecond before the due time or the end of checks.
+            # Preserve the duration and recompute any change to the worst age.
+            track = timing['send_and_receipt_us']['harbor']
+            track[66] = [invalid, invalid+100_000]
+            if delay > 500_000:
+                timing['tenants']['harbor']['worst_due_to_receipt_us'] = invalid+100_000-39_600_000
+            with self.assertRaises(ValueError):
+                validate()
+
+    def test_prior_backlog_cannot_be_charged_to_restart_checks(self):
+        from scripts.stream import restart_schedule
+        samples = {t:[[0,0] for _ in range(133)] for t in ('harbor','summit')}
+        samples['summit'][65][1] = 40_300_000
+        samples['harbor'][132][1] = 80_000_000
+        windows = restart_schedule(samples, [[40_310_000,40_320_000],[80_100_000,80_500_000]])
+        self.assertEqual(windows, [
+            dict(last_receipt_us=40_300_000, gap_us=10_000, before_due_us=0,
+                 first_slot_us=0, beyond_first_slot_us=10_000),
+            dict(last_receipt_us=80_000_000, gap_us=100_000, before_due_us=0,
+                 first_slot_us=300_000, beyond_first_slot_us=100_000)])
+
+    def test_resealed_restart_schedule_cannot_shift_or_omit_either_window(self):
+        path = ['pacing','restart_schedule']
+        changes = [(path, [])]
+        for index in (0,1):
+            changes.extend((path+[index,key], False) for key in
+                           ('last_receipt_us','before_due_us','gap_us','first_slot_us','beyond_first_slot_us'))
+            changes.append((path+[index,'gap_us'], -1))
+        self.assert_evidence_rejected('stream', changes)
 
     def test_release_cannot_omit_a_batch_due_at_the_decision(self):
         from scripts.preflight import check_stream
