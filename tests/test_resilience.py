@@ -524,6 +524,61 @@ class WithdrawalEvidence(unittest.TestCase):
             setattr(obj,key,previous)
         self.assertEqual(delays,[])
 
+    def rejoin_route(self, observations, pauses, prior=2):
+        from types import SimpleNamespace as Row
+        from scripts.quorum import check_history_route
+        brokers={i:(f'127.0.0.1:{9000+i}',None) for i in (1,2,3)}
+        name='receipts.summit'
+        def read():
+            leader,isrs,change=next(observations)
+            part=Row(id=0,leader=leader,replicas=[1,2,3],isrs=isrs,error=None)
+            topic=Row(topic=name,error=None,partitions={0:part})
+            meta=Row(cluster_id='lab',topics={name:topic},
+                     brokers={i:Row(id=i,host='127.0.0.1',port=9000+i) for i in brokers})
+            if change:
+                change(meta,part)
+            return meta
+        return check_history_route(read,'lab',brokers,name,{1,2,3},3,
+                                   rejoining_from=prior,pause=pauses.append)
+
+    def test_rejoin_waits_for_current_leader_and_all_replicas(self):
+        pauses=[]
+        old=(2,[3,2],None)
+        replies=iter([old]*19+[(3,[3,1,2],None)])
+        self.assertEqual(self.rejoin_route(replies,pauses),
+                         [dict(leader=2,in_sync=[2,3])]*19+[dict(leader=3,in_sync=[1,2,3])])
+        self.assertEqual(pauses,[.1]*19)
+
+    def test_rejoin_stops_on_stale_view_before_another_read(self):
+        pauses=[]
+        replies=iter([(2,[2,3],None)]*20+[(3,[1,2,3],None)])
+        with self.assertRaisesRegex(RuntimeError,'stale history route'):
+            self.rejoin_route(replies,pauses)
+        self.assertEqual(pauses,[.1]*19)
+        self.assertEqual(next(replies)[1],[1,2,3])
+
+    def test_rejoin_cannot_wait_on_an_unrelated_or_malformed_topology(self):
+        for reply in [(3,[2,3],None),(2,[1,2,3],None),(2,[1,2],None),(2,[2,2,3],None),
+                      (3,[True,2,3],None),(2,[2,3],lambda m,p:m.brokers.pop(1)),
+                      (2,[2,3],lambda m,p:setattr(m.brokers[1],'port',9002)),
+                      (2,[2,3],lambda m,p:setattr(m,'cluster_id','other')),
+                      (2,[2,3],lambda m,p:setattr(p,'replicas',[1,2,4])),
+                      (2,[2,3],lambda m,p:setattr(p,'id',False)),
+                      (2,[2,3],lambda m,p:m.topics.update(other=None))]:
+            pauses=[]
+            with self.subTest(reply=reply), self.assertRaises(RuntimeError):
+                self.rejoin_route(iter([reply]),pauses)
+            self.assertEqual(pauses,[])
+        for prior in (None,1,True,2.0):
+            with self.assertRaises(RuntimeError):
+                self.rejoin_route(iter([(2,[2,3],None)]),[],prior)
+
+    def test_rejoin_rechecks_identity_after_a_valid_wait(self):
+        pauses=[]
+        with self.assertRaisesRegex(RuntimeError,'changed history route'):
+            self.rejoin_route(iter([(2,[2,3],None),(3,[1,2,3],lambda m,p:m.brokers.pop(3))]),pauses)
+        self.assertEqual(pauses,[.1])
+
     def test_metadata_origin_topic_and_error(self):
         from types import SimpleNamespace as Row
         from scripts.quorum import metadata_decision

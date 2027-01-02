@@ -1150,6 +1150,20 @@ class PreflightTests(unittest.TestCase):
         self.data[path]=original
         self.seal()
 
+    def test_resealed_kafka_route_requires_each_tenant_and_phase(self):
+        writes=json.loads(self.data['evidence/resilience.json'])['kafka']['write_checks']
+        path=['kafka','write_checks',2,'routes']
+        old=dict(leader=writes[1]['leaders']['harbor'],in_sync=[2,3])
+        ready=dict(leader=writes[2]['leaders']['harbor'],in_sync=[1,2,3])
+        first=path+[0,'observations']
+        self.assert_evidence_rejected('resilience',[
+            (path, writes[2]['routes'][:-1]), (path+[0,'tenant'],'summit'),
+            (first,[]), (first,[old]), (first,[old]*20+[ready]),
+            (first,[dict(old,leader=5-old['leader']),ready]),
+            (first,[ready,ready]), (first,[dict(ready,in_sync=[True,2,3])]),
+            (first,[dict(ready,leader=float(ready['leader']))]),
+            (['kafka','write_checks',0,'routes',0,'observations'],[dict(ready,leader=1)]*2)])
+
     def test_resealed_reader_history_requires_interruption_and_complete_replay(self):
         path=['kafka','write_checks',2,'readers']
         history=json.loads(self.data['evidence/resilience.json'])['kafka']['write_checks'][2]['readers']

@@ -94,37 +94,29 @@
     "publisher_observations": {
       "harbor": [
         [
+          3,
+          "visible"
+        ],
+        [
           1,
+          "visible"
+        ],
+        [
+          3,
           "visible"
         ],
         [
           2,
           "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
         ]
       ],
       "summit": [
         [
-          3,
-          "visible"
-        ],
-        [
           1,
           "visible"
         ],
         [
           3,
-          "visible"
-        ],
-        [
-          1,
           "visible"
         ],
         [
@@ -138,16 +130,16 @@
       "summit": "receipt_verified"
     },
     "recovery_marks_us": [
-      64884,
-      11569486,
-      12969649,
-      14561674
+      32751,
+      13297055,
+      14628227,
+      16145812
     ],
     "replicas_after_rejoin": 3,
     "setup_origins": [
       [
-        3,
-        2
+        2,
+        1
       ]
     ],
     "tenants": {
@@ -183,11 +175,11 @@
           "denied"
         ],
         [
-          2,
+          1,
           "denied"
         ],
         [
-          1,
+          2,
           "denied"
         ],
         [
@@ -197,27 +189,15 @@
       ],
       "before": [
         [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
-          1,
-          "visible"
-        ],
-        [
           3,
+          "visible"
+        ],
+        [
+          1,
+          "visible"
+        ],
+        [
+          2,
           "visible"
         ]
       ]
@@ -247,6 +227,34 @@
             "verified": 0
           }
         ],
+        "routes": [
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  1,
+                  2,
+                  3
+                ],
+                "leader": 1
+              }
+            ],
+            "tenant": "harbor"
+          },
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  1,
+                  2,
+                  3
+                ],
+                "leader": 1
+              }
+            ],
+            "tenant": "summit"
+          }
+        ],
         "verified_reports": {
           "harbor": 12,
           "summit": 12
@@ -274,6 +282,32 @@
             "ranges": 2,
             "tenant": "summit",
             "verified": 12
+          }
+        ],
+        "routes": [
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  2,
+                  3
+                ],
+                "leader": 2
+              }
+            ],
+            "tenant": "harbor"
+          },
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  2,
+                  3
+                ],
+                "leader": 2
+              }
+            ],
+            "tenant": "summit"
           }
         ],
         "verified_reports": {
@@ -317,13 +351,67 @@
             "verified": 24
           }
         ],
+        "routes": [
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  1,
+                  2,
+                  3
+                ],
+                "leader": 2
+              }
+            ],
+            "tenant": "harbor"
+          },
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  1,
+                  2,
+                  3
+                ],
+                "leader": 2
+              }
+            ],
+            "tenant": "summit"
+          },
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  1,
+                  2,
+                  3
+                ],
+                "leader": 2
+              }
+            ],
+            "tenant": "harbor"
+          },
+          {
+            "observations": [
+              {
+                "in_sync": [
+                  1,
+                  2,
+                  3
+                ],
+                "leader": 2
+              }
+            ],
+            "tenant": "summit"
+          }
+        ],
         "verified_reports": {
           "harbor": 12,
           "summit": 12
         }
       }
     ],
-    "write_recovery_ms": 14562
+    "write_recovery_ms": 16146
   },
   "kafka_origin": {
     "checks": [
@@ -352,32 +440,32 @@
       },
       "retired": {
         "lifetime_seconds": 300,
-        "remaining_seconds": 268
+        "remaining_seconds": 262
       }
     },
     "disabled": 403,
     "handoff_ms": {
-      "initial": 22062,
-      "rollover": 27856
+      "initial": 27845,
+      "rollover": 33869
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
     "issuer_start": {
       "initial": {
-        "build_ms": 9917,
-        "copy_ms": 883,
+        "build_ms": 11776,
+        "copy_ms": 820,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 20871,
+        "ready_ms": 26739,
         "realm": "engine",
         "signing_bits": 2048
       },
       "rollover": {
-        "build_ms": 9917,
+        "build_ms": 11776,
         "copy_ms": 618,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 26898,
+        "ready_ms": 32795,
         "realm": "engine",
         "signing_bits": 2048
       }
@@ -393,7 +481,7 @@
   "postgres": {
     "mode": "remote_apply",
     "primary_stopped": true,
-    "recovery_ms": 279,
+    "recovery_ms": 309,
     "standby_promoted": true,
     "tenants": {
       "harbor": {

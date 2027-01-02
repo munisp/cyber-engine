@@ -726,6 +726,7 @@ test_resealed_indexer_grant_total_requires_all_retention_checks (tests.test_hold
 test_resealed_indexer_report_needs_both_checks_and_ordered_exits (tests.test_hold.PreflightTests.test_resealed_indexer_report_needs_both_checks_and_ordered_exits) ... ok
 test_resealed_indexer_retention_requires_both_read_modes_in_each_phase (tests.test_hold.PreflightTests.test_resealed_indexer_retention_requires_both_read_modes_in_each_phase) ... ok
 test_resealed_interruption_requires_original_sender_files (tests.test_hold.PreflightTests.test_resealed_interruption_requires_original_sender_files) ... ok
+test_resealed_kafka_route_requires_each_tenant_and_phase (tests.test_hold.PreflightTests.test_resealed_kafka_route_requires_each_tenant_and_phase) ... ok
 test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks (tests.test_hold.PreflightTests.test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks) ... ok
 test_resealed_local_issuer_source_and_startup_must_match (tests.test_hold.PreflightTests.test_resealed_local_issuer_source_and_startup_must_match) ... ok
 test_resealed_metric_receipts_must_match_both_tenants (tests.test_hold.PreflightTests.test_resealed_metric_receipts_must_match_both_tenants) ... ok
@@ -1128,6 +1129,10 @@ test_history_reader_rechecks_live_replication_and_tenant_route (tests.test_resil
 test_incomplete_withdrawal_or_reappearing_access_rejected (tests.test_resilience.WithdrawalEvidence.test_incomplete_withdrawal_or_reappearing_access_rejected) ... ok
 test_metadata_origin_topic_and_error (tests.test_resilience.WithdrawalEvidence.test_metadata_origin_topic_and_error) ... ok
 test_reader_waits_for_an_up_broker_with_pinned_id_and_address (tests.test_resilience.WithdrawalEvidence.test_reader_waits_for_an_up_broker_with_pinned_id_and_address) ... ok
+test_rejoin_cannot_wait_on_an_unrelated_or_malformed_topology (tests.test_resilience.WithdrawalEvidence.test_rejoin_cannot_wait_on_an_unrelated_or_malformed_topology) ... ok
+test_rejoin_rechecks_identity_after_a_valid_wait (tests.test_resilience.WithdrawalEvidence.test_rejoin_rechecks_identity_after_a_valid_wait) ... ok
+test_rejoin_stops_on_stale_view_before_another_read (tests.test_resilience.WithdrawalEvidence.test_rejoin_stops_on_stale_view_before_another_read) ... ok
+test_rejoin_waits_for_current_leader_and_all_replicas (tests.test_resilience.WithdrawalEvidence.test_rejoin_waits_for_current_leader_and_all_replicas) ... ok
 test_bad_second_proof_stops_before_any_database_is_opened (tests.test_restart.GuardedRestart.test_bad_second_proof_stops_before_any_database_is_opened) ... ok
 test_first_request_checks_restart_interior_tail_and_source_projection (tests.test_restart.GuardedRestart.test_first_request_checks_restart_interior_tail_and_source_projection) ... ok
 test_full_history_is_checked_even_when_signed_tag_survives (tests.test_restart.GuardedRestart.test_full_history_is_checked_even_when_signed_tag_survives) ... ok
@@ -1428,6 +1433,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1428 tests in 397.527s
+Ran 1433 tests in 381.260s
 
 OK

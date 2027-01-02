@@ -995,11 +995,24 @@ def check_kafka_writes(kafka):
     require(type(writes) is list and len(writes)==3)
     for i,(phase,allowed) in enumerate([('initial',{1}),('leader_loss',{2,3}),('rejoined',{1,2,3})]):
         row=writes[i]
-        require(type(row) is dict and set(row)=={'leaders','prefixes','verified_reports','phase','readers'}
+        require(type(row) is dict and set(row)=={'leaders','prefixes','verified_reports','phase','readers','routes'}
                 and row['phase']==phase and type(row['leaders']) is dict
                 and set(row['leaders'])=={'harbor','summit'} and integers(row['leaders'].values())
                 and set(row['leaders'].values())<=allowed)
         check_history_readers(row['readers'],i)
+        routes=row['routes']
+        require(type(routes) is list and len(routes)==len(row['readers']))
+        for reader,route in zip(row['readers'],routes,strict=True):
+            tenant=reader['tenant']
+            require(type(route) is dict and type(route.get('observations')) is list)
+            count=len(route['observations'])
+            require(1<=count<=20 and (i or count==1))
+            current=dict(leader=row['leaders'][tenant], in_sync=[2,3] if i==1 else [1,2,3])
+            prior=[]
+            if i:
+                prior=[dict(leader=writes[i-1]['leaders'][tenant],
+                            in_sync=[2,3] if i==2 else [1,2,3])]*(count-1)
+            exact(route,dict(tenant=tenant,observations=[*prior,current]))
         exact(row['prefixes'],dict(harbor=12*i,summit=12*i))
         exact(row['verified_reports'],dict(harbor=12,summit=12))
 

@@ -170,12 +170,14 @@ class Recovery:
         install(lab.pg)
         self.records={t:dict(start_positions=[],committed=0,redeliveries=0) for t in TENANTS}
 
-    def prefixes(self,expected,brokers,leaders,*,retirement):
+    def prefixes(self,expected,brokers,leaders,*,retirement,rejoining_from):
         """Use each tenant's read-only identity before allowing either publisher."""
         histories={t:tuple(map(digest,expected[t])) for t in TENANTS}
         require(not retirement or all(len(v)==24 for v in histories.values()),'retirement phase')
+        require((rejoining_from is not None)==retirement, 'missing prior history topology')
         pending=retirement
         readers=[]
+        routes=[]
         def check_topics():
             require(describe(self.admin,self.cluster,self.topics)==self.streams,
                     'topic changed during replay')
@@ -207,7 +209,11 @@ class Recovery:
                 # uncached range read. Charge setup to the original deadline.
                 def route():
                     return client.list_topics(topic=stream.topic,timeout=remaining())
-                check_history_route(route,self.cluster,brokers,stream.topic,live,leader)
+                previous = rejoining_from[tenant] if retirement else None
+                observations = check_history_route(route,self.cluster,brokers,stream.topic,live,leader,
+                                                   rejoining_from=previous)
+                remaining()
+                routes.append(dict(tenant=tenant, observations=observations))
                 if manifest:
                     client.assign([part])
                 def bounds():
@@ -221,7 +227,7 @@ class Recovery:
                 readers.append(record)
 
         counts=replay_histories(check_topics,replay,retirement=retirement)
-        return counts,readers
+        return counts,readers,routes
 
     def drain(self,expected,phase):
         require(phase in (0,1,2) and all(len(v['start_positions'])==phase for v in self.records.values()),

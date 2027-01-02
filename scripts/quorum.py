@@ -13,15 +13,16 @@ from scripts import broker_access
 def same_cluster(meta,cluster,brokers,required):
     # Never infer cluster identity or tenant routing from broker count alone.
     return (meta.cluster_id==cluster and required<=set(meta.brokers)<=set(brokers)
-            and all(type(i) is int and b.id==i and f'{b.host}:{b.port}'==brokers[i][0]
+            and all(type(i) is int and type(b.id) is int and b.id==i and f'{b.host}:{b.port}'==brokers[i][0]
                     for i,b in meta.brokers.items()))
 
 
 def partition_ready(topic,expected,leader):
-    if topic.error or set(topic.partitions)!={0}:
+    if topic.error or set(topic.partitions)!={0} or type(next(iter(topic.partitions))) is not int:
         return False
     p=topic.partitions[0]
-    return (not p.error and p.id==0 and p.leader in expected and
+    return (not p.error and type(p.id) is int and p.id==0 and type(p.leader) is int and p.leader in expected
+            and all(type(node) is int for node in (*p.replicas,*p.isrs)) and
             len(p.replicas)==3 and set(p.replicas)=={1,2,3} and
             len(p.isrs)==len(expected) and set(p.isrs)==expected and
             (leader is None or p.leader==leader))
@@ -36,17 +37,30 @@ def history_route(brokers, count, leader):
     return live, ','.join(brokers[i][0] for i in sorted(live))
 
 
-def check_history_route(read, cluster, brokers, topic, live, leader, *, pause=sleep):
-    """Allow only the exact pre-shutdown topology to lag during leader transfer."""
+def check_history_route(read, cluster, brokers, topic, live, leader, *, rejoining_from=None, pause=sleep):
+    """Wait only for the preceding phase. No assignment until the current route is visible."""
+    require(live in ({2,3},{1,2,3}) and type(leader) is int and leader in live,
+            'invalid target history topology')
+    previous = None
+    if rejoining_from is not None:
+        require(live=={1,2,3} and type(rejoining_from) is int and rejoining_from in (2,3),
+                'invalid prior history leader')
+        previous = ({2,3},rejoining_from)
+    elif live=={2,3}:
+        previous = ({1,2,3},1)
+    observations = []
     for attempt in range(20):
         meta=read()
         require(same_cluster(meta,cluster,brokers,live) and set(meta.topics)=={topic}
                 and meta.topics[topic].topic==topic, 'changed history route')
         view=meta.topics[topic]
-        if partition_ready(view,live,leader):
-            return
-        require(live=={2,3} and partition_ready(view,{1,2,3},1),
+        ready=partition_ready(view,live,leader)
+        require(ready or (previous is not None and partition_ready(view,*previous)),
                 'unexpected history replication')
+        partition=view.partitions[0]
+        observations.append(dict(leader=partition.leader, in_sync=sorted(partition.isrs)))
+        if ready:
+            return observations
         if attempt<19:
             pause(.1)
     raise RuntimeError('stale history route')
@@ -379,7 +393,9 @@ group.initial.rebalance.delay.ms=0
         require(phase<3 and len(stages)==phase+1 and
                 all(len(expected[t])==phase*12 for t in TENANTS),'wrong sender phase')
         # No writes until both retained prefixes match, including their topic IDs.
-        prefixes,readers=recovery.prefixes(expected,brokers,leaders,retirement=phase==2)
+        prior = writes[1]['leaders'] if phase==2 else None
+        prefixes,readers,routes=recovery.prefixes(expected,brokers,leaders,retirement=phase==2,
+                                                   rejoining_from=prior)
         require(prefixes=={t:len(expected[t]) for t in TENANTS},'incomplete pre-publication histories')
         validated=monotonic_ns()
         deliveries={t:[] for t in TENANTS}
@@ -396,7 +412,7 @@ group.initial.rebalance.delay.ms=0
         require(pending==[0,0],'missing broker acknowledgement')
         reports={t:confirm_acks(recovery.streams[t],tuple(map(digest,expected[t])),
                                 keys[t],deliveries[t]) for t in TENANTS}
-        writes.append(dict(phase=stages[-1],leaders=dict(leaders),prefixes=prefixes,readers=readers,
+        writes.append(dict(phase=stages[-1],leaders=dict(leaders),prefixes=prefixes,readers=readers,routes=routes,
                            verified_reports=reports))
         return validated,monotonic_ns()
     recovery=Recovery(lab,clients['reader'],admin,cluster,topics,keys)
