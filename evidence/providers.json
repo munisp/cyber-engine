@@ -6,11 +6,11 @@
       "bound_grants": 201,
       "cadence": {
         "active_read_lag_seconds": [
-          3,
+          4,
           0,
-          0
+          1
         ],
-        "before_due_seconds": 57,
+        "before_due_seconds": 56,
         "case_history": {
           "gap_events": 0,
           "passes_before_case": 0,
@@ -471,11 +471,11 @@
       "bound_grants": 141,
       "cadence": {
         "active_read_lag_seconds": [
-          4,
-          0,
+          7,
+          1,
           0
         ],
-        "before_due_seconds": 56,
+        "before_due_seconds": 53,
         "case_history": {
           "gap_events": 1,
           "passes_before_case": 0,
@@ -483,7 +483,7 @@
           "reused_reports": 2,
           "scheduler_updates": 1
         },
-        "elapsed_seconds": 64,
+        "elapsed_seconds": 63,
         "following_seconds": 60,
         "generation": 7,
         "guard": {
@@ -498,7 +498,7 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 4,
+        "late_seconds": 3,
         "manual_run": false,
         "matched_status_reads": 4,
         "new_observations": 0,
@@ -584,7 +584,7 @@
             "revoked_plans": 2
           }
         },
-        "recovery_seconds": 1,
+        "recovery_seconds": 0,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -732,15 +732,15 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 51965
+            "ready_ms": 57404
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 15327
+            "ready_ms": 17527
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 13793
+            "ready_ms": 15554
           }
         ],
         "lifecycle_preserved": true,
@@ -760,7 +760,7 @@
             74
           ]
         },
-        "recovered_ms": 14771,
+        "recovered_ms": 16669,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -977,11 +977,11 @@
       "bound_grants": 521,
       "cadence": {
         "active_read_lag_seconds": [
-          4,
+          5,
           0,
           0
         ],
-        "before_due_seconds": 56,
+        "before_due_seconds": 55,
         "case_history": {
           "gap_events": 0,
           "passes_before_case": 0,
@@ -1286,7 +1286,7 @@
             "kubernetes": -9
           },
           "peer_denials": 2,
-          "recovery_ms": 5195
+          "recovery_ms": 4765
         },
         "isolation": {
           "closing_metadata_checks": 6,
@@ -1326,14 +1326,14 @@
         "snapshot": {
           "controller": false,
           "damaged_snapshot_rejected": true,
-          "export_ms": 123,
+          "export_ms": 55,
           "matched_audit_ids": 4,
           "metadata_revisions": 4,
           "nodes": 0,
-          "restore_ms": 82,
+          "restore_ms": 62,
           "resume_authorized": false,
           "scope": "synthetic etcd metadata",
-          "startup_and_review_ms": 4820,
+          "startup_and_review_ms": 5614,
           "withdrawn_denials": 4,
           "workloads": 0
         },
@@ -1506,10 +1506,10 @@
       "cadence": {
         "active_read_lag_seconds": [
           4,
-          1,
+          0,
           0
         ],
-        "before_due_seconds": 56,
+        "before_due_seconds": 55,
         "case_history": {
           "gap_events": 1,
           "passes_before_case": 0,
@@ -1815,7 +1815,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 6637,
+          "cutover_ms": 6327,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1826,9 +1826,9 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 13476,
+          "restart_ms": 12974,
           "scoped_reads": 2,
-          "withdrawn_ms": 12789
+          "withdrawn_ms": 14864
         }
       },
       "quarantine": {

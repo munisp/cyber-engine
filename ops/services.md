@@ -904,7 +904,15 @@ encoding if the schema permits nested values or other character sets. Every
 replay still checks the complete saved envelope, signed manifest reference
 and capture signature.
 
-After verified shutdown the supervisor compares the private configuration with the expected stopped state. Two workers use this frozen copy to replay local files after both checkpoints have been signed. On renewal, replay may overlap the deliberate reviewer refusal. The workers share a lock for local file replay and ledger comparison. Each releases the lock while waiting for the supervisor to confirm the same configuration again after the reviewer trial. Before ledger access each worker compares the file identities and signed position with the retained boundary again. A mismatch blocks resumption for both tenants. Capture and normal delivery still run concurrently.
+After both senders pause, the supervisor checks the expected private configuration
+and pins its file revision. Two workers can replay signed sender files during
+API shutdown. Both workers must finish replay before checkpoint preparation. They cannot query the ledger or
+resume delivery at this stage. The supervisor verifies shutdown, checks the
+same configuration and file revision at shutdown, after both file checks and
+after signing. Both original sender positions and file revisions are checked
+together after replay. A failed replay or changed prefix blocks signing
+for both senders. A separate worker runs the stale checkpoint trial so two waiting
+senders cannot block it. The workers share a lock for local file replay and ledger comparison. Each releases the lock while waiting for the supervisor to confirm the same configuration again after the reviewer trial. Before ledger access each worker compares the file identities and signed position with the retained boundary again. A mismatch blocks resumption for both tenants. Capture and normal delivery still run concurrently.
 
 Before releasing either inventory sender, the supervisor reconstructs every
 acknowledged batch for each tenant in the same read-only snapshot as the ledger
@@ -923,6 +931,15 @@ No body or identifier enters the timing report. The two planned pauses check
 If even one required body has been retired, keep both senders stopped and
 use offline retention review. A verified retirement can explain a missing
 body but cannot reconstruct it or authorize a retry.
+
+The shutdown interval includes scheduling the two file workers and draining
+the old API. The report measures how much actual file replay falls inside
+that interval and how much remains after shutdown. The file join interval
+covers any remaining replay, scheduling and scope checks. The total replay
+time before launch (`review_overlap_us`) excludes waits for a turn or
+approval. Release review recomputes the split from raw timestamps and
+requires file replay to end before checkpoint preparation. Overlap measures
+concurrent work and cannot establish a reduction in downtime.
 
 The sender timings record when each worker joins the queue (`queued_us`), begins file replay (`first_us`), finishes replay (`replayed_us`), obtains review clearance (`permitted_us`), begins ledger comparison (`joining_us`) and finishes (`last_us`). The two waits for the shared lock include scheduling delay. Their sum (`turn_wait_us`) excludes time waiting for review. Release review recomputes the sum and checks that none of the four working intervals intersect.
 

@@ -923,6 +923,80 @@ class CaptureRecovery(unittest.TestCase):
         with self.assertRaisesRegex(OSError,'staging interrupted'):
             verify(self.fail)
 
+    def test_sender_scope_requires_original_revision_until_signing(self):
+        from types import SimpleNamespace
+        from cyberengine.stage import write_private
+        from cyberengine.store import canonical
+        from scripts.stream import freeze_sender_scope
+        path = self.root/'plan'
+        lab = SimpleNamespace(path=path)
+        raw = canonical(self.cfg).encode()
+        write_private(path, raw)
+        with self.assertRaises(RuntimeError):
+            freeze_sender_scope(lab, dict(self.cfg, issuer='different'))
+        config, unchanged = freeze_sender_scope(lab, self.cfg)
+        self.assertEqual(config, dict(self.cfg, _root=self.root))
+        unchanged()
+        replacement = self.root/'new'
+        write_private(replacement, raw)
+        replacement.replace(path)
+        with self.assertRaisesRegex(RuntimeError, 'sender scope'):
+            unchanged()
+
+    def test_scope_change_while_draining_aborts_both_prepared_senders(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from time import monotonic_ns
+        from types import SimpleNamespace
+        from cyberengine.stage import write_private
+        from cyberengine.store import canonical
+        from scripts.stream import freeze_sender_scope, pause_senders, restart_senders
+
+        boxes, restore = self.paired_senders()
+        boundary = pause_senders(boxes, 1)
+        path = self.root/'config'
+        write_private(path, canonical(self.cfg).encode())
+        _, unchanged = freeze_sender_scope(SimpleNamespace(path=path), self.cfg)
+        opened = {t: Event() for t in boxes}
+
+        def reopen(t):
+            box = restore(t)
+            opened[t].set()
+            return box
+
+        def drain():
+            self.assertTrue(all(event.wait(5) for event in opened.values()))
+            path.write_text(canonical(dict(self.cfg, tenants={})))
+            unchanged()
+            self.fail('release after scope change')
+
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(RuntimeError, 'sender scope'):
+                restart_senders(pool, boundary, 1, reopen, self.fail, self.fail,
+                                monotonic_ns, drain=drain, review=self.fail, confirm=self.fail)
+            self.assertEqual(pool.submit(pause_senders, boxes, 1).result(timeout=5), boundary)
+
+    def test_failed_file_replay_prevents_checkpoint_signing_after_shutdown(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from time import monotonic_ns
+        from scripts.stream import pause_senders, restart_senders
+        boxes, restore = self.paired_senders()
+        boundary = pause_senders(boxes, 1)
+        drained = []
+
+        def reopen(t):
+            if t == 'summit':
+                raise ValueError('unverified sender')
+            return restore(t)
+
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(ValueError, 'unverified sender'):
+                restart_senders(pool, boundary, 1, reopen, self.fail, self.fail,
+                                monotonic_ns, drain=lambda: drained.append(True),
+                                review=self.fail, confirm=self.fail)
+            self.assertEqual(drained, [True])
+            self.assertEqual(pause_senders(boxes, 1), boundary)
+
     def test_replay_reads_local_files_during_review_but_waits_to_compare_ledgers(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
@@ -986,6 +1060,39 @@ class CaptureRecovery(unittest.TestCase):
                 restart_senders(pool, boundary, 1, reopen, self.fail, self.fail,
                                 monotonic_ns, review=refuse, confirm=self.fail)
             self.assertEqual(pool.submit(pause_senders, boxes, 1).result(timeout=5), boundary)
+
+    def test_file_replacement_during_shutdown_blocks_signing(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from time import monotonic_ns
+        from scripts.stream import pause_senders, restart_senders
+        boxes,restore=self.paired_senders()
+        replayed=Event()
+
+
+        def reopen(tenant):
+            box=restore(tenant)
+            if tenant=='harbor':
+                original=box.confirm_restart
+                def check(expected):
+                    original(expected)
+                    replayed.set()
+                box.confirm_restart=check
+            return box
+
+        def drain():
+            self.assertTrue(replayed.wait(5))
+            old=self.journal/'2.witness'
+            other=self.root/'replacement'
+            other.write_bytes(old.read_bytes())
+            other.chmod(0o600)
+            other.replace(old)
+
+
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(RuntimeError,'before signing'):
+                restart_senders(pool,pause_senders(boxes,1),1,reopen,self.fail,
+                                self.fail,monotonic_ns,drain=drain,review=self.fail,confirm=self.fail)
 
     def test_file_replacement_during_review_blocks_ledger_and_delivery(self):
         from concurrent.futures import ThreadPoolExecutor

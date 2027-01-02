@@ -58,7 +58,7 @@ def check_pacing(pacing, duration, windows, latency):
     for index, phase in enumerate(phases):
         start, end = pair(pauses[index], 0)
         require(type(phase) is dict and set(phase) == {
-            'pinning','shutdown','stale_refusal','signing','reviewer_refusal','startup','validation'})
+            'pinning','shutdown','file_join','stale_refusal','signing','reviewer_refusal','startup','validation'})
         require(integers(phase.values()) and sum(phase.values()) == end-start)
         for name, value in phase.items():
             skipped = index == 0 and name in ('stale_refusal','reviewer_refusal')
@@ -68,20 +68,25 @@ def check_pacing(pacing, duration, windows, latency):
         launch = ready - phase['startup']
         replay = replays[index]
         require(type(replay) is dict and set(replay) == set(tracks))
-        signed = launch - phase['reviewer_refusal']
+        drain = start + phase['pinning']
+        closed = drain + phase['shutdown']
+        joined = closed + phase['file_join']
         intervals = []
         for row in replay.values():
             require(type(row) is dict and set(row) == {
                 'queued_us','first_us','replayed_us','permitted_us','joining_us','last_us',
-                'turn_wait_us','records','review_overlap_us','overlap_us'}
+                'turn_wait_us','records','review_overlap_us','overlap_us',
+                'drain_overlap_us','post_shutdown_us'}
                 and integers(row.values()))
             first, last = row['first_us'], row['last_us']
             replayed, joining = row['replayed_us'], row['joining_us']
             queued, permitted = row['queued_us'], row['permitted_us']
             intervals.extend([(first,replayed), (joining,last)])
-            require(signed <= queued <= first < replayed <= permitted <= joining < last <= end
+            require(drain <= queued <= first < replayed <= joined <= permitted <= joining < last <= end
                     and permitted >= launch and row['turn_wait_us'] == first-queued+joining-permitted
                     and row['records'] == (133,267)[index]
+                    and row['drain_overlap_us'] == max(0,min(replayed,closed)-first)
+                    and row['post_shutdown_us'] == max(0,replayed-max(first,closed))
                     and row['review_overlap_us'] == max(0,min(replayed,launch)-first)
                     and row['overlap_us'] == max(0,min(replayed,ready)-max(first,launch))
                                               + max(0,min(last,ready)-joining))
@@ -279,7 +284,7 @@ def check_stream(report):
     review = renewal['review_us']
     approval = renewal['approval_us']
     phase = pacing['restart_phases_us'][1]
-    drained = pacing['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown']
+    drained = pacing['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown'] + phase['file_join']
     refused = drained + phase['stale_refusal']
     require(type(review) is list and len(review) == 2 and integers(review) and type(approval) is int
             and drained <= review[0] < review[1] <= approval

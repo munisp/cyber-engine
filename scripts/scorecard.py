@@ -476,23 +476,23 @@ They took {(stream['refusal_checks']['stale']['imports_us'][1]-stream['refusal_c
 {(stream['refusal_checks']['reviewer']['imports_us'][1]-stream['refusal_checks']['reviewer']['imports_us'][0])/1000:.2f} ms respectively.
 After shutdown they verified rejection of the stale audit position and the changed reviewer signature.
 Import durations can overlap. Successful starts still verify both complete ledgers. The total covers every check until the senders can resume.</p>
-<table><thead><tr><th>After batch</th><th>Pin files</th><th>Drain and stop</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""
+<table><thead><tr><th>After batch</th><th>Pin files</th><th>Drain and stop</th><th>Finish file checks</th><th>Reject stale</th><th>Sign</th><th>Reject reviewer change</th><th>Start</th><th>Validate</th><th>Total</th></tr></thead><tbody>"""
     for batch, phase in zip((66,133), stream['pacing']['restart_phases_us'], strict=True):
         html_out += f"<tr><td>{batch}</td>"
-        for name in ('pinning','shutdown','stale_refusal','signing','reviewer_refusal','startup','validation'):
+        for name in ('pinning','shutdown','file_join','stale_refusal','signing','reviewer_refusal','startup','validation'):
             value = f"{phase[name]/1000:.2f}" if phase[name] else 'N/A'
             html_out += f"<td>{value}</td>"
         html_out += f"<td>{sum(phase.values())/1000:.2f}</td></tr>"
     html_out += "</tbody></table>"
     renewal = stream['renewal']
     phase = stream['pacing']['restart_phases_us'][1]
-    drained = stream['pacing']['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown']
+    drained = stream['pacing']['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown'] + phase['file_join']
     refused = drained + phase['stale_refusal']
     begin, finish = renewal['review_us']
     overlap = max(0, min(finish, refused) - begin)
     html_out += f"""<p>After batch 133, reading and reviewing both predecessor checkpoints took
     {(finish-begin)/1000:.2f} ms. This included {overlap/1000:.2f} ms within the stale refusal window.
-    Approval became eligible {(renewal['approval_us']-drained)/1000:.2f} ms after shutdown.
+    Approval became eligible {(renewal['approval_us']-drained)/1000:.2f} ms after both file checks and shutdown.
     The Sign column includes any remaining review time after refusal. These intervals are already
     in the pause total. Overlap alone does not measure time saved.</p>"""
     html_out += """<h3>Guarded startup breakdown (ms)</h3>
@@ -581,15 +581,15 @@ power-loss durability.</p>
                      f"<td>{rebuilt['events']:,}</td><td>{rebuilt['receipts']}</td></tr>")
     html_out += "</tbody></table>"
     html_out += """<h3>Sender checks during startup</h3>
-<p>Local file replay began after signing. On renewal it could overlap the reviewer refusal check. Ledger comparisons waited for review. Workers took turns replaying files and comparing ledgers. Each worker checked the original files again on entering its ledger turn. Queue time excludes the wait for checkpoint review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. Normal delivery remained concurrent. These durations do not measure time saved.</p>
+<p>Local file replay could overlap API shutdown. Checkpoint preparation waited for shutdown and both file checks. Ledger comparisons waited for review. Workers took turns replaying files and comparing ledgers. Each worker checked the original files again on entering its ledger turn. Queue time excludes the wait for checkpoint review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. Normal delivery remained concurrent. These durations do not measure time saved.</p>
 <table><thead><tr><th>After batch</th><th>Tenant</th><th>Signed records</th><th>Matched receipts</th>
-<th>Waiting for turn (ms)</th><th>Replay and ledger check (ms)</th><th>Overlap with review (ms)</th><th>Overlap with startup (ms)</th></tr></thead><tbody>"""
+<th>Waiting for turn (ms)</th><th>Replay and ledger check (ms)</th><th>During shutdown (ms)</th><th>After shutdown (ms)</th><th>Total before launch (ms)</th><th>Overlap with startup (ms)</th></tr></thead><tbody>"""
     for batch, group in zip((66,133), stream['pacing']['sender_replay'], strict=True):
         matched = stream['guarded_restarts'][0 if batch == 66 else 1]['matched_prefix']
         for tenant, check in sorted(group.items()):
             elapsed = check['replayed_us']-check['first_us'] + check['last_us']-check['joining_us']
             html_out += (f"<tr><td>{batch}</td><td>{escape(tenant)}</td><td>{check['records']}</td>"
-                         f"<td>{matched[tenant]['receipts']}</td><td>{check['turn_wait_us']/1000:.2f}</td><td>{elapsed/1000:.2f}</td><td>{check['review_overlap_us']/1000:.2f}</td><td>{check['overlap_us']/1000:.2f}</td></tr>")
+                         f"<td>{matched[tenant]['receipts']}</td><td>{check['turn_wait_us']/1000:.2f}</td><td>{elapsed/1000:.2f}</td><td>{check['drain_overlap_us']/1000:.2f}</td><td>{check['post_shutdown_us']/1000:.2f}</td><td>{check['review_overlap_us']/1000:.2f}</td><td>{check['overlap_us']/1000:.2f}</td></tr>")
     html_out += "</tbody></table>"
     html_out += f"""<p>After recovery with 10,000 events per tenant, one signed delivery took {stream['loaded_assessments']['harbor']['signed_delivery_ms']:.2f} ms for Harbor and {stream['loaded_assessments']['summit']['signed_delivery_ms']:.2f} ms for Summit. Harbor passed its policy check. Summit supplied no decision, so its result stayed unknown and opened a review case. Both rejected new grants after revocation. Each timing covers a single sample.</p>
 <p>With eight concurrent clients, all 16 authorized metrics responses matched separate audit receipts before and after a forced API stop. Each tenant then appended one new receipt. The slowest took {stream['loaded_metrics']['max_ms']:.2f} ms. The API rejected two logged-out tokens and two cross-tenant requests on both sides of the restart. These samples do not establish a production latency objective.</p>

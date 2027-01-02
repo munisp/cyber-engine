@@ -365,15 +365,28 @@ def renew_after_refusal(pool, lab, previous, refuse, clock):
 
 
 def stopped_config(lab, expected):
-    """Freeze the exact stopped configuration before the reviewer refusal trial."""
+    """Read only the expected private configuration, without opening either ledger."""
     raw = read_file(lab.path, 1_048_576)
     require(raw == canonical(expected).encode(), 'different stopped configuration')
     return json.loads(raw, object_pairs_hook=unique_keys) | {'_root': lab.path.parent}
 
 
+def freeze_sender_scope(lab, expected):
+    """No live ledger access. Bind the sender plan across the entire API drain."""
+    revision = versions(lab.path)
+    config = stopped_config(lab, expected)
+
+    def unchanged():
+        require(versions(lab.path) == revision and stopped_config(lab, expected) == config
+                and versions(lab.path) == revision, 'sender scope changed during shutdown')
+
+    unchanged()
+    return config, unchanged
+
+
 def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, *,
-                    review=None, confirm=None):
-    """Only local file replay can overlap checkpoint review. No publishing here."""
+                    review=None, confirm=None, drain=None):
+    """With a planned drain, join both local replays before signing. Never publish here."""
     require(set(expected) == set(TENANTS), 'incomplete restart boundary')
     gate = Future()
 
@@ -381,7 +394,9 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
     # Never hold the turn while waiting for checkpoint review.
     turn = Lock()
 
-    def rebuild(t):
+    prepared = {t: Future() for t in TENANTS}
+
+    def replay(t):
         queued = clock()
         with turn:
             start = clock()
@@ -389,6 +404,15 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
             require(box.tenant == t and box.position[0] == first, 'outbox progress mismatch')
             box.confirm_restart(expected[t])
             replayed = clock()
+        return box, queued, start, replayed
+
+    def rebuild(t):
+        try:
+            box, queued, start, replayed = replay(t)
+        except BaseException as exc:
+            prepared[t].set_exception(exc)
+            raise
+        prepared[t].set_result(box)
         reconcile = gate.result()
         permitted = clock()
         with turn:
@@ -401,6 +425,12 @@ def restart_senders(pool, expected, first, reopen, start_api, check_api, clock, 
     try:
         for tenant in TENANTS:
             jobs[tenant] = pool.submit(rebuild, tenant)
+        if drain is not None:
+            drain()
+            # Avoid competing with checkpoint signing for file and CPU time.
+            # Failure here must also prevent signing a new checkpoint pair.
+            pair = {t: prepared[t].result(timeout=60) for t in TENANTS}
+            require(pause_senders(pair, first) == expected, 'sender changed before signing')
         if review is not None:
             launch, reconcile = review()
             require(callable(reconcile), 'missing restart reconciliation')
@@ -575,6 +605,16 @@ def pacing_summary(samples, pauses, elapsed, phases, replays):
                              worst_due_to_receipt_us=max(ages),
                              missed_slots=sum(v > interval for v in ages),
                              first_on_time_after_restart=after)
+    # Split the pre-launch interval without counting time blocked at the
+    # approval gate as replay. Keep the raw clock samples for offline review.
+    for (begin, end), phase, group in zip(pauses, phases, replays, strict=True):
+        drain = begin + phase['pinning']
+        closed = drain + phase['shutdown']
+        joined = closed + phase['file_join']
+        for row in group.values():
+            first, last = row['first_us'], row['replayed_us']
+            row['drain_overlap_us'] = max(0, min(last, closed) - max(first, drain))
+            row['post_shutdown_us'] = max(0, min(last, joined) - max(first, closed))
     return dict(**latency_summary(durations), duration_seconds=round(elapsed/1_000_000, 2),
                 pacing=dict(elapsed_us=elapsed, restart_schedule=restart_schedule(samples, pauses),
                             restart_checks_us=pauses, restart_phases_us=phases, sender_replay=replays,
@@ -1586,6 +1626,7 @@ def exercise(lab, archive):
     restart_rows=[]
     guarded=[]
     previous=None
+    renewal=None
     rejected=0
     resumed_ledgers=0
     pauses = []
@@ -1629,13 +1670,10 @@ def exercise(lab, archive):
                     captured = [slot.result(timeout=30) for slot in staged[t][:box.capture_floor]]
                     origins[t] = box.confirm_origins(boundary[t], captured)
                 boxes.clear()
-                stopped = clock()
-                shutdown = lab.stop('engine')
-                drained = clock()
                 stopped_cfg = dict(lab.cfg)
                 if previous:
                     stopped_cfg['checkpoint_reviewers'] = lab.review_policy
-                config = stopped_config(lab, stopped_cfg)
+                config, unchanged = freeze_sender_scope(lab, stopped_cfg)
                 tails, matches = {}, {}
 
                 # The stale trial reads the predecessor during joint review.
@@ -1646,18 +1684,33 @@ def exercise(lab, archive):
                     refusals[role] = dict(imports_us=imports[role], reason=reason)
                     return code
 
-                if previous:
-                    previous, continuity, stale_exit, reviewed_from, renewal = renew_after_refusal(
-                        pool, lab, previous, refuse, clock)
-                else:
-                    stale_exit, reviewed_from = None, drained
-                    previous, continuity = lab.checkpoints(None)
-                lab.cfg['require_restart_checkpoints'] = True
-                signed = clock()
+                shutdown = closed = drained = continuity = stale_exit = reviewed_from = signed = None
                 reviewer_exit = launch = None
+                stopped = clock()
+
+                def drain():
+                    nonlocal shutdown, closed
+                    shutdown = lab.stop('engine')
+                    closed = clock()
+                    unchanged()
 
                 def review():
-                    nonlocal reviewer_exit, launch
+                    nonlocal reviewer_exit, launch, previous, renewal
+                    nonlocal drained, continuity, stale_exit, reviewed_from, signed
+                    unchanged()
+                    drained = clock()
+                    if previous:
+                        # Both replay workers can be parked at the gate. Never
+                        # enqueue its prerequisite behind those same workers.
+                        with ThreadPoolExecutor(max_workers=1) as refusal_pool:
+                            previous, continuity, stale_exit, reviewed_from, renewal = renew_after_refusal(
+                                refusal_pool, lab, previous, refuse, clock)
+                    else:
+                        reviewed_from = drained
+                        previous, continuity = lab.checkpoints(None)
+                    unchanged()
+                    lab.cfg['require_restart_checkpoints'] = True
+                    signed = clock()
                     if stale_exit:
                         # Prove both original signatures and current ledger positions
                         # are valid immediately before changing just one reviewer.
@@ -1751,7 +1804,7 @@ def exercise(lab, archive):
                 with ExitStack() as observers:
                     boxes, checked, ready, replay = restart_senders(
                         pool, boundary, n, lambda t: reopen(t, config=config), activate, validate, clock,
-                        review=review, confirm=authorize)
+                        review=review, confirm=authorize, drain=drain)
                 marks = startup_checks[-1]
                 require(launch < marks['dispatched_us'] < notifications[-1] < marks['rechecked_us'] < ready,
                         'invalid listener timing')
@@ -1766,7 +1819,7 @@ def exercise(lab, archive):
                 restart_rows.append(n*SIZE)
                 resumed = clock()
                 pauses.append([paused, resumed])
-                phases.append(dict(pinning=stopped-paused, shutdown=drained-stopped,
+                phases.append(dict(pinning=stopped-paused, shutdown=closed-stopped, file_join=drained-closed,
                                    stale_refusal=reviewed_from-drained,
                                    signing=signed-reviewed_from, reviewer_refusal=launch-signed,
                                    startup=ready-launch, validation=resumed-ready))

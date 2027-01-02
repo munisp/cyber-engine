@@ -1768,22 +1768,23 @@ class PreflightTests(unittest.TestCase):
                 start = max(due, track[-1][1] if track else 0)
                 track.append([start, start+round(samples[t][i]*1_000_000)])
         elapsed = max(120_000_000, *(v[-1][1] for v in tracks.values()))
-        phases = [dict(pinning=1, shutdown=1, signing=1, startup=4, validation=p-7-2*i,
+        phases = [dict(pinning=1, shutdown=2, file_join=1, signing=1, startup=4, validation=p-9-2*i,
                        stale_refusal=i, reviewer_refusal=i) for i,p in enumerate(pauses)]
         stored = {t:[i*600_000 for i in range(200)] for t in samples}
         replays = []
         for i, (_, end) in enumerate(barriers):
             ready = end-phases[i]['validation']
             replays.append({})
-            for tenant,delay in [('harbor',0),('summit',4)]:
-                first=ready-1+delay
-                replays[-1][tenant]=dict(queued_us=ready-1,first_us=first,replayed_us=first+1,
-                    permitted_us=first+1,joining_us=first+1,last_us=first+2,turn_wait_us=delay,
-                    review_overlap_us=0,overlap_us=int(delay==0),records=(133,267)[i])
+            for tenant,delay in [('harbor',0),('summit',1)]:
+                first=barriers[i][0]+1+delay
+                joining=ready-1+delay*3
+                replays[-1][tenant]=dict(queued_us=first,first_us=first,replayed_us=first+1,
+                    permitted_us=joining,joining_us=joining,last_us=joining+1,turn_wait_us=0,
+                    review_overlap_us=1,overlap_us=int(delay==0),records=(133,267)[i])
         return pacing_summary(tracks, barriers, elapsed, phases, replays) | dict(
             delivery_phases=delivery_phases(tracks, {
                 t:[[a+1,b-1] for a,b in track] for t,track in tracks.items()}),
-            renewal=dict(review_us=[barriers[1][0]+2,barriers[1][0]+3], approval_us=barriers[1][0]+3),
+            renewal=dict(review_us=[barriers[1][0]+4,barriers[1][0]+5], approval_us=barriers[1][0]+5),
             startup_checks=[dict(dispatched_us=end-phase['validation']-3,
                                  rechecked_us=end-phase['validation']-1)
                             for (_,end),phase in zip(barriers,phases,strict=True)],
@@ -1960,7 +1961,7 @@ class PreflightTests(unittest.TestCase):
     def test_renewal_requires_both_review_and_stale_refusal_before_approval(self):
         stream = json.loads(self.data['evidence/stream.json'])
         phase = stream['pacing']['restart_phases_us'][1]
-        end = stream['pacing']['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown']
+        end = stream['pacing']['restart_checks_us'][1][0] + phase['pinning'] + phase['shutdown'] + phase['file_join']
         refused = end + phase['stale_refusal']
         marks = stream['renewal']
         self.assert_evidence_rejected('stream', [
@@ -2056,6 +2057,38 @@ class PreflightTests(unittest.TestCase):
                                 (row+['records'],float(count)), (row+['records'],count-1)])
         self.assert_evidence_rejected('stream',changes)
 
+    def test_prepared_files_can_span_shutdown_but_ledger_waits_for_both_checks(self):
+        from scripts.preflight import check_stream
+        baseline = json.loads(self.data['evidence/stream.json'])
+        result = self.paced({t:[.1]*200 for t in ('harbor','summit')}, (26,26))
+        timing = result['pacing']
+        start = timing['restart_checks_us'][1][0]
+        row = timing['sender_replay'][1]['summit']
+        # Drain [1,3), finish replay [3,4), stale check and signing [4,6).
+        row.update(queued_us=start+2, first_us=start+2, replayed_us=start+4,
+                   permitted_us=start+7, joining_us=start+7, last_us=start+8,
+                   turn_wait_us=0, drain_overlap_us=1, post_shutdown_us=1,
+                   review_overlap_us=2, overlap_us=1)
+        check_stream(baseline | result)
+        for changes in (dict(drain_overlap_us=True), dict(post_shutdown_us=2),
+                        dict(drain_overlap_us=2, post_shutdown_us=0),
+                        dict(queued_us=start, turn_wait_us=2),
+                        dict(replayed_us=start+5,post_shutdown_us=2,review_overlap_us=3),
+                        dict(permitted_us=start+6, joining_us=start+6)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                timing['sender_replay'][1]['summit'] = row | changes
+                check_stream(baseline | result)
+
+    def test_resealed_early_replay_claims_require_both_clock_intersections(self):
+        stream = json.loads(self.data['evidence/stream.json'])
+        changes = []
+        for i, group in enumerate(stream['pacing']['sender_replay']):
+            for tenant, row in group.items():
+                for key in ('drain_overlap_us','post_shutdown_us'):
+                    path = ['pacing','sender_replay',i,tenant,key]
+                    changes.extend([(path,row[key]+1), (path,False)])
+        self.assert_evidence_rejected('stream', changes)
+
     def test_replay_wait_time_is_excluded_and_early_ledger_reads_rejected(self):
         from scripts.preflight import check_stream
         baseline = json.loads(self.data['evidence/stream.json'])
@@ -2063,11 +2096,11 @@ class PreflightTests(unittest.TestCase):
         timing = result['pacing']
         row = timing['sender_replay'][1]['summit']
         start = timing['restart_checks_us'][1][0]
-        row.update(queued_us=start+4,first_us=start+4,replayed_us=start+5,
-                   permitted_us=start+6,joining_us=start+10,turn_wait_us=4,
-                   last_us=start+11,review_overlap_us=1,overlap_us=0)
+        row.update(queued_us=start+1,first_us=start+2,replayed_us=start+3,
+                   permitted_us=start+7,joining_us=start+12,turn_wait_us=6,
+                   last_us=start+13,review_overlap_us=1,overlap_us=0)
         check_stream(baseline | result)
-        for key, value in [('first_us',start+3), ('joining_us',start+4),
+        for key, value in [('first_us',start+1), ('joining_us',start+6),
                            ('replayed_us',start+7), ('overlap_us',1), ('review_overlap_us',3)]:
             original = row[key]
             row[key] = value
@@ -2081,11 +2114,11 @@ class PreflightTests(unittest.TestCase):
         for offset in (0,1,2):
             result=self.paced({t:[.1]*200 for t in ('harbor','summit')})
             group=result['pacing']['sender_replay'][0]
-            first=group['harbor']['first_us']+offset
+            first=group['harbor']['joining_us']
             row=group['summit']
-            row.update(first_us=first,replayed_us=first+1,permitted_us=first+1,
-                       joining_us=first+1,last_us=first+2,turn_wait_us=offset,
-                       overlap_us=int(offset==0))
+            group['harbor']['last_us']=first+2
+            row.update(permitted_us=first, joining_us=first+offset, last_us=first+offset+1,
+                       turn_wait_us=offset, overlap_us=int(offset==0))
             if offset==2:
                 check_stream(baseline|result)
             else:
