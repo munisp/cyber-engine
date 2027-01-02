@@ -19,7 +19,8 @@ from scripts.provider_image import document
 
 LEGACY = 'cyber-engine/stream-archive/v1'
 PURPOSE = 'cyber-engine/stream-archive/v2'
-MAX_MANIFEST = 262144
+WITNESSED = 'cyber-engine/stream-archive/v3'
+MAX_MANIFEST = 2*1024*1024
 FIELDS = {'tenant','policy','head','image','windows'}
 TENANTS = ('harbor', 'summit')
 
@@ -50,7 +51,72 @@ def inventory_plan(cfg, tenant, public, inventory):
     return entries, tags
 
 
-def _stage(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sender, tag_paths, receipts):
+def delivery_files(journal, pins, count):
+    for i in range(2*count+1):
+        yield journal/f'{i}.witness'
+        yield pins/f'{i}.pin'
+    for i in range(count):
+        yield pins/f'{i}.seal'
+
+
+def freeze_delivery(source, count):
+    journal, pins, witness, tip = source
+    require(set(journal.iterdir()) == {journal/f'{i}.witness' for i in range(2*count+1)})
+    require(set(pins.iterdir()) == {pins/f'{i}.pin' for i in range(2*count+1)}
+            | {pins/f'{i}.seal' for i in range(count)})
+    records = []
+    for i in range(2*count+1):
+        packet = document(journal/f'{i}.witness', 2048)
+        require(read_file(pins/f'{i}.pin', 64) == digest(packet).encode())
+        records.append(packet)
+    seals = [read_file(pins/f'{i}.seal', 64).hex() for i in range(count)]
+    return dict(witness_public=witness.public_bytes_raw().hex(), final_tip=tip,
+                records=records, capture_seals=seals)
+
+
+def delivery_verifier(public, inventory, entries, tags, proof):
+    """Rebuild every signed sender position from the producer plan and response tags."""
+    require(type(proof) is dict and set(proof) == {'witness_public','final_tip','records','capture_seals'})
+    key_bytes = bytes.fromhex(proof['witness_public'])
+    require(key_bytes.hex() == proof['witness_public'] and key_bytes != public
+            and key_bytes.hex() != inventory['producer'])
+    witness = Ed25519PublicKey.from_public_bytes(key_bytes)
+    records, seals = proof['records'], proof['capture_seals']
+    require(type(records) is list and len(records) == 2*len(entries)+1
+            and type(seals) is list and len(seals) == len(entries))
+    pin = previous = inventory['pin']
+    position = (0, pin)
+    floor = 0
+    fields = {'manifest','previous','sequence','phase','position','capture_pins','capture_seals','capture_floor'}
+    for i, packet in enumerate(records):
+        body = queue_custody.authenticate(key_bytes, packet, event_spool.WITNESS, fields)
+        phase = 'begin' if i == 0 else 'intent' if i % 2 else 'receipt'
+        if phase == 'receipt':
+            n = position[0]
+            claim = digest([pin, n, entries[n], position])
+            position = (n+1, digest([claim, tags[n]]))
+        observed = body['capture_floor']
+        require(type(observed) is int and max(floor, position[0] + int(phase == 'intent')) <= observed
+                <= len(entries) and (i or observed == 0))
+        floor = observed
+        expected = dict(purpose=event_spool.WITNESS, manifest=pin, previous=previous,
+                        sequence=i, phase=phase, position=position, capture_pins=True,
+                        capture_seals=True, capture_floor=floor)
+        require(canonical(body) == canonical(expected))
+        previous = digest(packet)
+    require(previous == proof['final_tip'])
+
+    def check_request(index, request):
+        # Use only canonical events from the authenticated, read-only ledger replay.
+        ref = digest(dict(purpose=event_spool.PURPOSE, pin=pin, index=index, request=request))
+        signature = bytes.fromhex(seals[index])
+        require(len(signature) == 64 and signature.hex() == seals[index])
+        witness.verify(signature, event_spool.capture_message(pin, index, ref))
+
+    return check_request
+
+
+def _stage(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sender, tag_paths, receipts, delivery=None):
     """Freeze the private files before handing off the final trust record."""
     folder, keys = locations(data, trust, tenant)
     require(len(receipts) == len(cuts) > 0 and tuple(sorted(set(cuts))) == cuts)
@@ -59,10 +125,24 @@ def _stage(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sende
     path, producer, plan_pin = sender
     tag_paths = tuple(tag_paths)
     sources = (path, *tag_paths, image, *(p for p, _ in receipts))
+    if delivery is not None:
+        sources += tuple(p.with_suffix('.batch') for p in tag_paths)
+        sources += tuple(delivery_files(*delivery[:2], len(tag_paths)))
     before = versions(*sources)
     inventory = dict(producer=producer.public_bytes_raw().hex(), pin=plan_pin,
                      packet=document(path, 131072), tags=read_tags(tag_paths))
-    inventory_plan(cfg, tenant, signer.public_key().public_bytes_raw(), inventory)
+    public = signer.public_key().public_bytes_raw()
+    entries, tags = inventory_plan(cfg, tenant, public, inventory)
+    if delivery is not None:
+        proof = freeze_delivery(delivery, len(entries))
+        check_request = delivery_verifier(public, inventory, entries, tags, proof)
+        for i, tag_path in enumerate(tag_paths):
+            event = document(tag_path.with_suffix('.batch'), 1_048_576)
+            require(set(event) == {'index','purpose','pin','request'} and event['purpose'] == event_spool.PURPOSE
+                    and event['pin'] == plan_pin and type(event['index']) is int and event['index'] == i)
+            size, ref = entries[i]
+            require(digest([{}, event['request'], dict(accepted=size, dropped=0)]) == ref)
+            check_request(i, event['request'])
     raw = read_file(image, MAX_ARCHIVE)
     require(sha256(raw).hexdigest() == image_pin)
     folder.mkdir(mode=0o700)
@@ -81,6 +161,8 @@ def _stage(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sende
         windows.append([count,pin])
     body = dict(purpose=PURPOSE, tenant=tenant, policy=anchor.binding(cfg, tenant),
                 head=head, image=image_pin, windows=windows, inventory=inventory)
+    if delivery is not None:
+        body.update(purpose=WITNESSED, delivery=proof)
     signed = queue_custody.sign(signer, body)
     require(len(canonical(signed).encode()) <= MAX_MANIFEST)
     pin = anchor.save(folder/'manifest.receipt', signed)
@@ -124,9 +206,9 @@ def _commit(staged, prepared, observe):
 
 
 def retain(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sender, tag_paths, receipts,
-           *, prepared=lambda pin: None):
+           *, prepared=lambda pin: None, delivery=None):
     """Publish once. The optional callback receives a separate pre-publication digest."""
-    staged = _stage(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sender, tag_paths, receipts)
+    staged = _stage(data, trust, tenant, cfg, image, image_pin, head, signer, cuts, sender, tag_paths, receipts, delivery)
     return _commit(staged, prepared, lambda point: None)
 
 
@@ -229,16 +311,21 @@ def review(data, trust, tenant, cuts, expected):
     public = bytes.fromhex(trusted['public'])
     signed = document(manifest, MAX_MANIFEST)
     require(digest(signed) == trusted['pin'])
-    legacy = signed['body']['purpose'] == LEGACY
-    body = queue_custody.authenticate(public, signed, LEGACY if legacy else PURPOSE,
-                                     FIELDS if legacy else FIELDS | {'inventory'})
+    purpose = signed['body']['purpose']
+    fields = {LEGACY: FIELDS, PURPOSE: FIELDS | {'inventory'}, WITNESSED: FIELDS | {'inventory','delivery'}}
+    require(purpose in fields)
+    legacy = purpose == LEGACY
+    body = queue_custody.authenticate(public, signed, purpose, fields[purpose])
     policy = document(settings, 1024*1024)
     require(set(policy) == {'mode','issuer','tenants'} and set(policy['tenants']) == {tenant}
             and policy['tenants'][tenant]['acceptance'] == 'pending')
     cfg = dict(policy, _root=trust)
     require(body['tenant'] == tenant and body['policy'] == anchor.binding(cfg, tenant))
+    check_request = None
     if not legacy:
         entries, tags = inventory_plan(cfg, tenant, public, body['inventory'])
+        if purpose == WITNESSED:
+            check_request = delivery_verifier(public, body['inventory'], entries, tags, body['delivery'])
     raw = read_file(image, MAX_ARCHIVE)
     require(sha256(raw).hexdigest() == body['image'])
     receipts = [(p, sha256(read_file(p,4096)).hexdigest()) for p in paths]
@@ -256,7 +343,11 @@ def review(data, trust, tenant, cuts, expected):
             if legacy:
                 require(verify(db,cfg,tenant) == body['head'])
             else:
-                details['rebuilt'] = verify_archived_inventory(db, cfg, tenant, body['head'], entries, tags)
+                details['rebuilt'] = verify_archived_inventory(db, cfg, tenant, body['head'], entries, tags,
+                                                               check_request=check_request)
+                if check_request is not None:
+                    details['delivery'] = dict(signed_records=len(body['delivery']['records']),
+                                               verified_captures=len(entries), final_tip_matched=True)
                 require(details['rebuilt']['events'] == status['event'])
             matched = recovered_reads(db, tenant, Ed25519PublicKey.from_public_bytes(public), cuts, receipts)
     require(before == versions(*inputs))

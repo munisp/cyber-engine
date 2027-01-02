@@ -1800,6 +1800,8 @@ class PreflightTests(unittest.TestCase):
             changes.extend([(path+['tenant'], 'unbound'), (path+['events'], 9999),
                             (path+['rebuilt'], {}), (path+['rebuilt','events'], 9999),
                             (path+['rebuilt','batches'], 200.0), (path+['rebuilt','receipts'], 199),
+                            (path+['delivery'], {}), (path+['delivery','final_tip_matched'], 1),
+                            (path+['delivery','verified_captures'], 199), (path+['delivery','signed_records'], 400),
                             (path+['rechecked_files'], 8.0), (path+['independent_custody'], True),
                             (path+['windows',1,'verified_reads'], 2), (path+['promoted'], True),
                             (path+['resume_authorized'], True), (path+['rejected'], ['missing_anchor'])])

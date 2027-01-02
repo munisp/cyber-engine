@@ -592,11 +592,12 @@ power-loss durability.</p>
     html_out += "</tbody></table>"
     html_out += """<h3>Inventory reconstructed after supervisor exit</h3>
 <p>These are the original deliveries. Offline review grants no permission to resume.</p>
-<table><thead><tr><th>Tenant</th><th>Batches</th><th>Events</th><th>Matched receipts</th></tr></thead><tbody>"""
+<table><thead><tr><th>Tenant</th><th>Batches</th><th>Events</th><th>Matched receipts</th><th>Signed sender records</th><th>Verified captures</th></tr></thead><tbody>"""
     for tenant, result in sorted(stream['crash_recovery']['supervisor']['tenants'].items()):
         rebuilt = result['rebuilt']
         html_out += (f"<tr><td>{escape(tenant)}</td><td>{rebuilt['batches']}</td>"
-                     f"<td>{rebuilt['events']:,}</td><td>{rebuilt['receipts']}</td></tr>")
+                     f"<td>{rebuilt['events']:,}</td><td>{rebuilt['receipts']}</td>"
+                     f"<td>{result['delivery']['signed_records']}</td><td>{result['delivery']['verified_captures']}</td></tr>")
     html_out += "</tbody></table>"
     html_out += """<h3>Sender checks during startup</h3>
 <p>Local file replay could overlap API shutdown. Checkpoint preparation waited for shutdown and both file checks. Ledger comparisons waited for review. Workers took turns replaying files and comparing ledgers. Each worker checked the original files again on entering its ledger turn. Queue time excludes the wait for checkpoint review. Before resuming, the first audit read for each tenant had to match the final signed position. Overlap is already included in the pause above. Normal delivery remained concurrent. These durations do not measure time saved.</p>

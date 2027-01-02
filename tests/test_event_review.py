@@ -792,6 +792,90 @@ class CollectorReview(unittest.TestCase):
         (trust/'harbor'/'anchor.pin').write_text(canonical(anchor))
         return digest(anchor)
 
+    def witnessed_inputs(self):
+        from scripts.event_spool import WitnessedOutbox
+        args = list(self.publication_inputs())
+        folder, journal, pins, captures = [args[0].parent/name for name in
+                                           ('sender','journal','pins','captures')]
+        for path in (folder, journal, pins, captures):
+            path.mkdir(mode=0o700)
+        key = Ed25519PrivateKey.generate()
+        box = WitnessedOutbox(folder, journal, pins, self.cfg, 'harbor', args[9], key,
+                              captures=captures, create=True)
+        for i, batch in enumerate(self.batches):
+            box.capture(i, batch)
+            box.reserve(i)
+            box.record(i, self.tags[i])
+        args[10] = [folder/f'{i}.tag' for i in range(len(self.tags))]
+        return args, (journal, pins, key.public_key(), box.tip), key
+
+    def test_offline_replays_signed_delivery_without_sender_files(self):
+        from scripts import stream_archive
+        args, source, _ = self.witnessed_inputs()
+        pin = stream_archive.retain(*args, delivery=source)
+        for path in (*source[:2], args[10][0].parent):
+            for item in path.iterdir():
+                item.unlink()
+            path.rmdir()
+        args[9][0].unlink()
+        result = stream_archive.review(*args[:3], (2,), pin)
+        self.assertEqual(result['delivery'], dict(verified_captures=2, signed_records=5, final_tip_matched=True))
+        self.assertFalse(result['resume_authorized'])
+        self.assertNotIn('delivery', stream_archive.review(args[0].parent/'data', args[0].parent/'trust',
+                                                            'harbor', (2,), self.archive_pin))
+
+    def test_delivery_rejects_unconfirmed_sources_before_publication(self):
+        from scripts import stream_archive
+        args, source, _ = self.witnessed_inputs()
+        journal, pins, public, tip = source
+        for key, final in [(self.sender.public_key(),tip), (self.auditor.public_key(),tip),
+                           (public,digest('other')), (Ed25519PrivateKey.generate().public_key(),tip)]:
+            with self.assertRaises((ValueError,InvalidSignature)):
+                stream_archive.retain(*args, delivery=(journal,pins,key,final))
+        (pins/'3.pin').write_text(tip)
+        with self.assertRaises(ValueError):
+            stream_archive.retain(*args, delivery=source)
+        (pins/'3.pin').unlink()
+        with self.assertRaises(FileNotFoundError):
+            stream_archive.retain(*args, delivery=source)
+        self.assertFalse((args[1]/'harbor'/'anchor.pin').exists())
+
+    def test_reviewer_signature_cannot_replace_missing_or_changed_delivery_proof(self):
+        from scripts import stream_archive
+        args, source, _ = self.witnessed_inputs()
+        stream_archive.retain(*args, delivery=source)
+        path = args[0]/'harbor'/'manifest.receipt'
+        original = path.read_bytes()
+        for change in [lambda p:p['records'].pop(), lambda p:p['records'].reverse(),
+                       lambda p:p.update(final_tip=digest('other')), lambda p:p['capture_seals'].reverse(),
+                       lambda p:p['records'][2].update(signature='00'*64),
+                       lambda p:p.update(witness_public=self.sender.public_key().public_bytes_raw().hex())]:
+            path.write_bytes(original)
+            pin = self.archived_variant(*args[:2], lambda body:change(body['delivery']))
+            with self.assertRaises((ValueError,InvalidSignature)):
+                stream_archive.review(*args[:3], (2,), pin)
+        with self.assertRaises(ValueError):
+            check_source('evidence/copy.json', canonical(dict(purpose=stream_archive.WITNESSED)).encode())
+
+    def test_authentic_sender_signature_still_requires_consistent_positions(self):
+        from scripts import stream_archive, queue_custody
+        args, source, key = self.witnessed_inputs()
+        stream_archive.retain(*args, delivery=source)
+        path = args[0]/'harbor'/'manifest.receipt'
+        original = path.read_bytes()
+        for update in [dict(capture_floor=1), dict(capture_floor=True), dict(sequence=4.0),
+                       dict(previous=digest('other')), dict(position=[2,digest('other')]), dict(phase='intent')]:
+            def replace(body):
+                proof = body['delivery']
+                last = proof['records'][-1]
+                packet = queue_custody.sign(key, last['body'] | update)
+                proof['records'][-1] = packet
+                proof['final_tip'] = digest(packet)
+            path.write_bytes(original)
+            pin = self.archived_variant(*args[:2], replace)
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                stream_archive.review(*args[:3], (2,), pin)
+
     def test_offline_inventory_requires_pinned_full_head_and_read_only_snapshot(self):
         from cyberengine.store import verify_archived_inventory
         self.live_reads()

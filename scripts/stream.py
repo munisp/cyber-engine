@@ -1402,7 +1402,9 @@ def crash_recovery(lab,call,senders,previous,witnesses,final_tips,read_signer,hi
         inputs = (t, cfg, image, pin, head, read_signer, RESTARTS, senders[t],
                   [lab.root/t/f'{i}.tag' for i in range(ROUNDS)], history.records(t))
         publication[t] = stream_archive.publication_drill(*inputs)
-        anchor_pins[t] = stream_archive.retain(*destinations, *inputs)
+        _, journal, pins = state_paths(lab.root, t)
+        anchor_pins[t] = stream_archive.retain(*destinations, *inputs,
+                                               delivery=(journal, pins, witnesses[t], final_tips[t]))
     history.confirm('after_archive')
     read_key = read_signer.public_key()
     lab.interrupt_engine()
@@ -1966,6 +1968,7 @@ def after_supervisor():
             actual = json.loads(response.stdout, object_pairs_hook=unique_keys)
             expected = dict(tenant=t, events=SIZE*ROUNDS, windows=result['crash_recovery']['retained_reads'][t],
                             rebuilt=dict(batches=ROUNDS, events=SIZE*ROUNDS, receipts=ROUNDS),
+                            delivery=dict(signed_records=2*ROUNDS+1, verified_captures=ROUNDS, final_tip_matched=True),
                             rechecked_files=6+len(RESTARTS), promoted=False,
                             resume_authorized=False, independent_custody=False)
             require(canonical(actual) == canonical(expected), 'different offline read history')

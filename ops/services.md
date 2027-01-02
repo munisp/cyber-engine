@@ -1204,6 +1204,19 @@ reconstruction. An older version 1 archive can still confirm restart reads
 under its own original pin. It returns no rebuilt counts and cannot satisfy
 the current staging check. A missing sender record in version 2 blocks review.
 
+Version 3 also retains the sender's signed journal, witness public key,
+final digest observed by the supervisor and capture signatures inside the
+private manifest. The witness must be distinct from both the producer and
+reviewer. The exporter checks the original journal pins and captured requests.
+After exit the reader rebuilds the beginning, intent and receipt positions
+from the plan and delivery tags. It verifies the signature and previous digest
+at each position, enforces nondecreasing capture counts, and requires the
+final digest to match. It reconstructs the captured requests from recovered
+events and checks each capture signature again. The 401 records and 200
+captures per tenant cover the same 200 batches. The anchor still depends on
+the local supervisor. Prior formats remain readable under their original pins
+and provide no signed sender history for the current gate.
+
 After the remaining live checks and API shutdown the worker persists its
 summary, sends its digest and the two original anchor digests to the parent
 over a separate pipe and exits with code 75 without

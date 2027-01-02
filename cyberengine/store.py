@@ -491,22 +491,24 @@ class _InventoryCut:
                 raise ValueError('unexpected inventory source')
             self.bodies[self.positions.pop(witness)] = body
 
-    def finish(self):
+    def finish(self, check_request=None):
         if self.positions or self.pending or self.batch != len(self.entries):
             raise ValueError('incomplete retained inventory')
         offset = 0
-        for size, expected in self.entries:
+        for index, (size, expected) in enumerate(self.entries):
             # Canonical [{}, Batch, result] with sorted keys and zero drops.
             group = ','.join(self.bodies[offset:offset+size])
             encoded = ('[{},{"dropped":0,"events":[' + group + ']},{"accepted":'
                        + str(size) + ',"dropped":0}]')
             if digest_canonical(encoded) != expected:
                 raise ValueError('inventory payload mismatch')
+            if check_request is not None:
+                check_request(index, json.loads(encoded)[1])
             offset += size
         return dict(batches=self.batch, events=offset)
 
 
-def verify_archived_inventory(db, cfg, tenant, head, entries, tags):
+def verify_archived_inventory(db, cfg, tenant, head, entries, tags, *, check_request=None):
     """Check all sender acknowledgements even when later reads advanced the ledger."""
     if not db.in_transaction or not db.execute('PRAGMA query_only').fetchone()[0]:
         raise ValueError('read-only inventory replay required')
@@ -515,7 +517,7 @@ def verify_archived_inventory(db, cfg, tenant, head, entries, tags):
     cut = _InventoryCut(tenant, last, entries, tags)
     if _replay(db, cfg, tenant, inventory=cut) != head:
         raise ValueError('archive ledger head mismatch')
-    return dict(cut.finish(), receipts=len(cut.tags))
+    return dict(cut.finish(check_request), receipts=len(cut.tags))
 
 
 def verify_inventory_cut(db, cfg, tenant, seq, entries, tags):

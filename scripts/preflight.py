@@ -365,6 +365,7 @@ def check_stream(report):
     recovery['supervisor'] = dict(exit_code=75, original_removed=True, tenants={
         t:dict(tenant=t, events=10000, windows=recovery['retained_reads'][t],
                rebuilt=dict(batches=200, events=10000, receipts=200),
+               delivery=dict(signed_records=401, verified_captures=200, final_tip_matched=True),
                rechecked_files=8, promoted=False, resume_authorized=False,
                independent_custody=False, rejected=['missing_anchor','peer_receipt','peer_manifest','peer_anchor'],
                handoff=expected_review_handoff())
