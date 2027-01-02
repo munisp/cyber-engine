@@ -630,7 +630,7 @@ def check_providers(report):
     # Velero adds 36 to the previous 209 exchanges. Nine precede the lost
     # confirmation, one authorizes reboot, three cover the retired reader
     # and 23 verify the surviving reader from its signed receipt.
-    minimum = {'misp':201,'opencti':141,'wazuh':176,'velero':245}
+    minimum = {'misp':201,'opencti':141,'wazuh':248,'velero':245}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -767,12 +767,16 @@ def check_providers(report):
     # checks for the additional restart, four checks around retained
     # records and nine around the three final denied pairs add 18.
     # Ten identity reads each require a fresh grant on both sides.
-    exact(checks['wazuh']['bound_grants'],176)
+    # Three retained checks, each with two tenants, two generation reads
+    # and four document reads per tenant. Each read has two grant checks.
+    exact(checks['wazuh']['bound_grants'],176+3*2*6*2)
     rotation=indexer['rotation']
     require(type(rotation) is dict)
     durations=[rotation.get(name) for name in ('cutover_ms','restart_ms','withdrawn_ms')]
     require(integers(durations) and min(durations)>0 and sum(durations)<600_000)
     exact(rotation,dict(denied_pairs=dict(before=1,gap=3,switched=2,restarted=2,closed=3,recovered_closed=3),
+                        retained_checks={phase:dict(realtime=4,refreshed=4,stable_indexes=2)
+                                         for phase in ('before_stop','recovered','after_denials')},
                         permission_denials=10,excluded_documents=2,scoped_reads=2,
                         cutover_ms=durations[0],restart_ms=durations[1],withdrawn_ms=durations[2]))
     require(indexer['plugins']==['job-scheduler','index-management','security'])

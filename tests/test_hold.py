@@ -820,6 +820,33 @@ class PreflightTests(unittest.TestCase):
               ('closing_checks',0),('independent_custody',True),
               ('separate_host',True)]])
 
+    def test_resealed_indexer_retention_requires_both_read_modes_in_each_phase(self):
+        path=['checks','wazuh','provider','rotation','retained_checks']
+        changes=[(path,{}),(path,None)]
+        for phase in ('before_stop','recovered','after_denials'):
+            changes.extend([(path+[phase],{}),
+                            (path+[phase],dict(realtime=8,refreshed=0,stable_indexes=2)),
+                            (path+[phase],dict(realtime=4,refreshed=4,stable_indexes=2,agent=True))])
+            for key,expected in [('realtime',4),('refreshed',4),('stable_indexes',2)]:
+                changes.extend((path+[phase,key],v) for v in (True,float(expected),expected-1,expected+1))
+        self.assert_evidence_rejected('providers',changes)
+
+    def test_resealed_indexer_grant_total_requires_all_retention_checks(self):
+        from scripts.preflight import inspect
+        path='evidence/providers.json'
+        original=self.data[path]
+        for count in (176,200,224,247,249):
+            report=json.loads(original)
+            row=report['checks']['wazuh']
+            row['bound_grants']=row['grant_tls_connections']=count
+            row['cadence']['offline_replay']['provenance']['matched_grants']=count
+            for item in [row['chain'],*row['signed_queue']['interruptions']]:
+                item['grant_history']['matched_grants']=count
+            self.data[path]=json.dumps(report).encode()
+            self.seal()
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                inspect(self.data)
+
     def test_resealed_rotation_requires_every_phase_and_recovery(self):
         root=['checks','wazuh']
         path=root+['provider','rotation']

@@ -711,7 +711,9 @@ test_resealed_early_replay_claims_require_both_clock_intersections (tests.test_h
 test_resealed_history_replay_requires_both_tenants (tests.test_hold.PreflightTests.test_resealed_history_replay_requires_both_tenants) ... ok
 test_resealed_index_evidence_requires_distinct_observer_checks (tests.test_hold.PreflightTests.test_resealed_index_evidence_requires_distinct_observer_checks) ... ok
 test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal (tests.test_hold.PreflightTests.test_resealed_indexer_evidence_requires_forced_recovery_after_withdrawal) ... ok
+test_resealed_indexer_grant_total_requires_all_retention_checks (tests.test_hold.PreflightTests.test_resealed_indexer_grant_total_requires_all_retention_checks) ... ok
 test_resealed_indexer_report_needs_both_checks_and_ordered_exits (tests.test_hold.PreflightTests.test_resealed_indexer_report_needs_both_checks_and_ordered_exits) ... ok
+test_resealed_indexer_retention_requires_both_read_modes_in_each_phase (tests.test_hold.PreflightTests.test_resealed_indexer_retention_requires_both_read_modes_in_each_phase) ... ok
 test_resealed_interruption_requires_original_sender_files (tests.test_hold.PreflightTests.test_resealed_interruption_requires_original_sender_files) ... ok
 test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks (tests.test_hold.PreflightTests.test_resealed_kafka_writes_need_both_prefixes_reports_and_ordered_marks) ... ok
 test_resealed_local_issuer_source_and_startup_must_match (tests.test_hold.PreflightTests.test_resealed_local_issuer_source_and_startup_must_match) ... ok
@@ -817,10 +819,13 @@ test_replacement_cluster_at_reopen_or_stop_is_not_rebound (tests.test_indexer_ac
 test_unknown_cluster_on_initial_start_is_refused (tests.test_indexer_access.IndexerContinuity.test_unknown_cluster_on_initial_start_is_refused) ... ok
 test_wrong_phase_dead_or_replaced_process_and_kill_fallback (tests.test_indexer_access.IndexerContinuity.test_wrong_phase_dead_or_replaced_process_and_kill_fallback) ... ok
 test_grant_loss_stops_withdrawal_at_each_boundary (tests.test_indexer_access.IndexerIsolation.test_grant_loss_stops_withdrawal_at_each_boundary) ... ok
+test_initializer_checks_hidden_fields_against_the_original_body (tests.test_indexer_access.IndexerIsolation.test_initializer_checks_hidden_fields_against_the_original_body) ... ok
 test_only_exact_local_endpoint_before_credential_access (tests.test_indexer_access.IndexerIsolation.test_only_exact_local_endpoint_before_credential_access) ... ok
 test_record_must_match_tenant_agent_and_check (tests.test_indexer_access.IndexerIsolation.test_record_must_match_tenant_agent_and_check) ... ok
+test_retention_requires_an_active_grant_before_access (tests.test_indexer_access.IndexerIsolation.test_retention_requires_an_active_grant_before_access) ... ok
 test_roles_have_one_index_and_one_action (tests.test_indexer_access.IndexerIsolation.test_roles_have_one_index_and_one_action) ... ok
 test_rotation_rejects_mixed_profiles_before_writing (tests.test_indexer_access.IndexerIsolation.test_rotation_rejects_mixed_profiles_before_writing) ... ok
+test_same_body_cannot_cross_fixture_or_tenant_boundary (tests.test_indexer_access.IndexerIsolation.test_same_body_cannot_cross_fixture_or_tenant_boundary) ... ok
 test_short_lived_identities_and_transport (tests.test_indexer_access.IndexerIsolation.test_short_lived_identities_and_transport) ... ok
 test_successors_replace_only_harbor_mappings (tests.test_indexer_access.IndexerIsolation.test_successors_replace_only_harbor_mappings) ... ok
 test_withdrawal_requires_two_explicit_denials (tests.test_indexer_access.IndexerIsolation.test_withdrawal_requires_two_explicit_denials) ... ok
@@ -1410,6 +1415,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1410 tests in 318.849s
+Ran 1415 tests in 425.360s
 
 OK

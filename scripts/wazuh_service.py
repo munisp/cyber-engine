@@ -114,12 +114,17 @@ def payload(response):
 
 
 def revision(document,tenant):
-    require(document.get('_index')==access.index(tenant) and document.get('_id')==UID,
+    return fixture_revision(document,tenant,UID)
+
+
+def fixture_revision(document,tenant,uid):
+    require(uid in (UID,EXCLUDED),'unexpected SCA selector')
+    require(document.get('_index')==access.index(tenant) and document.get('_id')==uid,
             'unexpected index or document')
     values=tuple(document.get(k) for k in ('_version','_seq_no','_primary_term'))
     require(all(type(v) is int and v>=minimum for v,minimum in zip(values,(1,0,1))),
             'invalid SCA revision')
-    return (tenant,UID,*values)
+    return (tenant,uid,*values)
 
 
 def check_revision(document,tenant,pin):
@@ -199,7 +204,7 @@ def scoped_read(observer,reader,tenant,authorized,fixtures,pins,generations,coun
     return row
 
 
-def isolation_control(lab,base,fixtures,pins,generations,authorized,counts):
+def isolation_control(lab,base,fixtures,pins,generations,authorized,counts,hidden):
     # Only setup can replace this disposable, unassessed fixture. A new
     # index can repeat the document ID, primary term, sequence and version.
     name=access.index('summit')
@@ -225,6 +230,10 @@ def isolation_control(lab,base,fixtures,pins,generations,authorized,counts):
                     require(response.status_code==201,'control recreation')
                     if uid==UID:
                         check_revision(payload(response),'summit',pins['summit'])
+                    else:
+                        # Recreating the control must reproduce both documents.
+                        require(fixture_revision(payload(response),'summit',EXCLUDED)==hidden['summit'],
+                                'changed exclusion revision')
                 new=generation(setup,'summit')
                 require(new!=prior,'control generation unchanged')
         except GenerationChanged:
@@ -463,7 +472,34 @@ def verify_retained(setup,pins,authorized):
         check_revision(doc,tenant,pins[tenant])
 
 
-def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replacement):
+def confirm_fixture(doc,tenant,uid,pin,body_digest):
+    """Only the disposable initializer may inspect the full synthetic source."""
+    require(set(doc)=={'found','_index','_id','_version','_seq_no','_primary_term','_source'}
+            and doc['found'] is True and type(doc['_source']) is dict,
+            'invalid retained SCA envelope')
+    if fixture_revision(doc,tenant,uid)!=pin or digest(doc['_source'])!=body_digest:
+        raise RevisionChanged('retained SCA evidence changed')
+
+
+def verify_copies(setup,pins,hidden,bodies,generations,authorized):
+    """Check four fixed records in both read modes without refreshing the indexes."""
+    counts=Counter()
+    for tenant in access.TENANTS:
+        with stable_index(setup,tenant,generations[tenant],authorized):
+            for uid,pin in ((UID,pins[tenant]),(EXCLUDED,hidden[tenant])):
+                for mode,realtime in (('realtime','true'),('refreshed','false')):
+                    authorized()
+                    response=setup.get('/'+access.index(tenant)+'/_doc/'+uid,
+                                       params={'realtime':realtime})
+                    authorized()
+                    require(response.status_code==200,'missing retained SCA evidence')
+                    confirm_fixture(payload(response),tenant,uid,pin,bodies[tenant])
+                    counts[mode]+=1
+        counts['stable_indexes']+=1
+    return dict(counts)
+
+
+def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replacement,hidden,bodies):
     """Move both grants through a verified blackout and reopen from durable role state."""
     names={'original':('harbor','generation_harbor'),'successor':access.ROTATED,
            'peer':('summit','generation_summit')}
@@ -520,13 +556,21 @@ def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replac
         authorized()
         access.configure(lab,base,())
         inactive('closed',pairs,names)
+    final_pins=pins|{'summit':replacement}
+    def check_copies(setup):
+        return verify_copies(setup,final_pins,hidden,bodies,generations,authorized)
+
+    with access.client(lab.root,base,'setup') as setup:
+        retained_checks={'before_stop':check_copies(setup)}
     started=monotonic_ns()
     base=restart(phase='withdrawn')
     with access.client(lab.root,base,'setup') as setup:
-        verify_retained(setup,pins|{'summit':replacement},authorized)
-    with ExitStack() as stack:
-        inactive('recovered_closed',clients(stack),names)
-    return dict(**stats,denied_pairs=denied,cutover_ms=cutover_ms,restart_ms=restart_ms,
+        verify_retained(setup,final_pins,authorized)
+        retained_checks['recovered']=check_copies(setup)
+        with ExitStack() as stack:
+            inactive('recovered_closed',clients(stack),names)
+        retained_checks['after_denials']=check_copies(setup)
+    return dict(**stats,retained_checks=retained_checks,denied_pairs=denied,cutover_ms=cutover_ms,restart_ms=restart_ms,
                 withdrawn_ms=(monotonic_ns()-started)//1_000_000)
 
 
@@ -534,6 +578,8 @@ def observe(lab,home,authorized):
     indexer=IndexerRun(lab,home,authorized)
     base,version=indexer.start()
     fixtures={}
+    hidden={}
+    bodies={}
     pins={}
     generations={}
     with access.client(lab.root,base,'setup') as writer:
@@ -547,6 +593,7 @@ def observe(lab,home,authorized):
             full['note']='excluded'
             full['agent']['name']='excluded'
             full['data']['sca']['check']['title']='excluded'
+            bodies[tenant]=digest(full)
             path='/'+access.index(tenant)+'/_create/'
             created=writer.put(path+UID,json=full)
             require(created.status_code==201,'index fixture')
@@ -554,8 +601,9 @@ def observe(lab,home,authorized):
             generations[tenant]=generation(writer,tenant)
             # DLS evaluates the refreshed index. An administrative realtime GET
             # alone cannot establish that either fixture is visible to the filter.
-            require(writer.put(path+EXCLUDED,params={'refresh':'wait_for'},json=full).status_code==201,
-                    'same-index control')
+            excluded=writer.put(path+EXCLUDED,params={'refresh':'wait_for'},json=full)
+            require(excluded.status_code==201,'same-index control')
+            hidden[tenant]=fixture_revision(payload(excluded),tenant,EXCLUDED)
             require(writer.put(path+UID,json=full).status_code==409,'duplicate document')
     counts=Counter()
     previous=check_readers(lab.root,base,fixtures,pins,generations,authorized,counts)
@@ -605,7 +653,7 @@ def observe(lab,home,authorized):
     def restart(*,phase='planned'):
         return recover(lab,indexer,generations,authorized,counts,restore,phase=phase)
 
-    isolation_control(lab,base,fixtures,pins,generations,authorized,counts)
+    isolation_control(lab,base,fixtures,pins,generations,authorized,counts,hidden)
     base=restart()
     current=check_readers(lab.root,base,fixtures,pins,generations,authorized,counts)
     require(current==previous,'restart changed evidence')
@@ -613,7 +661,7 @@ def observe(lab,home,authorized):
     retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
     base=restart()
     result=retained(lab.root,base,fixtures,pins,generations,replacement,authorized,counts)
-    rotated=rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replacement)
+    rotated=rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replacement,hidden,bodies)
     recovery.confirm(authorized,digest(result))
     evidence['stable_input_checks']+=1
     evidence['closing_checks']+=1

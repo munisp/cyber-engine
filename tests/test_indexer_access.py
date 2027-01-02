@@ -20,6 +20,50 @@ class IndexerIsolation(unittest.TestCase):
     def setUp(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
 
+    def test_initializer_checks_hidden_fields_against_the_original_body(self):
+        from cyberengine.store import digest
+        from scripts.wazuh_service import confirm_fixture
+        source={'agent':{'id':'001','name':'initial'},'note':'original'}
+        expected=digest(source)
+        for uid,seq in ((UID,0),(EXCLUDED,1)):
+            pin=('harbor',uid,1,seq,1)
+            doc=dict(found=True,_index=access.index('harbor'),_id=uid,
+                     _version=1,_seq_no=seq,_primary_term=1,_source=source)
+            confirm_fixture(doc,'harbor',uid,pin,expected)
+            for change in (dict(_source={'agent':source['agent']}),
+                           dict(_source=source|{'agent':{'id':'001','name':'changed'}}),
+                           dict(_source=source|{'extra':True}),
+                           dict(_version=2),dict(_primary_term=2),dict(_seq_no=seq+1)):
+                with self.subTest(uid=uid,change=change), self.assertRaises(RevisionChanged):
+                    confirm_fixture(doc|change,'harbor',uid,pin,expected)
+
+    def test_same_body_cannot_cross_fixture_or_tenant_boundary(self):
+        from cyberengine.store import digest
+        from scripts.wazuh_service import confirm_fixture
+        pin=('summit',EXCLUDED,1,1,1)
+        doc=dict(found=True,_index=access.index('summit'),_id=EXCLUDED,
+                 _version=1,_seq_no=1,_primary_term=1,_source={'note':'same'})
+        expected=digest(doc['_source'])
+        confirm_fixture(doc,'summit',EXCLUDED,pin,expected)
+        for change in (dict(_index=access.index('harbor')),dict(_id=UID),
+                       dict(_version=True),dict(_seq_no=1.0),dict(_primary_term=True),
+                       dict(found=1),dict(found=False),dict(fields={}),dict(_source=[])):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                confirm_fixture(doc|change,'summit',EXCLUDED,pin,expected)
+        for other in (('harbor',EXCLUDED,1,1,1),('summit',UID,1,1,1)):
+            with self.assertRaises(RevisionChanged):
+                confirm_fixture(doc,'summit',EXCLUDED,other,expected)
+        with self.assertRaises(RuntimeError):
+            confirm_fixture(doc|dict(_id='other'),'summit','other',
+                            ('summit','other',1,1,1),expected)
+
+    def test_retention_requires_an_active_grant_before_access(self):
+        from scripts.wazuh_service import verify_copies
+        def expired():
+            raise PermissionError('expired grant')
+        with self.assertRaisesRegex(PermissionError,'expired grant'):
+            verify_copies(None,{},{},{},{'harbor':'expected'},expired)
+
     def test_only_exact_local_endpoint_before_credential_access(self):
         self.assertEqual(access.loopback_port('https://127.0.0.1:12345'),'12345')
         for base in ('http://127.0.0.1:12345','https://localhost:12345','https://127.0.0.1:443',

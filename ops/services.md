@@ -423,7 +423,23 @@ The lab sends SIGKILL to its own running Indexer group and requires exit status 
 
 The lab repeats the forced stop with all roles withdrawn. On the fourth startup, the administrator can be ready before certificate authorization. A separate unmapped certificate must receive 403 on the service root. The lab waits through initialization responses on that readiness check only. It then requires both primary shards and the original index identities. Setup confirms the approved Harbor revision and the rewritten Summit revision. Fresh clients must receive six explicit 403 responses. Missing data or service unavailability cannot satisfy this check. Neither forced stop models a disk or host failure.
 
-The scorecard reports the reassignment time and the elapsed time from each forced interruption through verification. These measurements include scope checks. These single-node timings do not establish an availability target. The signed grant trail includes 176 confirmations for one report, with 20 around cluster identity reads, including four around signing attempts, two identity substitution checks, eight around receipt recovery and one closing check. The engine's enrollment stays active during the source role change. Only Harbor's original report proceeds to the signed queue. Certificate revocation, independent pin custody and recovery on another host remain untested. One staging account owns the temporary keys and destroys them with the lab.
+The initializer keeps the original full synthetic source digest and both
+document revisions per tenant. Both records in an index deliberately share
+a body. The selected and excluded IDs and revisions must therefore match
+separately. Only the rewritten Summit record uses its confirmed replacement
+revision. The recreated control index must reproduce the excluded revision.
+
+With every reader withdrawn, the initializer checks four fixed IDs before
+the last forced stop, on recovery and after the six final denials. Each pass
+compares the full source and revision in real-time and non-real-time GETs
+without requesting a refresh. A UUID check brackets each tenant pair. Each
+GET, including settings, requires a fresh grant before and after the request.
+A missing or changed record stops the drill. The checks cover 24 document
+responses across four records, under the same operator. They cannot prove
+continuous custody or detect changes between samples. No initializer payload
+enters assessment or the public report. Reader permissions are unchanged.
+
+The scorecard reports the reassignment time and the elapsed time from each forced interruption through verification. These measurements include scope checks. These single-node timings do not establish an availability target. The signed grant trail includes 248 confirmations for one report. The retention checks account for 72 of them. The engine's enrollment stays active during the source role change. Only Harbor's original report proceeds to the signed queue. Certificate revocation, independent pin custody and recovery on another host remain untested. One staging account owns the temporary keys and destroys them with the lab.
 
 ### OpenCTI evidence access
 

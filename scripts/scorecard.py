@@ -277,6 +277,13 @@ def main(target):
     and {providers['checks']['wazuh']['provider']['rotation']['restart_ms']} ms to verify the new roles after forced process loss.
     After withdrawal and a second forced stop, checking both retained revisions and all six access denials took
     {providers['checks']['wazuh']['provider']['rotation']['withdrawn_ms']} ms including recovery. Only one synthetic SCA observation entered assessment.</p>
+    <p>The Wazuh initializer verified both synthetic records in each tenant index
+    before the final stop, after recovery and again after the six denials.
+    Across these checks it matched
+    {sum(item['realtime'] for item in providers['checks']['wazuh']['provider']['rotation']['retained_checks'].values())}
+    real-time reads and
+    {sum(item['refreshed'] for item in providers['checks']['wazuh']['provider']['rotation']['retained_checks'].values())}
+    reads from the refreshed indexes. Repeated checks cover the same four records.</p>
     <p>After both readers were withdrawn, the lab restored an etcd snapshot into a new directory.
     The recovered API matched {providers['checks']['velero']['provider']['snapshot']['metadata_revisions']}
     synthetic Velero object revisions and
