@@ -8,6 +8,32 @@ from scripts.misp_core import check_exclusion, private_attribute, reader_policy
 
 
 class MispReaderTests(unittest.TestCase):
+    def test_database_interruption_rejects_a_different_child_or_data_directory(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from scripts.misp_core import interrupt_database
+        root=Path('synthetic')
+        server=['mariadbd','--datadir=synthetic/db']
+        other=['mariadbd','--datadir=peer/db']
+        for actual,expected in ((other,server),(other,other),(server+['--init-file=seed'],server)):
+            # No process handle. A mismatch must stop before any process operation.
+            lab=SimpleNamespace(root=root,jobs={'database':SimpleNamespace(args=actual)})
+            with self.assertRaisesRegex(RuntimeError,'unexpected database process'):
+                interrupt_database(lab,expected)
+            self.assertIn('database',lab.jobs)
+
+    def test_database_interruption_requires_a_running_child(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from scripts.misp_core import interrupt_database
+        server=['mariadbd','--datadir=synthetic/db']
+        for status in (0,1,-9):
+            child=SimpleNamespace(args=server,poll=lambda:status)
+            lab=SimpleNamespace(root=Path('synthetic'),jobs={'database':child})
+            with self.assertRaisesRegex(RuntimeError,'unexpected database process'):
+                interrupt_database(lab,server)
+            self.assertIn('database',lab.jobs)
+
     def test_reader_binding_does_not_coerce_permissions_or_accept_reused_keys(self):
         raw='A'*40
         previous={'B'*40,'C'*40}

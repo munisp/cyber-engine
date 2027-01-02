@@ -4,13 +4,26 @@ from dataclasses import dataclass,replace
 import json
 import re
 import secrets
+import signal
 import shutil
 import subprocess
 from uuid import uuid4
-from time import time
+from time import monotonic_ns, time
 
 from legacy.defense import unique_keys
 from scripts.lab import HOST,address,port,require
+
+
+def interrupt_database(lab,server):
+    """Stop only the disposable MariaDB child launched with this lab's data directory."""
+    proc=lab.jobs['database']
+    require(proc.args==server and '--datadir='+str(lab.root/'db') in server
+            and proc.poll() is None,'unexpected database process')
+    proc.kill()
+    status=proc.wait(15)
+    require(status==-signal.SIGKILL,'database interruption unconfirmed')
+    del lab.jobs['database']
+    return status
 
 
 def database(lab,usr,lib):
@@ -32,7 +45,8 @@ GRANT ALL ON misp.* TO 'lab'@'127.0.0.1';
         '--bind-address='+HOST,'--skip-name-resolve','--port='+str(db_port),'--innodb-buffer-pool-size=32M',
         '--pid-file='+str(root/'db.pid')]
     lab.inputs.check('database',server[0])
-    lab.start('database',server+['--init-file='+str(setup)],LD_LIBRARY_PATH=lib)
+    launched=server+['--init-file='+str(setup)]
+    lab.start('database',launched.copy(),LD_LIBRARY_PATH=lib)
     lab.ready('database',lambda:lab.connected(f'{HOST}:{db_port}'))
     mysql = root/'client.cnf'
     mysql.write_text(f'[client]\nuser=lab\npassword={password}\nhost={HOST}\nport={db_port}\nprotocol=tcp\n')
@@ -40,13 +54,20 @@ GRANT ALL ON misp.* TO 'lab'@'127.0.0.1';
         result = subprocess.run([usr/'bin/mariadb','--defaults-file='+str(mysql),'misp'],
             cwd=root,env=lab.env|dict(LD_LIBRARY_PATH=lib),input=sql,capture_output=True,timeout=40)
         require(result.returncode==0,'seed database')
-    def restart():
+    def restart(forced):
+        nonlocal launched
         # Reopen the same database without bootstrap SQL, setup grants or fixture writes.
-        lab.stop('database')
+        if forced:
+            status=interrupt_database(lab,launched)
+        else:
+            status=lab.stop('database')
+            require(status==0,'database shutdown failed')
         lab.inputs.check('database',server[0])
-        lab.start('database',server,LD_LIBRARY_PATH=lib)
+        launched=server
+        lab.start('database',launched.copy(),LD_LIBRARY_PATH=lib)
         lab.ready('database',lambda:lab.connected(f'{HOST}:{db_port}'))
         execute(b'SELECT COUNT(*) FROM events;')
+        return status
     return db_port,password,execute,restart
 
 
@@ -221,28 +242,26 @@ def drill(lab,base,auth,execute,authorized,restart,organizations):
     witness=misp_receipt.seal(lab.root/'misp.receipt',authorized,organizations[101],
                               fixtures[101][2],first[101],pins[101])
 
-    def reopen(storage):
+    def reopen(storage,forced=False):
         del pins[101]
-        restart(storage)
+        status=restart(storage,forced)
         pins[101]=misp_receipt.recover(witness,authorized,first[101])
         counts['receipt_reopens']+=1
+        return status
 
     reopen(False)
     counts['restarts']+=1
     require(observe_pair()==first,'attribute changed after restart')
-    for org,(identity,kid,expiry) in readers.items():
-        request('POST','/auth_keys/revoke/'+kid,setup,json={}).raise_for_status()
-        retired(fetch(org,identity),expiry)
-        counts['retired_denials']+=1
-        require(read(org,setup)==first[org],'MISP control read')
-        if org==101:
-            require(read(102,readers[102][0])==first[102],'unrelated MISP reader disrupted')
-        reopen(True)
+    crashes={}
+    def recover_storage(withdrawn,forced):
+        before=counts.copy()
+        started=monotonic_ns()
+        status=reopen(True,forced)
         counts['restarts']+=1
         counts['storage_restarts']+=1
         for target,(reader,_,until) in readers.items():
             require(read(target,setup)==first[target],'MISP recovered attribute changed')
-            if target==102 and org==101:
+            if target==102 and withdrawn==101:
                 require(read(target,reader)==first[target],'MISP peer recovery')
                 check_exclusion(fetch(101,reader),fixtures[101][0])
                 require(fetch(101,reader,'HEAD').status_code==404,'MISP recovered exclusion')
@@ -250,6 +269,21 @@ def drill(lab,base,auth,execute,authorized,restart,organizations):
             else:
                 retired(fetch(target,reader),until)
                 counts['recovered_denials']+=1
+        require(all(time()<until for _,_,until in readers.values()),'MISP recovery past expiry')
+        return dict(exit_status=status,verified_ms=(monotonic_ns()-started)//1_000_000,
+                    checks=dict(counts-before))
+
+    for org,(identity,kid,expiry) in readers.items():
+        request('POST','/auth_keys/revoke/'+kid,setup,json={}).raise_for_status()
+        retired(fetch(org,identity),expiry)
+        counts['retired_denials']+=1
+        require(read(org,setup)==first[org],'MISP control read')
+        if org==101:
+            require(read(102,readers[102][0])==first[102],'unrelated MISP reader disrupted')
+        # Interrupt before a clean shutdown could flush the withdrawal.
+        # Require the same evidence again after the subsequent planned restart.
+        crashes['one_withdrawn' if org==101 else 'both_withdrawn']=recover_storage(org,True)
+        recover_storage(org,False)
     # Both readers are retired. Change only the excluded fixture, using
     # locally generated UUIDs. Compare successive snapshots so each fault
     # has to change exactly one field and fail the same check as a live read.
@@ -285,7 +319,7 @@ def drill(lab,base,auth,execute,authorized,restart,organizations):
     # The second fixture is exclusively a local isolation control.
     return first[101],dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,
         unchanged=True,revoked='denied',setup_control=200,organizations=len(readers),
-        revision_denials=rejected,private_events=len({pin.event_id for pin in pins.values()}),peer_preserved=True,**counts),witness
+        revision_denials=rejected,storage_interruptions=crashes,private_events=len({pin.event_id for pin in pins.values()}),peer_preserved=True,**counts),witness
 
 
 def observe(lab,home,authorized):
@@ -363,15 +397,18 @@ $config['MISP']['redis_password'] = '{key}';
         lab.ready('misp-core',lambda:lab.connected(endpoint))
     organizations=seed_readers(execute)
     start()
-    def restart(storage):
+    def restart(storage,forced):
+        require(storage or not forced,"expected storage restart")
+        status=None
         authorized()
         lab.stop('misp-core')
         if storage:
             lab.stop('cache')
-            restart_database()
+            status=restart_database(forced)
             start_cache()
         start()
         authorized()
+        return status
     attr,reader,witness=drill(lab,base,auth,execute,authorized,restart,organizations)
     lab.stop('misp-core')
     version = json.loads((source/'VERSION.json').read_text())

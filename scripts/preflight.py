@@ -630,7 +630,7 @@ def check_providers(report):
     # Velero adds 36 to the previous 209 exchanges. Nine precede the lost
     # confirmation, one authorizes reboot, three cover the retired reader
     # and 23 verify the surviving reader from its signed receipt.
-    minimum = {'misp':201,'opencti':141,'wazuh':248,'velero':245}
+    minimum = {'misp':249,'opencti':141,'wazuh':248,'velero':245}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -693,21 +693,32 @@ def check_providers(report):
                 row['before_opt_in']==row['cross_tenant']==row['revoked_grant']==403 and
                 row['revoked_report']==404 and type(row['review_cases']) is int and
                 row['review_cases']==1)
-    # The MISP drill has no grant polling. The 75 fixed API exchanges
-    # each have two checks. Another 24 cover setup, restarts, mutations,
-    # the importer and the outer observation.
-    # Core contributes 174 including outer fences. Archive creation adds two,
-    # three module launches and queries add 15, and five verified opens add ten.
-    exact(checks['misp']['bound_grants'],201)
+    # In addition to 201 baseline confirmations, each forced recovery checks
+    # restart and receipt twice each. The two phases have 12 and 8 API calls
+    # respectively, each bracketed by a grant check.
+    exact(checks['misp']['bound_grants'],201+2*4+2*(12+8))
     misp = checks['misp']['provider']
     require(set(misp)=={'attribute_readback','core_server','empty_results','imported','metadata_source',
                         'module','unauthenticated','version','reader','module_restarts','import_checks','empty_checks','receipt_checks','recovery'})
-    reader=dict(distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=6,
-                restarts=4,storage_restarts=3,receipt_reopens=4,ownership_checks=26,recovered_denials=5,peer_recoveries=1,
+    require(type(misp['reader']) is dict)
+    interruptions=misp['reader'].get('storage_interruptions')
+    require(type(interruptions) is dict and set(interruptions)=={'one_withdrawn','both_withdrawn'})
+    for phase,entry in interruptions.items():
+        require(type(entry) is dict)
+        elapsed=entry.get('verified_ms')
+        require(type(elapsed) is int and 0<elapsed<300_000)
+        expected=dict(restarts=1,storage_restarts=1,receipt_reopens=1,setup_reads=2,
+                      ownership_checks=4,recovered_denials=2)
+        if phase=='one_withdrawn':
+            expected.update(reads=1,peer_recoveries=1,ownership_checks=6,recovered_denials=1)
+        exact(entry,dict(exit_status=-9,verified_ms=elapsed,checks=expected))
+    require(sum(row['verified_ms'] for row in interruptions.values())<300_000)
+    reader=dict(storage_interruptions=interruptions,distinct_key=True,read_only=True,loopback_only=True,lifetime_seconds=300,reads=7,
+                restarts=6,storage_restarts=5,receipt_reopens=6,ownership_checks=36,recovered_denials=8,peer_recoveries=2,
                 revision_denials=['event_time','row_time','row_id'],
                 unchanged=True,revoked='denied',setup_control=200,organizations=2,
                 private_events=2,anonymous_denials=4,cross_org_denials=4,existence_denials=4,
-                existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=7)
+                existence_controls=4,retired_denials=2,peer_preserved=True,setup_reads=11)
     require(json.dumps(misp['reader'],sort_keys=True)==json.dumps(reader,sort_keys=True))
     exact(misp['recovery'], dict(export_opens=5, interruption_exit=-9,
                                  discarded_responses=1, independent_custody=False))

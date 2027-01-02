@@ -647,6 +647,8 @@ test_lost_reply_requires_separate_receipt_and_commit_evidence (tests.test_hold.P
 test_misbound_or_unexpected_sender_failure_stops_both (tests.test_hold.PreflightTests.test_misbound_or_unexpected_sender_failure_stops_both) ... ok
 test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree (tests.test_hold.PreflightTests.test_misp_counts_must_cover_the_fixed_exchanges_even_when_all_totals_agree) ... ok
 test_misp_module_recovery_requires_discard_and_pinned_reopens (tests.test_hold.PreflightTests.test_misp_module_recovery_requires_discard_and_pinned_reopens) ... ok
+test_misp_storage_loss_needs_local_checks_even_when_totals_match (tests.test_hold.PreflightTests.test_misp_storage_loss_needs_local_checks_even_when_totals_match) ... ok
+test_misp_storage_loss_needs_two_distinct_recoveries_before_expiry (tests.test_hold.PreflightTests.test_misp_storage_loss_needs_two_distinct_recoveries_before_expiry) ... ok
 test_offline_provider_review_must_match_original_authority_and_delivery (tests.test_hold.PreflightTests.test_offline_provider_review_must_match_original_authority_and_delivery) ... ok
 test_opencti_receipt_requires_ordered_recovery_under_local_custody (tests.test_hold.PreflightTests.test_opencti_receipt_requires_ordered_recovery_under_local_custody) ... ok
 test_opencti_recovery_time_must_include_the_last_launch (tests.test_hold.PreflightTests.test_opencti_recovery_time_must_include_the_last_launch) ... ok
@@ -889,6 +891,8 @@ test_sample_verification_rejects_reuse_gaps_and_extra_reads (tests.test_metric_r
 test_scope_changes_during_receipts_drop_entire_affected_group (tests.test_metric_reads.MetricReadTests.test_scope_changes_during_receipts_drop_entire_affected_group) ... ok
 test_signed_api_read_expiring_after_write_returns_no_data_or_receipt (tests.test_metric_reads.MetricReadTests.test_signed_api_read_expiring_after_write_returns_no_data_or_receipt) ... ok
 test_two_successive_deadlines_rebuild_only_surviving_receipts (tests.test_metric_reads.MetricReadTests.test_two_successive_deadlines_rebuild_only_surviving_receipts) ... ok
+test_database_interruption_rejects_a_different_child_or_data_directory (tests.test_misp_reader.MispReaderTests.test_database_interruption_rejects_a_different_child_or_data_directory) ... ok
+test_database_interruption_requires_a_running_child (tests.test_misp_reader.MispReaderTests.test_database_interruption_requires_a_running_child) ... ok
 test_direct_read_must_match_event_member_even_with_identical_projection (tests.test_misp_reader.MispReaderTests.test_direct_read_must_match_event_member_even_with_identical_projection) ... ok
 test_expiry_and_generic_errors_cannot_count_as_revocation (tests.test_misp_reader.MispReaderTests.test_expiry_and_generic_errors_cannot_count_as_revocation) ... ok
 test_module_receives_only_import_fields_and_returns_one_matching_result (tests.test_misp_reader.MispReaderTests.test_module_receives_only_import_fields_and_returns_one_matching_result) ... ok
@@ -1415,6 +1419,6 @@ test_unsigned_approval_cannot_reach_local_effect_or_backup (tests.test_workflow_
 test_unwitnessed_legacy_workflow_is_never_resealed (tests.test_workflow_integrity.WorkflowIntegrity.test_unwitnessed_legacy_workflow_is_never_resealed) ... ok
 
 ----------------------------------------------------------------------
-Ran 1415 tests in 425.360s
+Ran 1419 tests in 311.765s
 
 OK

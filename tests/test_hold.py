@@ -502,7 +502,7 @@ class PreflightTests(unittest.TestCase):
         from scripts.preflight import inspect
         path='evidence/providers.json'
         original=self.data[path]
-        for count in (113,173,174,175,187,188,189,200,202):
+        for count in (113,173,174,175,187,188,189,200,201,202,221,229,248,250):
             report=json.loads(original)
             row=report['checks']['misp']
             row['bound_grants']=row['grant_tls_connections']=count
@@ -514,6 +514,30 @@ class PreflightTests(unittest.TestCase):
             with self.subTest(count=count),self.assertRaises(ValueError):
                 inspect(self.data)
 
+    def test_misp_storage_loss_needs_two_distinct_recoveries_before_expiry(self):
+        path=['checks','misp','provider','reader','storage_interruptions']
+        phases=json.loads(self.data['evidence/providers.json'])['checks']['misp']['provider']['reader']['storage_interruptions']
+        one,both=phases['one_withdrawn'],phases['both_withdrawn']
+        changes=[(path,{}),(path,None),(path,dict(one_withdrawn=one)),
+                 (path,dict(one_withdrawn=both,both_withdrawn=one)),
+                 (path,dict(one_withdrawn=one,both_withdrawn=one)),
+                 (path,dict(one_withdrawn=one|dict(verified_ms=150000),
+                            both_withdrawn=both|dict(verified_ms=150000)))]
+        for phase in phases:
+            changes.extend((path+[phase,'verified_ms'],value) for value in (0,-1,True,1.0,300000))
+            changes.extend((path+[phase,'exit_status'],value) for value in (0,-15,9,-9.0))
+        self.assert_evidence_rejected('providers',changes)
+
+    def test_misp_storage_loss_needs_local_checks_even_when_totals_match(self):
+        path=['checks','misp','provider','reader','storage_interruptions']
+        changes=[]
+        for phase in ('one_withdrawn','both_withdrawn'):
+            checks=path+[phase,'checks']
+            for key in ('receipt_reopens','setup_reads','recovered_denials','ownership_checks',
+                        'storage_restarts','restarts','peer_recoveries','reads'):
+                changes.extend((checks+[key],value) for value in (0,True,1.0))
+        self.assert_evidence_rejected('providers',changes)
+
     def test_resealed_misp_evidence_requires_every_revision_and_read_check(self):
         path=['checks','misp','provider','reader']
         self.assert_evidence_rejected('providers',[
@@ -522,7 +546,9 @@ class PreflightTests(unittest.TestCase):
                 ('revision_denials',['row_id','row_time','event_time']),
                 ('revision_denials',['event_time','row_time','row_time']),
                 ('receipt_reopens',3),('receipt_reopens',4.0),('ownership_checks',25),('storage_restarts',2),('recovered_denials',4),
-                ('setup_reads',6),('ownership_checks',26.0)]])
+                ('setup_reads',6),('ownership_checks',26.0),('receipt_reopens',4),
+                ('setup_reads',7),('ownership_checks',26),('storage_restarts',3),
+                ('reads',6),('restarts',4),('peer_recoveries',1),('recovered_denials',5)]])
 
     def test_velero_snapshot_recovery_cannot_imply_restored_data_or_access(self):
         path=['checks','velero','provider','snapshot']

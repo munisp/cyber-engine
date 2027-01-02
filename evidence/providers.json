@@ -3,24 +3,24 @@
     "misp": {
       "audit_verified": true,
       "before_opt_in": 403,
-      "bound_grants": 201,
+      "bound_grants": 249,
       "cadence": {
         "active_read_lag_seconds": [
-          4,
+          3,
           0,
           0
         ],
         "before_due_seconds": 56,
         "case_history": {
-          "gap_events": 0,
+          "gap_events": 1,
           "passes_before_case": 0,
           "report_events": 1,
           "reused_reports": 2,
-          "scheduler_updates": 0
+          "scheduler_updates": 1
         },
-        "elapsed_seconds": 64,
+        "elapsed_seconds": 65,
         "following_seconds": 60,
-        "generation": 3,
+        "generation": 4,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -33,7 +33,7 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 4,
+        "late_seconds": 5,
         "manual_run": false,
         "matched_status_reads": 4,
         "new_observations": 0,
@@ -48,7 +48,7 @@
             "distinct_keys": 5,
             "independent_custody": false,
             "journal_required": false,
-            "matched_grants": 201,
+            "matched_grants": 249,
             "rechecked_files": 4,
             "rejected": [
               "missing_grants",
@@ -119,7 +119,7 @@
             "revoked_plans": 2
           }
         },
-        "recovery_seconds": 1,
+        "recovery_seconds": 2,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -155,7 +155,7 @@
         "customer_acceptance": "pending",
         "grant_bound": true,
         "grant_history": {
-          "matched_grants": 201,
+          "matched_grants": 249,
           "ordered": true,
           "packets": 1,
           "release": "held"
@@ -174,12 +174,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 0
+              "unknown": 1
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 0,
+              "missing": 1,
               "reported": 3,
               "stale": 0
             },
@@ -217,11 +217,11 @@
         "reordered",
         "deadline"
       ],
-      "grant_tls_connections": 201,
+      "grant_tls_connections": 249,
       "inputs": {
         "attributes": {
           "after_stop": 1,
-          "before_use": 5,
+          "before_use": 7,
           "sha256": "4670be4fb7faea733c0ca17bb4566e1bb3410797cb09206a488a8b12aaba265e"
         },
         "console": {
@@ -231,17 +231,17 @@
         },
         "database": {
           "after_stop": 1,
-          "before_use": 4,
+          "before_use": 6,
           "sha256": "23d1d333be984acd6991140c77dddb47b0cca4ab0bdc5f802612b992d15101b5"
         },
         "events": {
           "after_stop": 1,
-          "before_use": 5,
+          "before_use": 7,
           "sha256": "bcac44a056b195d43134787ec2e7439ae04c47f96cacd03a75bbcee3d69872f0"
         },
         "front": {
           "after_stop": 1,
-          "before_use": 5,
+          "before_use": 7,
           "sha256": "b2908887e2cdfa52a78729f0f4cb4bd50db2f6de68000b95c107020b2296f64c"
         },
         "mispjson": {
@@ -251,7 +251,7 @@
         },
         "php": {
           "after_stop": 1,
-          "before_use": 7,
+          "before_use": 9,
           "sha256": "c984d1f078b3b0c457520723e36ab0fdf34d53a587495784228e2e52e7e23e44"
         }
       },
@@ -274,15 +274,15 @@
           "lifetime_seconds": 300,
           "loopback_only": true,
           "organizations": 2,
-          "ownership_checks": 26,
+          "ownership_checks": 36,
           "peer_preserved": true,
-          "peer_recoveries": 1,
+          "peer_recoveries": 2,
           "private_events": 2,
           "read_only": true,
-          "reads": 6,
-          "receipt_reopens": 4,
-          "recovered_denials": 5,
-          "restarts": 4,
+          "reads": 7,
+          "receipt_reopens": 6,
+          "recovered_denials": 8,
+          "restarts": 6,
           "retired_denials": 2,
           "revision_denials": [
             "event_time",
@@ -291,8 +291,36 @@
           ],
           "revoked": "denied",
           "setup_control": 200,
-          "setup_reads": 7,
-          "storage_restarts": 3,
+          "setup_reads": 11,
+          "storage_interruptions": {
+            "both_withdrawn": {
+              "checks": {
+                "ownership_checks": 4,
+                "receipt_reopens": 1,
+                "recovered_denials": 2,
+                "restarts": 1,
+                "setup_reads": 2,
+                "storage_restarts": 1
+              },
+              "exit_status": -9,
+              "verified_ms": 6851
+            },
+            "one_withdrawn": {
+              "checks": {
+                "ownership_checks": 6,
+                "peer_recoveries": 1,
+                "reads": 1,
+                "receipt_reopens": 1,
+                "recovered_denials": 1,
+                "restarts": 1,
+                "setup_reads": 2,
+                "storage_restarts": 1
+              },
+              "exit_status": -9,
+              "verified_ms": 8682
+            }
+          },
+          "storage_restarts": 5,
           "unchanged": true
         },
         "receipt_checks": 2,
@@ -368,7 +396,7 @@
               "summit": "initial"
             },
             "grant_history": {
-              "matched_grants": 201,
+              "matched_grants": 249,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -392,7 +420,7 @@
               "summit": "unchanged"
             },
             "grant_history": {
-              "matched_grants": 201,
+              "matched_grants": 249,
               "ordered": true,
               "packets": 1,
               "release": "held"
@@ -473,9 +501,9 @@
         "active_read_lag_seconds": [
           4,
           0,
-          1
+          0
         ],
-        "before_due_seconds": 55,
+        "before_due_seconds": 56,
         "case_history": {
           "gap_events": 1,
           "passes_before_case": 0,
@@ -732,15 +760,15 @@
         "launches": [
           {
             "phase": "initial",
-            "ready_ms": 50107
+            "ready_ms": 51376
           },
           {
             "phase": "planned_restart",
-            "ready_ms": 13328
+            "ready_ms": 16977
           },
           {
             "phase": "after_interruption",
-            "ready_ms": 13738
+            "ready_ms": 15842
           }
         ],
         "lifecycle_preserved": true,
@@ -760,7 +788,7 @@
             74
           ]
         },
-        "recovered_ms": 14958,
+        "recovered_ms": 17236,
         "search": {
           "anonymous": 401,
           "engine": "2.19.8",
@@ -981,7 +1009,7 @@
           0,
           0
         ],
-        "before_due_seconds": 56,
+        "before_due_seconds": 55,
         "case_history": {
           "gap_events": 0,
           "passes_before_case": 0,
@@ -989,7 +1017,7 @@
           "reused_reports": 2,
           "scheduler_updates": 0
         },
-        "elapsed_seconds": 64,
+        "elapsed_seconds": 65,
         "following_seconds": 60,
         "generation": 3,
         "guard": {
@@ -1004,7 +1032,7 @@
           "stale_exit": 3
         },
         "interval_seconds": 60,
-        "late_seconds": 4,
+        "late_seconds": 5,
         "manual_run": false,
         "matched_status_reads": 4,
         "new_observations": 0,
@@ -1090,7 +1118,7 @@
             "revoked_plans": 2
           }
         },
-        "recovery_seconds": 1,
+        "recovery_seconds": 2,
         "same_open_case": true,
         "same_report": true,
         "shutdown": "lifespan_complete",
@@ -1286,7 +1314,7 @@
             "kubernetes": -9
           },
           "peer_denials": 2,
-          "recovery_ms": 5181
+          "recovery_ms": 6524
         },
         "isolation": {
           "closing_metadata_checks": 6,
@@ -1326,14 +1354,14 @@
         "snapshot": {
           "controller": false,
           "damaged_snapshot_rejected": true,
-          "export_ms": 94,
+          "export_ms": 433,
           "matched_audit_ids": 4,
           "metadata_revisions": 4,
           "nodes": 0,
-          "restore_ms": 78,
+          "restore_ms": 111,
           "resume_authorized": false,
           "scope": "synthetic etcd metadata",
-          "startup_and_review_ms": 5321,
+          "startup_and_review_ms": 5590,
           "withdrawn_denials": 4,
           "workloads": 0
         },
@@ -1519,7 +1547,7 @@
         },
         "elapsed_seconds": 64,
         "following_seconds": 60,
-        "generation": 5,
+        "generation": 4,
         "guard": {
           "checkpoint_tenants": 2,
           "continuity": {
@@ -1673,12 +1701,12 @@
               "deferred": 0,
               "fail": 3,
               "pass": 0,
-              "unknown": 2
+              "unknown": 1
             },
             "pending_latest_pass": false,
             "reasons": {
               "maintenance": 0,
-              "missing": 2,
+              "missing": 1,
               "reported": 3,
               "stale": 0
             },
@@ -1815,7 +1843,7 @@
           ]
         },
         "rotation": {
-          "cutover_ms": 8633,
+          "cutover_ms": 11908,
           "denied_pairs": {
             "before": 1,
             "closed": 3,
@@ -1826,7 +1854,7 @@
           },
           "excluded_documents": 2,
           "permission_denials": 10,
-          "restart_ms": 20083,
+          "restart_ms": 13160,
           "retained_checks": {
             "after_denials": {
               "realtime": 4,
@@ -1845,7 +1873,7 @@
             }
           },
           "scoped_reads": 2,
-          "withdrawn_ms": 16721
+          "withdrawn_ms": 15725
         }
       },
       "quarantine": {

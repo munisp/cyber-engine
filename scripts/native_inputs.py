@@ -15,8 +15,8 @@ CHECKS = {
     'velero': {key: 5 for key in PLANE} | {'velero': 17, 'etcdctl': 1, 'etcdutl': 2},
     'wazuh': dict.fromkeys(INDEXER, 5),
     'opencti': dict.fromkeys(INDEXER, 3) | {'securityadmin': 5, 'graphql': 3, 'loopback': 3},
-    'misp': {'database': 4, 'php': 7, 'console': 1, 'front': 5,
-             'attributes': 5, 'events': 5, 'mispjson': 3},
+    'misp': {'database': 6, 'php': 9, 'console': 1, 'front': 7,
+             'attributes': 7, 'events': 7, 'mispjson': 3},
 }
 
 
