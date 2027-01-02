@@ -111,11 +111,11 @@ class SearchTests(unittest.TestCase):
                    standard_id='indicator--00000000-0000-4000-8000-00000000000d')
         # No lab, client or endpoint is available. Denial must precede fixture access.
         with self.assertRaises(PermissionError):
-            cti_search.collect(None,None,self.row,other,self.reference,denied,home=None,application_pin=None)
+            cti_search.collect(None,None,self.row,other,self.reference,denied,indexer=None,application_pin=None)
         with self.assertRaises(RuntimeError):
-            cti_search.collect(None,None,self.row,self.row,self.reference,denied,home=None,application_pin=None)
+            cti_search.collect(None,None,self.row,self.row,self.reference,denied,indexer=None,application_pin=None)
         with self.assertRaises(ValueError):
-            cti_search.collect(None,None,self.row,other|{'id':'*'},self.reference,denied,home=None,application_pin=None)
+            cti_search.collect(None,None,self.row,other|{'id':'*'},self.reference,denied,indexer=None,application_pin=None)
 
     def test_only_stix_lifecycle_leaves_the_reader(self):
         observed=cti_search.project(self.document,self.row,self.reference)

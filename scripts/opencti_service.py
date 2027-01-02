@@ -9,6 +9,7 @@ from time import monotonic_ns
 from uuid import uuid4
 
 from cyberengine.private_files import versions
+from scripts.wazuh_service import IndexerRun
 from scripts import cti_receipt,cti_search,indexer_access
 from cyberengine.exports import identifier
 from legacy.defense import unique_keys
@@ -122,7 +123,8 @@ def observe(lab,home,authorized):
               ROOT_ACCESS_KEY_ID=access,ROOT_SECRET_ACCESS_KEY=secret)
     lab.ready('objects',lambda:lab.connected(gateway))
     platform = home/'opencti/opencti-platform/opencti-graphql'
-    search,engine,service_hash=cti_search.start(lab,home,platform)
+    indexer=IndexerRun(lab,home,authorized,cti=True)
+    search,engine,service_hash=cti_search.start(lab,indexer,platform)
     endpoint = 'http://'+address()
     token = str(uuid4())
     settings = dict(app=dict(port=int(endpoint.split(':')[-1]),base_url=endpoint,enabled_ui=False,
@@ -256,13 +258,14 @@ def observe(lab,home,authorized):
     require(lab.stop('platform') in (0,-signal.SIGTERM),'unexpected platform stop')
     isolation=cti_search.check(lab,search,engine)
     pin, result = recover_reference('reader_handoff')
-    evidence,reader=cti_search.collect(lab,search,row,other,result,authorized,home=home,application_pin=pin)
+    evidence,reader=cti_search.collect(lab,search,row,other,result,authorized,indexer=indexer,application_pin=pin)
     closing_pin, original = recover_reference('after_withdrawal')
     cti_search.require_position(closing_pin, pin)
     require(evidence == original, 'OpenCTI evidence differs from signed lifecycle')
     counts['receipt'] = dict(verified_phases=phases, writer_exits=[early, late],
                              incomplete_refusals=1, independent_custody=False)
     isolation['reader']=reader
+    isolation['lifecycle']=indexer.finish()
     return evidence,dict(version=platform_versions[0],indicator_readback=True,unauthenticated='denied',search=isolation,
                          platform_restarts=len(starts)-1,lifecycle_preserved=True,
                          launches=starts,interruption_exit=interrupted,recovered_ms=recovered_ms,

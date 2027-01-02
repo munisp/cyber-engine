@@ -2,6 +2,26 @@
 
 These are short-lived local service tests with two invented tenants. The native suite uses the actual upstream binaries and libraries. None of the commands require customer addresses, accounts, mounts, cluster access or API keys. The loaded test issuer, development servers and plaintext internal listeners are unsuitable for shared machines.
 
+## Indexer continuity during recovery
+
+The Wazuh and OpenCTI drills run separate disposable Indexers. Each supervisor
+records the cluster UUID from its own TLS service root at first readiness and
+compares it on every subsequent start and immediately before each stop, including
+teardown. Each read requires a fresh scoped grant before and after it. The
+setup client checks local service metadata only. Reader permissions stay unchanged.
+The supervisor checks that the same child is still running in its own process
+group on both sides of each read. Missing, ambiguous or changed identity stops
+the run before a report can be submitted.
+
+The five Wazuh processes and three OpenCTI search processes each contribute
+two identity checks. Only the rotated and withdrawn Wazuh phases require a
+forced exit (-9). Planned stops require the pinned JVM's TERM status (143).
+A timeout followed by forced cleanup cannot count as a planned stop. These
+statuses do not prove a clean flush. Data continuity still requires the separate
+index and document checks. The published record contains phase names, exit
+statuses and counts. Cluster UUIDs and process IDs stay private. A copied
+cluster retaining its UUID cannot be distinguished by this check alone.
+
 ## Recovery and ingestion checks
 
 After the interrupted signer publishes its pair, the Wazuh Indexer drill takes
@@ -366,7 +386,7 @@ The lab sends SIGKILL to its own running Indexer group and requires exit status 
 
 The lab repeats the forced stop with all roles withdrawn. On the fourth startup, the administrator can be ready before certificate authorization. A separate unmapped certificate must receive 403 on the service root. The lab waits through initialization responses on that readiness check only. It then requires both primary shards and the original index identities. Setup confirms the approved Harbor revision and the rewritten Summit revision. Fresh clients must receive six explicit 403 responses. Missing data or service unavailability cannot satisfy this check. Neither forced stop models a disk or host failure.
 
-The scorecard reports the reassignment time and the elapsed time from each forced interruption through verification. These measurements include scope checks. These single-node timings do not establish an availability target. The signed grant trail includes 156 confirmations for one report, including four around signing attempts, two identity substitution checks, eight around receipt recovery and one closing check. The engine's enrollment stays active during the source role change. Only Harbor's original report proceeds to the signed queue. Certificate revocation, independent pin custody and recovery on another host remain untested. One staging account owns the temporary keys and destroys them with the lab.
+The scorecard reports the reassignment time and the elapsed time from each forced interruption through verification. These measurements include scope checks. These single-node timings do not establish an availability target. The signed grant trail includes 176 confirmations for one report, with 20 around cluster identity reads, including four around signing attempts, two identity substitution checks, eight around receipt recovery and one closing check. The engine's enrollment stays active during the source role change. Only Harbor's original report proceeds to the signed queue. Certificate revocation, independent pin custody and recovery on another host remain untested. One staging account owns the temporary keys and destroys them with the lab.
 
 ### OpenCTI evidence access
 

@@ -10,17 +10,17 @@ import httpx
 from cyberengine.exports import identifier
 from scripts import indexer_access as access
 from scripts.lab import require,wait
-from scripts.wazuh_service import payload, start_indexer
+from scripts.wazuh_service import payload
 
 
-def start(lab,home,platform):
+def start(lab,indexer,platform):
     password=secrets.token_hex(32)
     # Use the bcrypt library shipped in the pinned OpenCTI archive. Never pass
     # a secret in argv or an environment variable.
     code="const b=require('bcryptjs'); process.stdout.write(b.hashSync(require('fs').readFileSync(0,'utf8'),12))"
     hashed=subprocess.run(['node','-e',code],input=password,capture_output=True,text=True,
                           env=lab.env,cwd=platform,check=True,timeout=15).stdout
-    base,version=start_indexer(lab,home,service_hash=hashed)
+    base,version=indexer.start(service_hash=hashed)
     access.loopback_port(base)
     config=dict(url=base,username='cti_service',password=password,index_prefix='opencti',
                 engine_client='opensearch',sniff_on_start=False,
@@ -246,7 +246,7 @@ def require_position(current,original):
         raise RevisionChanged('OpenCTI application evidence changed')
 
 
-def collect(lab,config,row,other,reference,authorized,*,home,application_pin):
+def collect(lab,config,row,other,reference,authorized,*,indexer,application_pin):
     identifier(row['id'])
     identifier(other['id'])
     require(row['id']!=other['id'] and row['standard_id']!=other['standard_id'],'distinct fixtures')
@@ -316,10 +316,10 @@ def collect(lab,config,row,other,reference,authorized,*,home,application_pin):
 
     try:
         first=read(base)
-        lab.stop('wazuh')
+        indexer.stop('reader')
         base=None
         authorized()
-        base,version=start_indexer(lab,home,restart=True,cti_restart=True)
+        base,version=indexer.start(restart=True,cti_restart=True)
         require(version=='2.19.8','changed search engine')
         with access.client(lab.root,base,'cti_reader') as reader:
             def ready():
@@ -353,9 +353,9 @@ def collect(lab,config,row,other,reference,authorized,*,home,application_pin):
             counts['retired_service_denials']+=1
 
     retired(base)
-    lab.stop('wazuh')
+    indexer.stop('retired')
     authorized()
-    base,version=start_indexer(lab,home,restart=True,cti_restart=True)
+    base,version=indexer.start(restart=True,cti_restart=True)
     require(version=='2.19.8','changed search engine after retirement')
     require(confirm_fixtures(base)==(uuid,pins),'withdrawal changed fixtures')
     retired(base)

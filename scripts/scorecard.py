@@ -260,6 +260,12 @@ def main(target):
     <p>Fresh processes reopened the encrypted MISP export {providers['checks']['misp']['provider']['recovery']['export_opens']} times.
     The lab discarded one response after its headers and restarted the local importer.
     Two verified imports produced one assessment observation. The supervisor retained the recovery key.</p>
+    <p>The local Wazuh Indexer drill checked its cluster identity
+    {providers['checks']['wazuh']['provider']['lifecycle']['cluster_checks']} times.
+    The separate OpenCTI search backend checked its own identity
+    {providers['checks']['opencti']['provider']['search']['lifecycle']['cluster_checks']} times.
+    Checks bracket each process lifetime. Six planned exits and two deliberate interruptions
+    were observed. These are local process checks and do not prove host failover.</p>
     <p>Wazuh Indexer verified the index identity around {providers['checks']['wazuh']['provider']['isolation']['generation_bound_reads']} local reads.
     The reader discarded a control result when the index changed during collection.
     Fresh verifier processes recovered the signed revision {providers['checks']['wazuh']['provider']['receipt']['verified_restarts']} times.

@@ -625,7 +625,7 @@ def check_providers(report):
     # Velero adds 36 to the previous 209 exchanges. Nine precede the lost
     # confirmation, one authorizes reboot, three cover the retired reader
     # and 23 verify the surviving reader from its signed receipt.
-    minimum = {'misp':201,'opencti':129,'wazuh':156,'velero':245}
+    minimum = {'misp':201,'opencti':141,'wazuh':176,'velero':245}
     for name,(control,verdict) in expected.items():
         row = checks[name]
         require(type(row.get('bound_grants')) is int and minimum[name]<=row['bound_grants']<=6600)
@@ -717,14 +717,18 @@ def check_providers(report):
                 restarts=2,scoped_reads=2,fixture_checks=6,exclusions=2,search_denials=2,retired_service_denials=4,
                 revision_bound_reads=2,observer_checks=4,separation_checks=6,retired_observer_denials=2,
                 retired_reader_denials=2,identical_rewrites_rejected=1,application_withdrawals_checked=5)
-    search=dict(engine='2.19.8',verified_tls=True,wrong_ca_rejected=True,anonymous=401,
+    # Check both endpoints of each process lifetime. The JVM reports 143
+    # after TERM. A forced stop is expected only for the two SCA fault drills.
+    lifecycle=dict(cluster_checks=6, exits=[dict(phase=p,status=143) for p in ('reader','retired','final')])
+    search=dict(engine='2.19.8',verified_tls=True,wrong_ca_rejected=True,anonymous=401,lifecycle=lifecycle,
                 separate_index=403,service_access=200,retired=401,reader=reader)
     # Three pairs of launch grants, four fixture grants, thirty grants
     # around three GraphQL reads, 37 Indexer checks and two outer grants.
     # Add two grants for the role change, seven for each of three
     # isolation checks and three for each of five withdrawal checks.
     # Two grants for each of two signer exits and two for each independent read.
-    exact(checks['opencti']['bound_grants'],129)
+    # Six identity reads each require a fresh grant on both sides.
+    exact(checks['opencti']['bound_grants'],141)
     phases=('initial','planned_restart','after_interruption')
     starts=intel.get('launches')
     require(type(starts) is list and len(starts)==3 and all(type(x) is dict for x in starts))
@@ -746,14 +750,19 @@ def check_providers(report):
                         recovered_ms=recovered)
     exact(intel,expected_intel)
     indexer = checks['wazuh']['provider']
-    require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation','rotation','receipt'})
+    require(set(indexer)=={'plugins','agent','manager','duplicate','engine','isolation','rotation','receipt','lifecycle'})
+    exact(indexer['lifecycle'],dict(cluster_checks=10,exits=[
+        dict(phase='initial',status=143), dict(phase='restricted',status=143),
+        dict(phase='rotated',status=-9), dict(phase='withdrawn',status=-9),
+        dict(phase='final',status=143)]))
     exact(indexer['receipt'],dict(writer_exits=[73,74],prior_checkpoint_rejections=1,
                                   unbound_checkpoint_rejections=1,role_swap=1,premature_rotation=1,verified_restarts=4,stable_input_checks=5,
                                   closing_checks=1,independent_custody=False))
     # No SCA grant-bearing polls. Two forced stops, three restart
     # checks for the additional restart, four checks around retained
     # records and nine around the three final denied pairs add 18.
-    exact(checks['wazuh']['bound_grants'],156)
+    # Ten identity reads each require a fresh grant on both sides.
+    exact(checks['wazuh']['bound_grants'],176)
     rotation=indexer['rotation']
     require(type(rotation) is dict)
     durations=[rotation.get(name) for name in ('cutover_ms','restart_ms','withdrawn_ms')]

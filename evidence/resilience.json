@@ -102,33 +102,33 @@
           "visible"
         ],
         [
+          2,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
           1,
           "visible"
         ]
       ],
       "summit": [
         [
-          3,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
-          3,
-          "visible"
-        ],
-        [
-          2,
-          "visible"
-        ],
-        [
           1,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          3,
+          "visible"
+        ],
+        [
+          2,
           "visible"
         ]
       ]
@@ -138,10 +138,10 @@
       "summit": "receipt_verified"
     },
     "recovery_marks_us": [
-      66501,
-      11094253,
-      13256408,
-      15317818
+      36465,
+      9140597,
+      10522493,
+      12071755
     ],
     "replicas_after_rejoin": 3,
     "setup_origins": [
@@ -179,11 +179,19 @@
     "withdrawal_observations": {
       "after": [
         [
+          3,
+          "denied"
+        ],
+        [
           2,
           "denied"
         ],
         [
           3,
+          "denied"
+        ],
+        [
+          2,
           "denied"
         ],
         [
@@ -193,10 +201,6 @@
       ],
       "before": [
         [
-          1,
-          "visible"
-        ],
-        [
           3,
           "visible"
         ],
@@ -206,6 +210,10 @@
         ],
         [
           3,
+          "visible"
+        ],
+        [
+          1,
           "visible"
         ],
         [
@@ -315,7 +323,7 @@
         }
       }
     ],
-    "write_recovery_ms": 15318
+    "write_recovery_ms": 12072
   },
   "kafka_origin": {
     "checks": [
@@ -349,27 +357,27 @@
     },
     "disabled": 403,
     "handoff_ms": {
-      "initial": 25761,
-      "rollover": 21092
+      "initial": 19913,
+      "rollover": 20302
     },
     "human_mfa": false,
     "issuer": "local Keycloak re-import",
     "issuer_start": {
       "initial": {
-        "build_ms": 15986,
-        "copy_ms": 1191,
+        "build_ms": 10137,
+        "copy_ms": 850,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 24351,
+        "ready_ms": 18831,
         "realm": "engine",
         "signing_bits": 2048
       },
       "rollover": {
-        "build_ms": 15986,
-        "copy_ms": 574,
+        "build_ms": 10137,
+        "copy_ms": 475,
         "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
         "metadata_bound": true,
-        "ready_ms": 20278,
+        "ready_ms": 19653,
         "realm": "engine",
         "signing_bits": 2048
       }

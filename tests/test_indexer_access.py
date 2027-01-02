@@ -331,11 +331,105 @@ class ScaContinuity(unittest.TestCase):
         counts=Counter()
         url='https://127.0.0.1:8443'
         client=httpx.Client(base_url=url,trust_env=False,transport=httpx.MockTransport(response))
-        with (patch('scripts.wazuh_service.start_indexer',return_value=(url,'2.19.8')),
-             patch.object(access,'client',return_value=client),
+        indexer=Mock()
+        indexer.start.return_value=(url,'2.19.8')
+        with (patch.object(access,'client',return_value=client),
              self.assertRaisesRegex(RuntimeError,'index generation changed')):
-            recover(lab,None,{'harbor':'A'*22,'summit':'B'*22},lambda:None,counts,lambda:None)
+            recover(lab,indexer,{'harbor':'A'*22,'summit':'B'*22},lambda:None,counts,lambda:None)
         self.assertEqual(counts,Counter())
+
+
+class IndexerContinuity(unittest.TestCase):
+    """State-machine tests only. Service results come from make providers."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from scripts.wazuh_service import IndexerRun
+
+        self.lab = SimpleNamespace(root=None, jobs={}, stop=self.planned)
+        self.grant = Mock()
+        self.run = IndexerRun(self.lab, None, self.grant, cti=True)
+        self.status = 143
+        self.cluster = 'x'*22
+        self.enterContext(patch('scripts.wazuh_service.start_indexer', self.launch))
+        self.enterContext(patch('scripts.wazuh_service.os.getpgid', lambda pid: pid))
+        self.enterContext(patch.object(access,'client',self.client))
+
+    def launch(self, lab, home, **options):
+        from unittest.mock import Mock
+        lab.jobs['wazuh'] = Mock(pid=42, returncode=None)
+        lab.jobs['wazuh'].poll.return_value = None
+        return 'https://127.0.0.1:8443','2.19.8'
+
+    def client(self, root, base, who):
+        self.assertEqual(who, 'setup')
+        def root_response(request):
+            self.assertEqual(request.url.path, '/')
+            return httpx.Response(200,json=dict(cluster_uuid=self.cluster,
+                                               cluster_name='staging-indexer',name='disposable'))
+        return httpx.Client(base_url=base,transport=httpx.MockTransport(root_response),trust_env=False)
+
+    def planned(self, name):
+        self.lab.jobs.pop(name).returncode = self.status
+        return self.status
+
+    def test_public_summary_omits_private_identity_and_requires_closing_grants(self):
+        self.run.start()
+        for phase in ('reader','retired'):
+            self.run.stop(phase)
+            self.run.start(restart=True,cti_restart=True)
+        self.assertEqual(self.run.finish(), dict(cluster_checks=6,exits=[
+            dict(phase=p,status=143) for p in ('reader','retired','final')]))
+        self.assertEqual(self.grant.call_count,12)
+        with self.assertRaises(RuntimeError):
+            self.run.start(restart=True,cti_restart=True)
+
+    def test_replacement_cluster_at_reopen_or_stop_is_not_rebound(self):
+        self.run.start()
+        self.cluster='y'*22
+        with self.assertRaisesRegex(RuntimeError,'cluster changed'):
+            self.run.stop('reader')
+        self.assertEqual(self.run.exits,[])
+        self.cluster='x'*22
+        self.run.stop('reader')
+        self.cluster='z'*22
+        with self.assertRaisesRegex(RuntimeError,'cluster changed'):
+            self.run.start(restart=True,cti_restart=True)
+        self.assertEqual(self.run.checks,2)
+        self.assertEqual(self.run.cluster,'x'*22)
+
+    def test_unknown_cluster_on_initial_start_is_refused(self):
+        self.cluster='_na_'
+        with self.assertRaisesRegex(RuntimeError,'cluster changed'):
+            self.run.start()
+        self.assertIsNone(self.run.cluster)
+
+    def test_expired_second_grant_does_not_commit_a_read(self):
+        self.run.start()
+        self.grant.side_effect=[None,PermissionError()]
+        with self.assertRaises(PermissionError):
+            self.run.stop('reader')
+        self.assertEqual(self.run.checks,1)
+        self.assertEqual(self.run.exits,[])
+
+    def test_wrong_phase_dead_or_replaced_process_and_kill_fallback(self):
+        self.run.start()
+        proc=self.run.proc
+        with self.assertRaisesRegex(RuntimeError,'unexpected indexer stop'):
+            self.run.finish()
+        self.lab.jobs['wazuh']=object()
+        with self.assertRaisesRegex(RuntimeError,'original live'):
+            self.run.stop('reader')
+        self.lab.jobs['wazuh']=proc
+        proc.poll.return_value=143
+        with self.assertRaisesRegex(RuntimeError,'original live'):
+            self.run.stop('reader')
+        proc.poll.return_value=None
+        self.status=-9
+        with self.assertRaisesRegex(RuntimeError,'unconfirmed indexer exit'):
+            self.run.stop('reader')
+        self.assertEqual(self.run.exits,[])
 
 
 class WithdrawalRecovery(unittest.TestCase):

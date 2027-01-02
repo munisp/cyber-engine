@@ -37,11 +37,11 @@
   "identity": "Keycloak 26.4.7",
   "invalid_code": 401,
   "issuer_start": {
-    "build_ms": 15986,
-    "copy_ms": 697,
+    "build_ms": 10137,
+    "copy_ms": 498,
     "distribution": "dd9834c023460be856f731423d86228c23b5d002194a2064642bec0cc6573eaa",
     "metadata_bound": true,
-    "ready_ms": 26967,
+    "ready_ms": 20560,
     "realm": "assurance",
     "signing_bits": 2048
   },

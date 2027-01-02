@@ -194,6 +194,17 @@ class PreflightTests(unittest.TestCase):
         from scripts.checkpoint import NAME,inventory
         self.data[NAME] = json.dumps(inventory(self.data)).encode()
 
+    def test_resealed_indexer_report_needs_both_checks_and_ordered_exits(self):
+        for name, path, checks in [('opencti',['search'],6), ('wazuh',[],10)]:
+            root=['checks',name,'provider',*path,'lifecycle']
+            exits=root+['exits']
+            self.assert_evidence_rejected('providers',[
+                (root,{}), (root+['cluster_checks'],checks-1), (root+['cluster_checks'],float(checks)),
+                (exits,[]), (exits+[0,'phase'],'final'), (exits+[0,'status'],-9),
+                (exits+[-1,'status'],0), (exits+[-1,'status'],143.0)])
+        self.assert_evidence_rejected('providers',[
+            (['checks','wazuh','provider','lifecycle','exits',i,'status'],143) for i in (2,3)])
+
     def test_changed_native_sources_cannot_be_resealed(self):
         from scripts.native_pins import LOCKS
         from scripts.preflight import inspect

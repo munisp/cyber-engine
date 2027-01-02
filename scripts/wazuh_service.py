@@ -305,16 +305,76 @@ def interrupt_indexer(lab):
     return status
 
 
-def recover(lab,home,generations,authorized,counts,restore,*,phase='planned'):
+class IndexerRun:
+    """Bind one local service to its original cluster across process replacements."""
+
+    def __init__(self, lab, home, authorized, *, cti=False):
+        self.lab, self.home, self.authorized = lab, home, authorized
+        self.phases = (('reader', 'retired', 'final') if cti else
+                       ('initial', 'restricted', 'rotated', 'withdrawn', 'final'))
+        self.cluster = self.proc = None
+        self.exits = []
+        self.checks = 0
+
+    def _live(self):
+        proc = self.proc
+        require(proc is not None and self.lab.jobs.get('wazuh') is proc
+                and proc.poll() is None and os.getpgid(proc.pid) == proc.pid,
+                'expected original live indexer session')
+
+    def _identity(self):
+        self._live()
+        self.authorized()
+        with access.client(self.lab.root, self.base, 'setup') as setup:
+            info = payload(setup.get('/').raise_for_status())
+        self.authorized()
+        self._live()
+        cluster = info.get('cluster_uuid')
+        require(info.get('cluster_name') == 'staging-indexer' and info.get('name') == 'disposable'
+                and type(cluster) is str and re.fullmatch('[a-zA-Z0-9_-]{22}', cluster)
+                and (self.cluster is None or self.cluster == cluster), 'indexer cluster changed')
+        self.cluster = cluster
+        self.checks += 1
+
+    def start(self, **options):
+        require(self.proc is None and 'wazuh' not in self.lab.jobs and len(self.exits) < len(self.phases)
+                and options.get('restart', False) is bool(self.exits), 'unexpected indexer start')
+        self.base, version = start_indexer(self.lab, self.home, **options)
+        self.proc = self.lab.jobs['wazuh']
+        self._identity()
+        return self.base, version
+
+    def stop(self, phase):
+        require(len(self.exits) < len(self.phases) and self.phases[len(self.exits)] == phase
+                and self.checks == 2*len(self.exits)+1, 'unexpected indexer stop')
+        self._identity()
+        if phase in ('rotated', 'withdrawn'):
+            status = interrupt_indexer(self.lab)
+            expected = -signal.SIGKILL
+        else:
+            status = self.lab.stop('wazuh')
+            expected = 128 + signal.SIGTERM
+        require(type(status) is int and status == expected and self.proc.returncode == status
+                and 'wazuh' not in self.lab.jobs, 'unconfirmed indexer exit')
+        self.exits.append(dict(phase=phase, status=status))
+        self.proc = None
+        return status
+
+    def finish(self):
+        self.stop('final')
+        return dict(cluster_checks=self.checks, exits=self.exits)
+
+
+def recover(lab,indexer,generations,authorized,counts,restore,*,phase='planned'):
     require(phase in ('planned','rotated','withdrawn'),'invalid recovery phase')
     if phase=='planned':
-        lab.stop('wazuh')
+        indexer.stop('initial' if not counts['restarts'] else 'restricted')
     else:
         authorized()
-        counts[phase+'_exit']=interrupt_indexer(lab)
+        counts[phase+'_exit']=indexer.stop(phase)
     restore()
     authorized()
-    base,_=start_indexer(lab,home,restart=True,rotated=phase=='rotated',closed=phase=='withdrawn')
+    base,_=indexer.start(restart=True,rotated=phase=='rotated',closed=phase=='withdrawn')
     with access.client(lab.root,base,'setup') as setup:
         for tenant in AGENTS:
             def available():
@@ -471,7 +531,8 @@ def rotation(lab,base,fixtures,pins,generations,authorized,counts,restart,replac
 
 
 def observe(lab,home,authorized):
-    base,version=start_indexer(lab,home)
+    indexer=IndexerRun(lab,home,authorized)
+    base,version=indexer.start()
     fixtures={}
     pins={}
     generations={}
@@ -542,7 +603,7 @@ def observe(lab,home,authorized):
         evidence['verified_restarts']+=1
 
     def restart(*,phase='planned'):
-        return recover(lab,home,generations,authorized,counts,restore,phase=phase)
+        return recover(lab,indexer,generations,authorized,counts,restore,phase=phase)
 
     isolation_control(lab,base,fixtures,pins,generations,authorized,counts)
     base=restart()
@@ -556,7 +617,7 @@ def observe(lab,home,authorized):
     recovery.confirm(authorized,digest(result))
     evidence['stable_input_checks']+=1
     evidence['closing_checks']+=1
-    return result,dict(engine=version,rotation=rotated,
+    return result,dict(engine=version,rotation=rotated,lifecycle=indexer.finish(),
         receipt=dict(**evidence,writer_exits=[early,late],independent_custody=False),duplicate=409,agent=False,manager=False,
         plugins=['job-scheduler','index-management','security'],
         isolation=dict(**counts,fields=len(access.SCA_FIELDS),revoked=403,remaining_reader=200))
